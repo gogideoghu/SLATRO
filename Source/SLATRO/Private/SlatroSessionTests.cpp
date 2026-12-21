@@ -1,0 +1,534 @@
+#include "SlatroHUDWidget.h"
+#include "SlatroRunSaveGame.h"
+#include "SlatroAudioSubsystem.h"
+#include "SlatroAudioFXSubsystem.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Kismet/GameplayStatics.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Input/HittestGrid.h"
+#include "UnrealClient.h"
+#include "UnrealEngine.h"
+#include "Misc/App.h"
+
+void USlatroHUDWidget::TestSession()
+{
+    using Phase=ESlatroGamePhase;
+    auto& G=*Game;
+    const bool Proof=G.bNoSave && (SessionMode=="ScoreProof" || SessionMode=="LeverProof" || SessionMode=="EndQA");
+    if(!Proof && (!G.bSessionQA || G.bNoSave)) {SessionMode=NAME_None;return;}
+    SessionNext=Clock+.36f;
+    auto Expect=[&](bool Ok,const TCHAR* Detail)
+    {
+        if(!Ok) ++SessionErrors;
+        UE_LOG(LogTemp,Display,TEXT("SLATRO SESSION %s %d %s %s"),*SessionMode.ToString(),SessionStep-1,Ok?TEXT("PASS"):TEXT("FAIL"),Detail);
+    };
+    auto Finish=[&]()
+    {
+        UE_LOG(LogTemp,Display,TEXT("SLATRO SESSION %s errors=%d"),*SessionMode.ToString(),SessionErrors);
+        FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(SessionMode.ToString()+(SessionErrors?TEXT("Fail.png"):TEXT("Pass.png"))),true,false);
+        SessionMode="EndQA";
+    };
+    if(SessionMode=="EndQA")
+    {
+        SessionMode=NAME_None;
+        UKismetSystemLibrary::QuitGame(this,GetOwningPlayer(),EQuitPreference::Quit,false);
+        return;
+    }
+    if(Clock>55) {Expect(false,TEXT("timeout")); Finish();return;}
+    if(!Proof && (G.Writing() || G.Phase==Phase::Scoring || G.Phase==Phase::Spinning)) return;
+    auto& App=FSlateApplication::Get();
+    auto ClickAt=[&](FVector2f Center,bool HoverOnly=false)
+    {
+        const auto& Geo=GetCachedGeometry();
+        const FVector2f Size=Geo.GetLocalSize();
+        const float Scale=CabinetScale(Size);
+        const FVector2f Point=FVector2f(Geo.LocalToAbsolute((Size-FVector2f(1920,1080)*Scale)*.5f+Center*Scale));
+        TSet<FKey> Buttons;
+        if(HoverOnly)
+        {
+            NativeOnMouseMove(Geo,FPointerEvent(FSlateApplication::CursorPointerIndex,Point,Point,Buttons,EKeys::Invalid,0,FModifierKeysState()));
+            return;
+        }
+        Buttons.Add(EKeys::LeftMouseButton);
+        auto Window=App.FindWidgetWindow(TakeWidget());
+        if (!Window) { Expect(false,TEXT("missing game window")); return; }
+        auto Items=Window->GetHittestGrid().GetBubblePath(Point,0.f,false,0);
+        FWidgetPath Path(Items);
+        UE_LOG(LogTemp,Display,TEXT("SLATRO Pointer (%.0f, %.0f) visible %d, window %d, hit path %d"),Point.X,Point.Y,int(GetVisibility()),Window->IsVisible(),Path.Widgets.Num());
+        for (int32 i=0;i<Path.Widgets.Num();++i)
+            UE_LOG(LogTemp,Display,TEXT("SLATRO Hit %s"),*Path.Widgets[i].Widget->ToString());
+        App.RoutePointerDownEvent(Path,FPointerEvent(FSlateApplication::CursorPointerIndex,Point,Point,Buttons,EKeys::LeftMouseButton,0,FModifierKeysState()));
+        Buttons.Reset();
+        App.RoutePointerUpEvent(Path,FPointerEvent(FSlateApplication::CursorPointerIndex,Point,Point,Buttons,EKeys::LeftMouseButton,0,FModifierKeysState()));
+    };
+    auto Click=[&](FName Name,int Index=0,bool HoverOnly=false)
+    {
+        const auto* Match=Hits.FindByPredicate([&](const auto& H){return H.Action==Name && H.Index==Index;});
+        if (!Match) {Expect(false,*FString(TEXT("missing ")).Append(Name.ToString())); return;}
+        ClickAt(FVector2f(Match->Rect.GetCenter()),HoverOnly);
+    };
+    auto Shot=[&](FString Name)
+    {
+        FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(Name+TEXT(".png")),true,false);
+        UE_LOG(LogTemp,Display,TEXT("SLATRO SNAP %s | phase %d, gold %d, score %.17g, hits %d"),*Name,int(Game->Phase),Game->Gold,Game->RoundScore,Hits.Num());
+    };
+    if(SessionMode.ToString().StartsWith(TEXT("Cycle")))
+    {
+        auto Press=[&](FKey Key,bool Repeat=false)
+        {
+            const FKeyEvent Event(Key,FModifierKeysState(),0,Repeat,0,0);
+            App.ProcessKeyDownEvent(Event);
+            App.ProcessKeyUpEvent(Event);
+        };
+        auto& Settings=*G.Settings;
+        auto HasSlot=[&](const TCHAR* Name){return UGameplayStatics::DoesSaveGameExist(G.Slot(Name),0);};
+        auto Loaded=[&](){return Cast<USlatroRunSaveGame>(UGameplayStatics::LoadGameFromSlot(G.Slot(TEXT("ActiveRun")),0));};
+        auto HasForge=[&]()
+        {
+            return G.ActiveBag.Num()==1 && G.ActiveBag[0].Abilities.Num()==2 &&
+                   G.ActiveBag[0].Abilities[0].JokerId=="lucky_seven" &&
+                   G.ActiveBag[0].Abilities[1].JokerId=="chain_reactor";
+        };
+        if(SessionMode=="CycleBoss")
+        {
+            switch(SessionStep++)
+            {
+            case 0:
+                if(G.bHasSlot) G.DeleteRun();
+                if(!Settings.bInstantSpin) Settings.bInstantSpin=true;
+                G.Speed=4.f;Settings.bMuted=false;Settings.Machine=78; Settings.Scoring=64;
+                G.SaveSettings();Mixer->Apply(Settings);break;
+            case 1: Click("play");break;
+            case 2:
+                G.StartBlind(2); G.Gold=90;
+                for(auto& Strip:G.ReelStrips) for(auto& F:Strip) F.SymbolId="seven";
+                G.AddCard("lucky_seven"); G.AddCard("chain_reactor");
+                G.ActiveBag[0].Abilities[0].Level=10;
+                G.ActiveBag[1].Abilities[0].Level=6;
+                Expect(G.MaxBagSlots==4 && G.Speed==4,TEXT("pre-boss capacity, 4x"));
+                Click("settings");break;
+            case 3:
+                Press(EKeys::SpaceBar);
+                Expect(bSettings && G.Phase==Phase::Ready && G.RunSpins==0,TEXT("modal blocks instant spin"));
+                Shot(TEXT("InstantOn")); break;
+            case 4: Click("done"); break;
+            case 5:
+                Press(EKeys::SpaceBar,true);
+                Expect(G.RunSpins==0,TEXT("held Space cannot start"));
+                Press(EKeys::SpaceBar);Press(EKeys::SpaceBar);Press(EKeys::SpaceBar,true);
+                Expect(G.RunSpins==1 && G.Phase==Phase::Spinning && G.SpinsLeft==3,TEXT("Space pulls once"));
+                break;
+            case 6:
+                Press(EKeys::SpaceBar);
+                Expect(G.Phase==Phase::Nudging && G.RunSpins==1,TEXT("Space ignored before settlement"));
+                // Separate the two batches so StopOldest never has to break an age tie.
+                Expect(FX->AuditVoices(true),TEXT("older chip requests"));
+                SessionNext=Clock+.03f;break;
+            case 7:
+                // Settle immediately plays its own sixth chip. Sample the group before that request.
+                Expect(FX->AuditVoices(false),TEXT("shared concurrency on 5 component requests at 4x"));
+                Click("settle");
+                Expect(G.Phase==Phase::Scoring && G.Speed==4,TEXT("entered 4x settlement"));
+                Press(EKeys::SpaceBar);
+                break;
+            case 8:
+                Expect(FX->AuditMask && FX->AuditMask->Load()==28,TEXT("audio thread retained latest three"));
+                Expect(G.Phase==Phase::HubShopAndEvents && G.MaxBagSlots==5 && G.RunSpins==1 &&
+                   G.ScoredSpinsThisRound==1 && G.LastGain>double(MAX_int64) && G.Records.BestSpinScore>=G.LastGain,
+                   TEXT("boss clear grants one slot and uncapped high score"));
+                Shot(TEXT("LargeScore"));break;
+            case 9:
+            {
+                G.ActiveEventStations={"fusion_forge","upgrade_altar"};
+                Expect(G.ActiveBag.Num()==2 && G.UseFusionForge(G.ActiveBag[0].InstanceUid,G.ActiveBag[1].InstanceUid),TEXT("fusion"));
+                const FGuid Card=G.AddCard("classic");
+                Expect(G.UseUpgradeAltar(Card),TEXT("altar")); break;
+            }
+            case 10:
+            {
+                auto* R=Loaded();
+                Expect(R && R->MaxBagSlots==5 && R->AltarUseCount==1 && R->ActiveBag.Num()==2 &&
+                    R->ActiveBag[0].IsFused() && R->ActiveBag[1].Abilities[0].Level==2,TEXT("forge and altar disk snapshot"));
+                Click("settings");break;
+            }
+            case 11: Click("instant"); break;
+            case 12: Expect(!Settings.bInstantSpin,TEXT("Space toggle off"));Shot(TEXT("InstantOff"));break;
+            default: Finish();
+            }
+        }
+        else if(SessionMode=="CycleEvents")
+        {
+            switch(SessionStep++)
+            {
+            case 0:
+                Expect(!Settings.bInstantSpin && G.Speed==4 && G.Records.BestSpinScore>double(MAX_int64),TEXT("reload high and toggle"));
+                Shot(TEXT("LargeRecord"));break;
+            case 1: Click("resume");break;
+            case 2:
+            {
+                const bool Restored=!G.bAtMenu && G.MaxBagSlots==5 && G.Phase==Phase::HubShopAndEvents &&
+                    G.ActiveBag.Num()==2 && G.ActiveBag[0].IsFused() && G.ActiveBag[0].Abilities[0].Level==10 &&
+                    G.ActiveBag[1].Abilities[0].Level==2 && G.AltarUseCount==1 && G.RoundScore>double(MAX_int64) &&
+                    G.ActiveEventStations.Contains("fusion_forge") && G.ActiveEventStations.Contains("upgrade_altar");
+                Expect(Restored,TEXT("cold restore boss, score, fusion, altar"));
+                if(!Restored) {Finish(); break;}
+                G.ActiveEventStations={"gambler_anvil","dismantle_bench"};
+                for(int Seed=1;Seed<4096;++Seed)
+                {
+                    FRandomStream Trial(Seed);
+                    if(Trial.FRand()>=.65f) {G.Dice.Initialize(Seed); break;}
+                }
+                Expect(G.UseGamblersAnvil(G.ActiveBag[0].InstanceUid) && G.bLastAnvilCursed,TEXT("anvil curse"));
+                break;
+            }
+            case 3:
+            {
+                auto* R=Loaded();
+                Expect(R && R->GambleUses==1 && R->bLastAnvilCursed,TEXT("curse disk snapshot"));
+                Expect(G.ActiveBag.Num()==2 && G.UseDismantleBench(G.ActiveBag[1].InstanceUid,false),TEXT("dismantle upgraded card"));
+                break;
+            }
+            default: Finish();
+            }
+        }
+        else if(SessionMode=="CycleOver")
+        {
+            switch(SessionStep++)
+            {
+            case 0: Click("resume");break;
+            case 1:
+            {
+                const bool Restored=HasForge() && G.ActiveBag[0].bIsCursed && G.ActiveBag[0].Abilities[1].Level==7 && G.bLastAnvilCursed && G.GambleUses==1 &&
+                    G.bDismantled && G.ComboLevels.FindRef("pair")==2 && G.ActiveEventStations.Contains("gambler_anvil") &&
+                    G.ActiveEventStations.Contains("dismantle_bench");
+                Expect(Restored,TEXT("cold restore curse, dismantle, station locks and combo reward"));
+                if(!Restored) {Finish();break;}
+                Expect(!G.UseDismantleBench(G.ActiveBag[0].InstanceUid,false),TEXT("no second dismantle after reload"));
+                G.StartBlind(3); G.SpinsLeft=1; G.TargetScore=1.e30;
+                for(auto& Strip:G.ReelStrips) for(auto& Cell:Strip) Cell.SymbolId="lemon";
+                break;
+            }
+            case 2:
+                Press(EKeys::SpaceBar);Expect(G.Phase==Phase::Ready && !Settings.bInstantSpin,TEXT("persisted OFF"));
+                Press(EKeys::L);Press(EKeys::SpaceBar);
+                Expect(G.Phase==Phase::Spinning && G.SpinsLeft==0,TEXT("focused lever works with OFF"));break;
+            case 3: Press(EKeys::Enter);break;
+            case 4:
+                Expect(G.Phase==Phase::GameOver && !HasSlot(TEXT("ActiveRun")) &&
+                    HasSlot(TEXT("UserSettings")) && HasSlot(TEXT("HighScore")),TEXT("actual game over deletes progress only"));
+                Shot(TEXT("GameOver"));break;
+            default:Finish();
+            }
+        }
+        else
+        {
+            Expect(G.bAtMenu && !G.SavedRun && !G.bHasSlot && !HasSlot(TEXT("ActiveRun")) &&
+                G.Records.BestSpinScore>double(MAX_int64) && Settings.Machine==78 &&
+                Settings.Scoring==64 && !Settings.bInstantSpin && G.Speed==4,TEXT("cold restart after game over"));
+            Finish();
+        }
+        return;
+    }
+    if(Proof)
+    {
+        auto Press=[&](FKey Key,bool Repeat=false)
+        {
+            FKeyEvent Event(Key,FModifierKeysState(),0,Repeat,0,0);
+            App.ProcessKeyDownEvent(Event);
+            App.ProcessKeyUpEvent(Event);
+        };
+        auto Available=[&](FName Key)
+        {
+            return Hits.ContainsByPredicate([&](const FSlatroHit& H){return H.Action==Key;});
+        };
+        const FVector2f Bottom(1490,970),Handle(1810,475);
+        if(SessionMode=="LeverProof")
+        {
+            // Isolated -game -SlatroTest run. Capture every frame at a fixed simulation step.
+            const int32 Mode=SessionStep/48, Frame=SessionStep%48;
+            if(Mode>=3) { Finish(); return; }
+            SessionNext=Clock;
+            ++SessionStep;
+            if(Frame==0)
+            {
+                FApp::SetFixedDeltaTime(1./30.);
+                FApp::SetUseFixedTimeStep(true);
+                G.StartNewRun();
+                G.Speed=Mode==0?1.f:Mode==1?4.f:2.f;
+                bReducedMotion=Mode==2;
+                G.Settings->bInstantSpin=Mode!=2;
+                G.Dice.Initialize(51);
+            }
+            if(Frame==3)
+            {
+                if(Mode==0) ClickAt(Handle);
+                else { if(Mode==2) Press(EKeys::L); Press(EKeys::SpaceBar); }
+                Expect(G.Phase==Phase::Spinning && LeverPhase()==0.f,TEXT("lever starts on accepted input"));
+            }
+            if(Frame==5)
+            {
+                Press(EKeys::SpaceBar,true);
+                ClickAt(Handle);
+                Expect(G.RunSpins==1 && LeverPhase()>0.f,TEXT("no restart while pulled"));
+            }
+            if(Frame==8)
+                Expect(FMath::IsNearlyEqual(LeverPhase(),5.f/(30.f*LeverDuration),.003f),
+                       TEXT("lever follows game time during capture"));
+            if(Frame>=2 && Frame<=(Mode==0?31:Mode==1?21:17))
+                Shot(FString::Printf(TEXT("Lever%d_%02d"),Mode,Frame-2));
+            if(Frame==47)
+                Expect(LeverPhase()==1.f && G.Phase==Phase::Nudging && G.RunSpins==1 && G.SpinsLeft==3,
+                       TEXT("returned once, one spin consumed"));
+            return;
+        }
+        switch(SessionStep++)
+        {
+        case 0:
+            G.StartNewRun();
+            G.Dice.Initialize(51);
+            G.Records.BestSpinScore=1.23e22;
+            G.Records.BestAnte=8;
+            G.Records.BestBlindsCleared=23;
+            G.TargetScore=9500;
+            Expect(G.Settings->bInstantSpin,TEXT("instant spin default on"));
+            G.Settings->bInstantSpin=false;
+            G.Speed=1.f;
+            break;
+        case 1:
+            Expect(Available("lever") && !Available("settle") && !LeverFocused(),TEXT("ready lever only"));
+            Shot(TEXT("ScoreReady")); break;
+        case 2:
+            Press(EKeys::SpaceBar); Press(EKeys::Enter); Press(EKeys::Up);
+            ClickAt(Bottom); Press(EKeys::SpaceBar,true);
+            Expect(G.RunSpins==0 && G.NudgesLeft==4 && G.Phase==Phase::Ready && !G.ScoredSpinsThisRound,TEXT("global space, enter, arrow and bottom cannot start"));
+            Press(EKeys::L);
+            Expect(LeverFocused() && G.RunSpins==0,TEXT("L selects actual lever without pulling"));
+            Press(EKeys::SpaceBar,true);
+            Expect(G.RunSpins==0,TEXT("held space ignored while focused"));
+            break;
+        case 3: Shot(TEXT("LeverFocus"));break;
+        case 4:
+            Press(EKeys::Escape); Press(EKeys::SpaceBar);
+            Expect(!LeverFocused() && G.RunSpins==0 && Modal.IsNone(),TEXT("escape releases lever"));
+            Press(EKeys::H);break;
+        case 5:
+            Press(EKeys::L); Press(EKeys::SpaceBar);Press(EKeys::Enter);Press(EKeys::Up);ClickAt(Handle);ClickAt(Bottom);
+            Expect(Modal=="help" && !Available("lever") && G.RunSpins==0 && !LeverFocused(),TEXT("help blocks cabinet"));
+            Shot(TEXT("LeverHelp"));break;
+        case 6: Press(EKeys::Escape);break;
+        case 7:
+            Press(EKeys::L); Press(EKeys::SpaceBar); Press(EKeys::SpaceBar,true); ClickAt(Handle);
+            Expect(G.RunSpins==1 && G.SpinsLeft==3 && G.Phase==Phase::Spinning && !LeverFocused(),TEXT("one focused spin, no stale double click"));
+            break;
+        case 8:
+            Press(EKeys::SpaceBar); Press(EKeys::L); Press(EKeys::Enter);Press(EKeys::Up);ClickAt(Bottom);ClickAt(Handle);
+            Expect(G.RunSpins==1 && G.NudgesLeft==4 && G.Phase==Phase::Spinning && !Available("settle") && !Available("lever"),TEXT("locked during spin"));
+            Shot(TEXT("ScoreSpin"));SessionNext=Clock+1.3f;break;
+        case 9:
+            Press(EKeys::SpaceBar);Press(EKeys::L);ClickAt(Handle);
+            Expect(G.Phase==Phase::Nudging && Available("settle") && !Available("lever") && G.RunSpins==1 && G.NudgesLeft==4,TEXT("only settle enabled after stop"));
+            Press(EKeys::Down);
+            Press(EKeys::Enter); ClickAt(Bottom);
+            Expect(G.NudgesLeft==3 && G.Phase==Phase::Nudging && !G.CanSettle(),TEXT("nudge lockout blocks early settlement"));
+            break;
+        case 10: Click("up",2); Expect(G.NudgesLeft==2,TEXT("mouse nudge"));break;
+        case 11: Shot(TEXT("ScoreSettle"));break;
+        case 12: Click("settings");break;
+        case 13:
+            Press(EKeys::Enter);Press(EKeys::Up);Press(EKeys::L);Press(EKeys::SpaceBar);ClickAt(Handle);ClickAt(Bottom);
+            Expect(bSettings && !Available("settle") && G.NudgesLeft==2 && G.Phase==Phase::Nudging,TEXT("settings blocks settlement and nudge"));
+            Click("done");break;
+        case 14:
+            Click("settle");ClickAt(Bottom);Press(EKeys::Enter);Press(EKeys::Enter,true);
+            Expect(G.Phase==Phase::Scoring && G.ScoredSpinsThisRound==1 && G.RunSpins==1 && G.NudgesLeft==2,TEXT("one mouse settlement"));
+            break;
+        case 15:
+            Press(EKeys::SpaceBar);Press(EKeys::Enter);Press(EKeys::L);Press(EKeys::Down);ClickAt(Handle);ClickAt(Bottom);
+            Expect(G.Phase==Phase::Scoring && !Available("settle") && G.RunSpins==1 && G.ScoredSpinsThisRound==1 && G.NudgesLeft==2,TEXT("scoring locked"));
+            Shot(TEXT("ScoreCounting"));break;
+        case 16:
+            if(G.Phase==Phase::Scoring) {--SessionStep;break;}
+            Expect(G.RoundScore>0 && G.RoundScore==G.LastGain && G.ScoredSpinsThisRound==1,TEXT("result updated once"));
+            G.StartNewRun();G.BlindName=TEXT("보스 블라인드 · 가장자리 봉쇄");
+            G.RoundScore=1234567; G.TargetScore=7654321; G.Records.BestSpinScore=7654321;
+            break;
+        case 17: Shot(TEXT("ScoreNormal"));break;
+        case 18:
+            G.RoundScore=1.23e12-123; G.TargetScore=1.23e12; G.LastGain=1.23e12-124;
+            G.Records.BestSpinScore=1.23e22;G.RunBest=1.23e12-123;
+            Mouse=FVector2f(-1,-1);break;
+        case 19: Shot(TEXT("ScoreExtreme"));break;
+        case 20: bProofHovered=false; ClickAt(FVector2f(239,900),true);break;
+        case 21: ClickAt(FVector2f(239,900),true);Shot(TEXT("ScoreHover"));break;
+        case 22: Expect(bProofHovered,TEXT("hover rendered"));Mouse=FVector2f(-1,-1);Press(EKeys::I);break;
+        case 23:
+            Press(EKeys::L);Press(EKeys::SpaceBar);Press(EKeys::Enter);ClickAt(Handle);
+            Expect(Modal=="scores" && G.RoundScore==1.23e12-123 && G.Records.BestSpinScore==1.23e22 && !G.RunSpins,TEXT("details preserve full integers and block input"));
+            Shot(TEXT("ScoreDetails"));break;
+        case 24:
+            Click("close");
+            FSystemResolution::RequestResolutionChange(1360,900,EWindowMode::Windowed);
+            SessionNext=Clock+1.25f;
+            break;
+        case 25:
+            Shot(TEXT("ScoreResized"));break;
+        case 26:
+            G.StartNewRun();G.TargetScore=999999;
+            // A known five-lemon jackpot must award exactly 240 x 12, once.
+            for(auto& Strip:G.ReelStrips) for(auto& Cell:Strip) Cell.SymbolId="lemon";
+            G.Speed=2.f;
+            Click("motion");
+            Click("lever");
+            Expect(G.Phase==Phase::Spinning && G.RunSpins==1 && bReducedMotion,TEXT("mouse lever with reduced motion after resize"));
+            SessionNext=Clock+1.f;break;
+        case 27:
+            Press(EKeys::Enter,true);
+            Expect(G.CanSettle() && G.ScoredSpinsThisRound==0,TEXT("repeated enter ignored"));
+            Press(EKeys::Enter);Press(EKeys::Enter);ClickAt(Bottom);
+            Expect(G.Phase==Phase::Scoring && G.ScoredSpinsThisRound==1 && G.NudgesLeft==4 && G.RunSpins==1,TEXT("single enter settlement"));
+            break;
+        case 28:
+            if(G.Phase==Phase::Scoring) {--SessionStep;break;}
+            Expect(G.RoundScore==2880 && G.LastGain==2880 && G.Phase==Phase::Ready &&
+                G.RunSpins==1 && G.ScoredSpinsThisRound==1,TEXT("one lever pull awards exactly 2880 once"));
+            Shot(TEXT("ScoreFirst"));break;
+        case 29:
+            Expect(!LeverFocused() && !Available("settle") && Available("lever"),TEXT("lever focus released after payout"));
+            for(int i=0;i<3;++i)
+            {
+                ClickAt(Bottom);
+                Press(EKeys::Enter);
+                Press(EKeys::Enter,true);
+                Press(EKeys::SpaceBar);
+                Press(EKeys::SpaceBar,true);
+            }
+            SessionNext=Clock+1.3f;break;
+        case 30:
+            Expect(G.RoundScore==2880 && G.LastGain==2880 && G.Phase==Phase::Ready &&
+                G.RunSpins==1 && G.ScoredSpinsThisRound==1 && G.SpinsLeft==3 && G.NudgesLeft==4,
+                TEXT("no duplicate score, spin or nudge on repeated global input after payout"));
+            UE_LOG(LogTemp,Display,TEXT("SLATRO RECHECK pulls=%d settles=%d score=%.17g spinsLeft=%d nudgesLeft=%d"),
+                G.RunSpins,G.ScoredSpinsThisRound,G.RoundScore,G.SpinsLeft,G.NudgesLeft);
+            Shot(TEXT("ScoreRetry"));break;
+        default: Finish();
+        }
+        return;
+    }
+    auto& S=*G.Settings;
+    if(SessionMode=="Write")
+    {
+        switch(SessionStep++)
+        {
+        case 0: if(G.bHasSlot) G.DeleteRun(); break;
+        case 1: Expect(G.bAtMenu && !G.SavedRun,TEXT("empty menu")); Shot(TEXT("MainMenu"));break;
+        case 2: Click("settings");break;
+        case 3:
+            Expect(bSettings,TEXT("settings"));
+            ChangeVolume(0,80); ChangeVolume(1,25); ChangeVolume(2,75);
+            if(S.bMuted) Act("sound");
+            if(!S.bReduced) Act("motion");
+            if(!S.bCRT) Click("crt");
+            for(int i=0;i<2 && G.Speed!=4;i++) Act("speed");
+            break;
+        case 4: Mixer->AuditMix(); Click("testaudio"); Shot(TEXT("Settings"));break;
+        case 5: Click("sound");break;
+        case 6: Mixer->AuditMix(); Expect(S.bMuted,TEXT("mute"));Click("sound");break;
+        case 7: Click("done"); break;
+        case 8: Click("play");break;
+        case 9: Expect(!G.bAtMenu && G.Gold==6 && G.SavedRun,TEXT("new run")); Click("lever");break;
+        case 10: Expect(G.Phase==Phase::Nudging && G.SavedRun && G.SavedRun->SpinsLeft==3,TEXT("spin")); Click("menu");break;
+        case 11: Expect(G.bAtMenu && G.SavedRun && G.SavedRun->GamePhase==Phase::Nudging,TEXT("menu after save"));Click("resume");break;
+        case 12:
+            Expect(!G.bAtMenu && G.SpinsLeft==3,TEXT("resume"));
+            G.RoundScore=G.TargetScore-1;
+            Click("settle"); break;
+        case 13:
+            Expect(G.RoundScore>=G.TargetScore && G.SavedRun && G.SavedRun->RoundScore==G.RoundScore && G.SavedRun->GamePhase==Phase::HubShopAndEvents && G.SavedRun->Offers.Num()==7,TEXT("settle and clear autosave"));
+            G.StartBlind(4); G.Gold=100;
+            G.AddCard("compound_wizard");
+            if(!G.ActiveBag.IsEmpty())
+            {
+                auto& Card=G.ActiveBag[0];
+                Card.Abilities.Append(G.CreateJokerInstance("vampire_reel").Abilities);
+                Card.Abilities[0].StoredMult=2.1f; Card.Abilities[1].Level=3; Card.bIsCursed=true;
+            }
+            G.StorageStash.Add(G.CreateJokerInstance("lemon_battery"));
+            G.OwnedTickets={"golden_lever"}; G.ComboLevels.Add("pair",3);
+            G.GenerateHubOffers(true); G.ChangePhase(Phase::HubShopAndEvents);
+            break;
+        case 14: Click("roll");break;
+        case 15: Expect(G.Gold==98 && G.SavedRun && G.SavedRun->Rerolls==1,TEXT("reroll autosave"));Click("buy");break;
+        case 16:
+            Expect(G.Gold<98 && G.SavedRun && G.SavedRun->Gold==G.Gold,TEXT("buy autosave"));
+            while(G.ReelStrips[4].Num()<20) G.ReelStrips[4].Add(FReelCell(G.ReelStrips[4][1]));
+            G.ReelStrips[4][19].EnhancementId="gold";
+            G.ReelStrips[4][19].SymbolId="seven";
+            G.Notice.Reset();Click("reels"); break;
+        case 17: Click("pickcell",99); break;
+        case 18: Click("picktype",G.Symbols->GetRowNames().IndexOfByKey(FName("lemon"))); break;
+        case 19: Shot(TEXT("ReelCustomizer"));break;
+        case 20: Click("applyedit");break;
+        case 21:
+            Expect(G.SavedRun && G.SavedRun->ReelStrips[4].Cells.Num()==20 && G.SavedRun->ReelStrips[4].Cells.Last().SymbolId=="lemon" && G.SavedRun->ReelStrips[4].Cells.Last().EnhancementId=="gold",TEXT("reel 5 cell 20 keep enhancement"));
+            Click("close");break;
+        case 22: Click("settings"); break;
+        case 23: Click("manual"); break;
+        case 24:
+            Expect(G.Notice.Contains(TEXT("저장했습니다")),TEXT("manual save"));
+            Click("done");
+            G.ActiveEventStations={"upgrade_altar","fusion_forge"};
+            if(!G.StorageStash.IsEmpty()) Expect(G.UseUpgradeAltar(G.StorageStash[0].InstanceUid),TEXT("upgrade event"));
+            break;
+        case 25:
+            Expect(G.SavedRun && G.SavedRun->AltarUseCount==1 && G.SavedRun->StorageStash.Num()==1 && G.SavedRun->StorageStash[0].Abilities[0].Level==2,TEXT("event autosave"));
+            G.OwnedVouchers.Add("vip_discount");
+            G.GambleUses=1; G.LuckMeter=55; G.LastGain=12345678; G.UpdateRecords();
+            for(int i=0;i<25;i++){G.Gold=200+i; G.SaveRun();}
+            break;
+        case 26: Expect(G.SavedRun && G.SavedRun->Gold==224,TEXT("latest snapshot")); Click("menu"); break;
+        case 27: Shot(TEXT("Continue"));break;
+        default: Finish();
+        }
+        return;
+    }
+    switch(SessionStep++)
+    {
+    case 0:
+        Expect(G.bAtMenu && G.SavedRun && G.SavedRun->Gold==224,TEXT("cold start"));
+        Expect(G.Records.BestSpinScore>=12345678 && S.Master==80 && S.Machine==25 && S.Scoring==75 && S.bCRT && S.bReduced && !S.bMuted && G.Speed==4,TEXT("profile"));
+        Mixer->AuditMix();Shot(TEXT("Reload"));break;
+    case 1: Click("play"); break;
+    case 2: Expect(Modal=="new",TEXT("overwrite prompt"));Shot(TEXT("Overwrite"));break;
+    case 3: Click("close");break;
+    case 4: Click("resume");break;
+    case 5:
+        Expect(!G.bAtMenu && G.SavedRun && G.Phase==Phase::HubShopAndEvents && G.Gold==224 && G.LuckMeter==55 && G.GambleUses==1 && G.Rerolls==1 &&
+            G.Offers==G.SavedRun->Offers && G.ActiveEventStations==G.SavedRun->ActiveEventStations && G.Dice.GetCurrentSeed()==G.SavedRun->Seed,TEXT("hub and RNG"));
+        Expect(G.AltarUseCount==1 && G.ComboLevels.FindRef("pair")==3 && G.OwnedVouchers.Contains("vip_discount") && G.OwnedTickets.Contains("golden_lever"),TEXT("events and inventory"));
+        Expect(G.StorageStash.Num()==1 && !G.ActiveBag.IsEmpty() && G.ActiveBag[0].bIsCursed && G.ActiveBag[0].Abilities.Num()==2 &&
+            FMath::IsNearlyEqual(G.ActiveBag[0].Abilities[0].StoredMult,2.1f) && G.ActiveBag[0].Abilities[1].Level==3 && G.ReelStrips[4].Num()==20 &&
+            G.ReelStrips[4].Last().SymbolId=="lemon" && G.ReelStrips[4].Last().EnhancementId=="gold",TEXT("cards and strips"));
+        Shot(TEXT("RestoredHub"));break;
+    case 6: Click("settings");break;
+    case 7: Click("erase");break;
+    case 8: Expect(Modal=="erase",TEXT("delete prompt")); Shot(TEXT("Delete"));break;
+    case 9: Click("eraseyes");break;
+    case 10: Expect(G.bAtMenu && !G.bHasSlot && !G.SavedRun,TEXT("delete"));Click("play");break;
+    case 11: G.SaveRun();G.SaveRun();G.ChangePhase(Phase::GameOver);break;
+    case 12:
+        Expect(!G.bHasSlot && !UGameplayStatics::DoesSaveGameExist(G.Slot(TEXT("ActiveRun")),0) &&
+            UGameplayStatics::DoesSaveGameExist(G.Slot(TEXT("HighScore")),0) && UGameplayStatics::DoesSaveGameExist(G.Slot(TEXT("UserSettings")),0),TEXT("game over, pending writes, persistent slots"));
+        Click("menu");break;
+    case 13: Expect(G.bAtMenu,TEXT("return from game over")); Click("play");break;
+    case 14: Click("lever");break;
+    case 15: Click("settle"); Act("menu"); break;
+    case 16: Expect(G.bAtMenu && G.SavedRun && G.SavedRun->RoundScore>0,TEXT("menu during scoring"));Click("play");break;
+    case 17: Click("restart");break;
+    case 18: Expect(!G.bAtMenu && G.SavedRun && G.SavedRun->RoundScore==0 && G.Gold==6 && G.Records.BestSpinScore>=12345678 && S.Master==80,TEXT("confirmed overwrite"));Click("menu");break;
+    case 19: Click("settings");break;
+    case 20: Click("erase");break;
+    case 21: Click("eraseyes");break;
+    case 22: Expect(G.bAtMenu && !G.bHasSlot,TEXT("main menu delete"));break;
+    default: Finish();
+    }
+}

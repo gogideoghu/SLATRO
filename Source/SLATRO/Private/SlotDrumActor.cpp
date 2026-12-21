@@ -1,0 +1,206 @@
+#include "SlotDrumActor.h"
+#include "SlatroAudioFXSubsystem.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Engine/Texture2D.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/GameInstance.h"
+#include "Materials/MaterialInstanceDynamic.h"
+
+ASlotDrumActor::ASlotDrumActor()
+{
+    PrimaryActorTick.bCanEverTick=true;
+    RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Origin"));
+    Capture=CreateDefaultSubobject<USceneCaptureComponent2D>(TEXT("ReelCamera"));
+    Capture->SetupAttachment(RootComponent);
+    Capture->SetRelativeLocationAndRotation(FVector(0,0,550), FRotator(-90,0,0));
+    Capture->ProjectionType=ECameraProjectionMode::Orthographic;
+    Capture->OrthoWidth=500;
+    Capture->PrimitiveRenderMode=ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+    Capture->CaptureSource=ESceneCaptureSource::SCS_SceneColorHDR;
+    Capture->bCaptureEveryFrame=false;
+    Capture->bCaptureOnMovement=false;
+    Capture->ShowFlags.SetFog(false);
+    Capture->ShowFlags.SetPostProcessing(false);
+    Capture->ShowFlags.SetAtmosphere(false);
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane.Plane"));
+    for (int r=0;r<5;r++)
+    {
+        auto* Pivot=CreateDefaultSubobject<USceneComponent>(*FString::Printf(TEXT("Drum_%d"),r));
+        Pivot->SetupAttachment(RootComponent);
+        Pivot->SetRelativeLocation(FVector(0,100*(r-2),0));
+        Pivots.Add(Pivot);
+        for (int i=0;i<12;i++)
+        {
+            auto* Plate=CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("Cell_%d_%d"),r,i));
+            Plate->SetupAttachment(Pivot);
+            Plate->SetStaticMesh(Plane.Object);
+            Plate->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Plate->SetCastShadow(false);
+            Plate->SetGenerateOverlapEvents(false);
+            const FRotator Rotation(i*30.,0,0);
+            Plate->SetRelativeLocationAndRotation(Rotation.RotateVector(FVector(0,0,120)),Rotation);
+            Plate->SetRelativeScale3D(FVector(.644,.981,1));
+            Plates.Add(Plate);
+        }
+    }
+}
+
+void ASlotDrumActor::BeginPlay()
+{
+    Super::BeginPlay();
+    Game=GetGameInstance()->GetSubsystem<USlatroGameSubsystem>();
+    if (!Game || Game->ReelStrips.Num()!=5) { SetActorTickEnabled(false); return; }
+    Panel=NewObject<UTextureRenderTarget2D>(this);
+    Panel->ClearColor=FLinearColor(.015f,.012f,.025f,1);
+    Panel->InitCustomFormat(1600,560,PF_FloatRGBA,true);
+    Capture->TextureTarget=Panel;
+    Capture->ShowOnlyActorComponents(this);
+    auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/SLATRO/Materials/M_ReelFace.M_ReelFace"));
+    for (auto& P: Plates) Faces.Add(P->CreateDynamicMaterialInstance(0,Base));
+    Game->OnNudge.AddDynamic(this,&ASlotDrumActor::MoveReel);
+    Game->OnPhaseChanged.AddDynamic(this,&ASlotDrumActor::NewPhase);
+    Game->OnStateChanged.AddDynamic(this,&ASlotDrumActor::SyncFaces);
+    Game->OnScoringStepTriggered.AddDynamic(this,&ASlotDrumActor::OnStep);
+    NewPhase(Game->Phase);
+    SyncFaces();
+}
+
+void ASlotDrumActor::SyncFaces()
+{
+    for (int r=0;r<5;r++) for (int i=0;i<12;i++)
+    {
+        auto* M=Faces[r*12+i].Get();
+        if (!M) continue;
+        // The physical drum is a moving window onto a variable-length reel.
+        const int32 Offset=(i-CenterPlate[r]+18)%12-6;
+        const auto& Face=Game->Cell(r,Offset);
+        const FName TextureName(*Game->Symbol(Face.SymbolId).TextureName);
+        M->SetTextureParameterValue("Icon",Game->Textures.FindRef(TextureName));
+        FLinearColor Border=FLinearColor::Black;
+        if (Face.EnhancementId=="foil") Border={.18f,.65f,1};
+        if (Face.EnhancementId=="glass") Border={.04f,1,.76f};
+        if (Face.EnhancementId=="poly") Border={.79f,.12f,1};
+        if (Face.EnhancementId=="mult" || Face.EnhancementId=="holo") Border={1,.08f,.09f};
+        if (Face.EnhancementId=="gold") Border={1,.5f,.05f};
+        M->SetVectorParameterValue("Rim",Border);
+    }
+    bDirty=true;
+}
+
+void ASlotDrumActor::NewPhase(ESlatroGamePhase Phase)
+{
+    if (Phase==ESlatroGamePhase::Spinning) SpinReels(Game->ReelIndices,Game->Speed);
+    else if (Phase==ESlatroGamePhase::Ready)
+    {
+        for (int r=0;r<5;r++)
+        {
+            Motion[r]=FMotion();
+            CenterPlate[r]=Game->ReelIndices[r]%12;
+            Motion[r].Angle=-30.f*CenterPlate[r];
+            Pivots[r]->SetRelativeRotation(FRotator(Motion[r].Angle,0,0));
+        }
+    }
+    bDirty=true;
+}
+
+void ASlotDrumActor::SpinReels(const TArray<int32>& Indices, float SpeedMultiplier)
+{
+    if (Indices.Num()!=5) return;
+    for (int r=0;r<5;r++)
+    {
+        auto& M=Motion[r];
+        M.From=FMath::Fmod(M.Angle,360.f);
+        CenterPlate[r]=Indices[r]%12;
+        M.To=M.From-720.f-FMath::Fmod(M.From+CenterPlate[r]*30.f+720.f,360.f);
+        M.Elapsed=0;
+        M.Length=(.86f+.12f*r)/SpeedMultiplier;
+        M.bSpin=true;
+    }
+}
+
+bool ASlotDrumActor::NudgeReel(int32 Index, int32 Direction)
+{
+    return Game && Game->NudgeReel(Index,Direction);
+}
+
+void ASlotDrumActor::MoveReel(int32 Index, int32 Direction)
+{
+    auto& M=Motion[Index];
+    CenterPlate[Index]=(CenterPlate[Index]+Direction+12)%12;
+    M.From=M.Length>0 ? M.To : M.Angle;
+    M.To=M.From-30.f*Direction;
+    M.Elapsed=0;
+    M.Length=.18f/Game->Speed;
+    M.bSpin=false;
+    GetGameInstance()->GetSubsystem<USlatroAudioFXSubsystem>()->Play(ESlatroSfx::Nudge);
+}
+
+void ASlotDrumActor::PulseReelCell(int32 Index,FLinearColor PopColor)
+{
+    if (Index<0 || Index>=5) return;
+    Motion[Index].Pulse=1;
+    auto* Face=Faces[Index*12+CenterPlate[Index]].Get();
+    if (Face) Face->SetVectorParameterValue("Rim",PopColor);
+}
+
+void ASlotDrumActor::OnStep(FScoringStep Step)
+{
+    PulseReelCell(Step.Reel,Step.JokerIndex>=0 ? FLinearColor(1,.5f,.05f) : FLinearColor(0,.55f,1));
+}
+
+void ASlotDrumActor::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    for (int r=0;r<5;r++)
+    {
+        FMotion& M=Motion[r];
+        if (M.Length>0)
+        {
+            const float LastElapsed=M.Elapsed;
+            M.Elapsed+=DeltaSeconds;
+            // Use one shared ticking rhythm, independent of the number of active reels.
+            if (r==0 && M.bSpin && M.Elapsed<M.Length*.88f &&
+                int32(M.Elapsed/.089f)>int32(LastElapsed/.089f))
+                GetGameInstance()->GetSubsystem<USlatroAudioFXSubsystem>()->Play(ESlatroSfx::SpinTick,.12f);
+            const float T=FMath::Min(1.f,M.Elapsed/M.Length);
+            const float Ease=M.bSpin ? FMath::SmoothStep(0.f,.91f,T) : 1-FMath::Pow(1.f-T,3.f);
+            const float Bounce=M.bSpin && T>.84f ? 3.6f*FMath::Sin((T-.84f)*PI/.16f) : 0;
+            M.Angle=FMath::Lerp(M.From,M.To,Ease)-Bounce;
+            Pivots[r]->SetRelativeRotation(FRotator(M.Angle,0,0));
+            if (T>=1)
+            {
+                M.Length=0;
+                if (M.bSpin) GetGameInstance()->GetSubsystem<USlatroAudioFXSubsystem>()->PlayReelStop(r);
+            }
+            bDirty=true;
+        }
+        if (M.Pulse>0)
+        {
+            M.Pulse=FMath::Max(0.f,M.Pulse-DeltaSeconds*Game->Speed/.24f);
+            const float P=FMath::Sin(PI*M.Pulse);
+            const int I=CenterPlate[r];
+            auto* Plate=Plates[r*12+I].Get();
+            Plate->SetRelativeLocation(FRotator(I*30.,0,0).RotateVector(FVector(0,0,120+7*P)));
+            Plate->SetRelativeScale3D(FVector(.644,.981,1)*(1+.09*P));
+            bDirty=true;
+        }
+    }
+#if WITH_EDITOR
+    // The first editor capture can precede asynchronous material compilation.
+    // Retry at a low rate during initial shader warm-up, never in the shipping game.
+    if (WarmupSeconds<8.f)
+    {
+        float Prev=WarmupSeconds;
+        WarmupSeconds+=DeltaSeconds;
+        bDirty|=int32(WarmupSeconds*2)!=int32(Prev*2);
+    }
+#endif
+    if (bDirty && Panel)
+    {
+        Capture->CaptureScene();
+        bDirty=false;
+    }
+}
+

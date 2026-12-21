@@ -1,0 +1,208 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DataTable.h"
+#include "SlatroDataTypes.generated.h"
+
+/**
+ * SLATRO v8 — Unreal Engine 5 DataTable & Runtime Struct Definitions
+ * ------------------------------------------------------------------
+ * 사용법:
+ * 1. 프로젝트의 Source/<ProjectName>/Public/SlatroDataTypes.h 로 복사
+ * 2. 빌드 후 Content Browser에서 assets/data_csv/DT_*.csv 파일 드래그 앤 드롭
+ * 3. Row Struct로 아래 해당 FSlatro*Row 구조체를 선택하여 DataTable 임포트
+ */
+
+UENUM(BlueprintType)
+enum class ESlatroRarity : uint8
+{
+    Common      UMETA(DisplayName = "일반"),
+    Uncommon    UMETA(DisplayName = "고급"),
+    Rare        UMETA(DisplayName = "희귀"),
+    Legendary   UMETA(DisplayName = "전설")
+};
+
+UENUM(BlueprintType)
+enum class ESlatroGamePhase : uint8
+{
+    Ready,
+    Spinning,
+    Nudging,
+    Scoring,
+    HubShopAndEvents,
+    GameOver,
+    VictoryEndlessPrompt
+};
+
+UENUM(BlueprintType)
+enum class ESlatroBossGimmick : uint8
+{
+    None,
+    HeavyLever,   // 너지 횟수 1회 제한
+    NoCherry,     // 체리 심볼 점수/발동 무효
+    LessSpin,     // 스핀 횟수 -1
+    TaxMan,       // 스핀마다 $1 세금 차감
+    EdgeLock      // 1번·5번 릴 너지 잠금
+};
+
+// ============================================================================
+// 1. DataTable Row Structs (CSV 1:1 매핑)
+// ============================================================================
+
+USTRUCT(BlueprintType)
+struct SLATRO_API FSlatroSymbolRow : public FTableRowBase
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DisplayName;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString ColorGroup; // red, yellow, green, purple, gold
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 BaseChips = 10;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString TextureName;
+};
+
+USTRUCT(BlueprintType)
+struct SLATRO_API FSlatroEnhancementRow : public FTableRowBase
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Label;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString StyleClass;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Chips = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Mult = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float Factor = 1.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Gold = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float BreakChance = 0.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Description;
+};
+
+USTRUCT(BlueprintType)
+struct SLATRO_API FSlatroComboRow : public FTableRowBase
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DisplayName;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 BaseChips = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 BaseMult = 1;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 AddChipsPerLevel = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 AddMultPerLevel = 1;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Description;
+};
+
+USTRUCT(BlueprintType)
+struct SLATRO_API FSlatroJokerRow : public FTableRowBase
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DisplayName;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Rarity;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 BaseCost = 4;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Hooks; // onSymbol, onEnd, special, isBlueprint
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) double Value = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) double Extra = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 RetriggerReel = -1;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bRetriggerAll = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bIsBlueprint = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) double InitialStoredMult = 0.0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DescLv1;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DescLv2;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DescLv3;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DescPattern;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString TextureName;
+};
+
+USTRUCT(BlueprintType)
+struct SLATRO_API FSlatroTicketRow : public FTableRowBase
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DisplayName;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 BaseCost = 4;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Description;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString TextureName;
+};
+
+USTRUCT(BlueprintType)
+struct SLATRO_API FSlatroVoucherRow : public FTableRowBase
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DisplayName;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 BaseCost = 8;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Description;
+};
+
+USTRUCT(BlueprintType)
+struct SLATRO_API FSlatroBlindRow : public FTableRowBase
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Ante = 1;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DisplayName;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int64 TargetScore = 650;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 RewardGold = 4;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString BossGimmickId;
+};
+
+USTRUCT(BlueprintType)
+struct SLATRO_API FSlatroEventStationRow : public FTableRowBase
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DisplayName;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Description;
+};
+
+// ============================================================================
+// 2. Runtime Gameplay Structs (장착 부품/창고/융합 + 슬롯 릴)
+// ============================================================================
+
+USTRUCT(BlueprintType)
+struct SLATRO_API FReelCell
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FName SymbolId = TEXT("cherry");
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FName EnhancementId = TEXT("none"); // none, foil, mult, glass, gold
+};
+
+USTRUCT(BlueprintType)
+struct SLATRO_API FJokerAbilityInstance
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FName JokerId;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Level = 1;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) double StoredMult = 0.0; // 시작 배율과 누적 성장을 포함
+};
+
+USTRUCT(BlueprintType)
+struct SLATRO_API FJokerCardInstance
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FGuid InstanceUid;
+    /** 최대 3개까지 융합 대장간으로 합칠 수 있는 하이브리드 능력 목록 */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) TArray<FJokerAbilityInstance> Abilities;
+    /** 도박사의 모루 실패 시 부여되는 저주 플래그 (판매가 반감, 동일합성 제한) */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bIsCursed = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 UpgradeCount = 0;
+
+    bool IsFused() const { return Abilities.Num() > 1; }
+    bool CanAcceptMoreFusion() const { return Abilities.Num() < 3; }
+};
+
+USTRUCT(BlueprintType)
+struct SLATRO_API FSlatroHighScoreData
+{
+    GENERATED_BODY()
+
+    UPROPERTY(SaveGame) TMap<int32,int32> Attempts;
+    UPROPERTY(SaveGame) TMap<int32,int32> Wins;
+    // Retain the v1 tagged integer verbatim, including 2^63-1. New scoring uses only BestSpinScore.
+    UPROPERTY(SaveGame) int64 BestSingleSpin=0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame) double BestSpinScore = 0;
+    UPROPERTY() bool bLegacySaturated = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 BestAnte = 1;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 BestBlindsCleared = 0;
+};
+

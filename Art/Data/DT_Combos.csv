@@ -1,0 +1,9 @@
+﻿---,DisplayName,BaseChips,BaseMult,AddChipsPerLevel,AddMultPerLevel,Description
+jackpot,잭팟 (5연속),180,12,55,4,같은 심볼 5개
+four,포 오브 어 카인드,110,8,40,3,같은 심볼 4개
+fullhouse,풀 하우스,80,6,30,2,같은 심볼 3개 + 2개
+flush,컬러 플러시,60,5,25,2,같은 계열 색상 5개
+triple,트리플,50,4,25,2,같은 심볼 3개
+twopair,투 페어,35,3,20,1,서로 다른 페어 2쌍
+pair,원 페어,20,2,15,1,같은 심볼 2개
+high,하이 심볼,10,1,10,1,최고 심볼 1개

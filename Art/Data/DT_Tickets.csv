@@ -1,0 +1,6 @@
+﻿---,DisplayName,BaseCost,Description,TextureName
+clone_center,복사 티켓,4,3번 릴 카드를 2·4번 릴에 임시 복사 (즉시 트리플+),T_Ticket_clone_center
+poly_beam,폴리크롬 빔,5,중앙 줄 랜덤 카드 1장을 영구 폴리(×1.5) 강화,T_Ticket_poly_beam
+midas_ticket,미다스 티켓,4,중앙 줄 랜덤 카드 1장을 영구 골드 강화 & +$4,T_Ticket_midas_ticket
+nudge_battery,너지 배터리,3,이번 라운드 너지 +3 즉시 충전,T_Ticket_nudge_battery
+golden_lever,황금 레버,5,이번 스핀 최종 점수 ×2배 부스트!,T_Ticket_golden_lever

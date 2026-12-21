@@ -1,0 +1,13 @@
+* text=auto
+*.cmd text eol=crlf
+*.uasset binary
+*.umap binary
+*.ubulk binary
+*.uexp binary
+*.ttf binary
+*.wav binary
+*.png binary
+*.gif binary
+*.webp binary
+*.ico binary
+Config/DefaultEngine.ini filter=slatro-ue-config

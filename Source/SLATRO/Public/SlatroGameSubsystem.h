@@ -1,0 +1,226 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "GameFramework/SaveGame.h"
+#include "SlatroDataTypes.h"
+#include "SlatroGameSubsystem.generated.h"
+
+class USlatroRunSaveGame;
+class USlatroUserSettings;
+class UTexture2D;
+struct FSlatroScoreContext;
+
+UCLASS()
+class SLATRO_API USlatroSaveGame : public USaveGame
+{
+    GENERATED_BODY()
+public:
+    UPROPERTY(SaveGame) FSlatroHighScoreData Records;
+    UPROPERTY(SaveGame) int32 FormatVersion=1;
+    FSlatroHighScoreData ReadRecords() const
+    {
+        auto Result=Records;
+        if(FormatVersion==1)
+        {
+            Result.BestSpinScore=double(Records.BestSingleSpin);
+            Result.bLegacySaturated=Records.BestSingleSpin==MAX_int64;
+        }
+        return Result;
+    }
+};
+
+USTRUCT(BlueprintType)
+struct SLATRO_API FScoringStep
+{
+    GENERATED_BODY()
+    UPROPERTY(BlueprintReadOnly) FString Caption;
+    UPROPERTY(BlueprintReadOnly) int32 Reel = -1;
+    UPROPERTY(BlueprintReadOnly) int32 JokerIndex = -1;
+    UPROPERTY(BlueprintReadOnly) double Chips = 0;
+    UPROPERTY(BlueprintReadOnly) double Mult = 1;
+    UPROPERTY(BlueprintReadOnly) int32 Money = 0;
+    UPROPERTY(BlueprintReadOnly) bool bBroken = false;
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FSlatroSignal);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FSlatroPhaseSignal, ESlatroGamePhase, NewPhase);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FSlatroStepSignal, FScoringStep, Step);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FSlatroNudgeSignal, int32, Reel, int32, Direction);
+
+UCLASS()
+class SLATRO_API USlatroGameSubsystem : public UGameInstanceSubsystem
+{
+    GENERATED_BODY()
+public:
+    virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+    virtual void Deinitialize() override;
+    bool LoadCatalog();
+    UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Symbols;
+    UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Enhancements;
+    UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Combos;
+    UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Jokers;
+    UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Tickets;
+    UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Vouchers;
+    UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Blinds;
+    UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> EventStations;
+    UPROPERTY() TMap<FName,TObjectPtr<UTexture2D>> Textures;
+    UPROPERTY() TArray<TObjectPtr<UTexture2D>> Backgrounds;
+    UPROPERTY(BlueprintAssignable) FSlatroSignal OnStateChanged;
+    UPROPERTY(BlueprintAssignable) FSlatroPhaseSignal OnPhaseChanged;
+    UPROPERTY(BlueprintAssignable) FSlatroSignal OnLethalSpinFire;
+    UPROPERTY(BlueprintAssignable) FSlatroSignal OnMachineOverload;
+    UPROPERTY(BlueprintAssignable) FSlatroSignal OnFusion;
+    UPROPERTY(BlueprintAssignable) FSlatroStepSignal OnScoringStepTriggered;
+    UPROPERTY(BlueprintAssignable) FSlatroNudgeSignal OnNudge;
+
+    UPROPERTY(BlueprintReadOnly) ESlatroGamePhase Phase = ESlatroGamePhase::Ready;
+    UPROPERTY(BlueprintReadOnly) ESlatroBossGimmick Boss = ESlatroBossGimmick::None;
+    UPROPERTY(BlueprintReadOnly) int32 Ante = 1;
+    UPROPERTY(BlueprintReadOnly) int32 BlindIndex = 0;
+    UPROPERTY(BlueprintReadOnly) double RoundScore = 0;
+    UPROPERTY(BlueprintReadOnly) double TargetScore = 650;
+    UPROPERTY(BlueprintReadOnly) double LastGain = 0;
+    UPROPERTY(BlueprintReadOnly) int32 Gold = 6;
+    UPROPERTY(BlueprintReadOnly) int32 SpinsLeft = 4;
+    UPROPERTY(BlueprintReadOnly) int32 MaxSpins = 4;
+    UPROPERTY(BlueprintReadOnly) int32 NudgesLeft = 4;
+    UPROPERTY(BlueprintReadOnly) int32 MaxNudges = 4;
+    UPROPERTY(BlueprintReadOnly) int32 MaxBagSlots = 4;
+    UPROPERTY(BlueprintReadOnly) int32 MaxStashSlots = 4;
+    UPROPERTY(BlueprintReadOnly) TArray<FJokerCardInstance> ActiveBag;
+    UPROPERTY(BlueprintReadOnly) TArray<FJokerCardInstance> StorageStash;
+    UPROPERTY(BlueprintReadOnly) TArray<FName> OwnedTickets;
+    UPROPERTY(BlueprintReadOnly) TSet<FName> OwnedVouchers;
+    UPROPERTY(BlueprintReadOnly) TMap<FName,int32> ComboLevels;
+    UPROPERTY(BlueprintReadOnly) TMap<FName,int32> JokerUpgradePurchases;
+    UPROPERTY(BlueprintReadOnly) TArray<int32> ReelIndices;
+    UPROPERTY(BlueprintReadOnly) FSlatroHighScoreData Records;
+    UPROPERTY(BlueprintReadOnly) FScoringStep Display;
+    UPROPERTY(BlueprintReadOnly) float Speed = 1.f;
+    UPROPERTY(BlueprintReadOnly) FString BlindName;
+    UPROPERTY(BlueprintReadOnly) FString BossText;
+    UPROPERTY(BlueprintReadOnly) TArray<FName> ActiveEventStations;
+    UPROPERTY(BlueprintReadOnly) TArray<FName> Offers;
+    TArray<TArray<FReelCell>> ReelStrips;
+    TMap<int32,FReelCell> Copies;
+    UPROPERTY(BlueprintReadOnly) int32 ScoredSpinsThisRound = 0;
+    int32 BlindReward = 0, Payout = 0, Cleared = 0, UsedNudges = 0;
+    int32 ExtraChips = 0, ExtraMult = 0, Boost = 1;
+    int32 Rerolls = 0, AltarUseCount = 0, Cursor = 0;
+    int32 LuckMeter=20, SampleCount=0, GambleUses=0, Interest=0, RunSpins=0;
+    double RunBest=0;
+    bool bDismantled=false;
+    FName BossTicket;
+    TArray<FName> ComboOffers, ModOffers;
+    UFUNCTION(BlueprintPure) static double GetEffectiveLevel(int32 Level);
+    static double EffectiveLevel(int32 Level) {return GetEffectiveLevel(Level);}
+    bool bAtMenu=true, bReturnPending=false, bDeleting=false;
+    bool bHasSlot=false;
+    UPROPERTY() TObjectPtr<USlatroUserSettings> Settings;
+    UPROPERTY() TObjectPtr<USlatroRunSaveGame> SavedRun;
+    FString Slot(const TCHAR* Name) const;
+    void LoadProfile();
+    void SaveSettings();
+    bool ResumeRun();
+    void BeginRun();
+    void SaveRun(bool bManual=false,bool bReturn=false);
+    void DeleteRun();
+    bool Busy() const {return bReturnPending || bDeleting;}
+    bool Writing() const {return bSaving || bWritingRun || bDirty || Busy();}
+    bool bSessionQA=false;
+    FString Describe(FName Id,int32 Level) const;
+    static double ExpectedSamples(int32 Meter);
+    int32 LuckScore(const TArray<int32>& Positions) const;
+    void ChooseStops();
+    bool ScoresReel(int32 Reel) const;
+    int32 UpgradeLevel(FName Id) const;
+    int32 ModPrice(FName Type) const;
+    bool BuyMod(int32 Slot);
+    int32 EditCost(FName Mode,FName Id) const;
+    bool EditReel(int32 Reel,int32 Index,FName Mode,FName Id);
+    int32 FreeAdds=0,FreeCuts=0;
+    int32 StationCost(FName Id) const;
+    bool bOverkill = false, bNoSave = false;
+    bool bLastAnvilCursed=false;
+    FRandomStream Dice;
+    FString Notice;
+    double NoticeUntil = 0;
+    static constexpr int32 JokerAnimationLimit=100;
+    static constexpr float OverloadSeconds=.68f;
+    int32 ShownJokers=0, FastJokers=0;
+    bool bOverloading=false;
+    void ResetPlayback();
+    TArray<FScoringStep> Queue;
+    FName Hand;
+    TArray<FName> ComboOrder;
+
+    const FSlatroSymbolRow& Symbol(FName Id) const;
+    const FSlatroComboRow& Combo(FName Id) const;
+    const FSlatroJokerRow& Joker(FName Id) const;
+    const FSlatroEnhancementRow& Enhancement(FName Id) const;
+    const FReelCell& Cell(int32 Reel, int32 Offset=0) const;
+    UFUNCTION(BlueprintPure) TArray<FReelCell> GetVisible3x5Grid() const;
+    UFUNCTION(BlueprintPure) double ComputeTargetScore(int32 InAnte, int32 BlindInAnte) const;
+    UFUNCTION(BlueprintCallable) void StartNewRun();
+    UFUNCTION(BlueprintCallable) void StartBlind(int32 Index);
+    bool CanSettle() const;
+    UFUNCTION(BlueprintCallable) bool NudgeReel(int32 Reel, int32 Direction);
+    UFUNCTION(BlueprintCallable) bool Settle();
+    UFUNCTION(BlueprintCallable) bool UseTicket(int32 Index);
+    UFUNCTION(BlueprintCallable) void ContinueRun();
+    UFUNCTION(BlueprintPure) FName EvaluatePayline() const;
+    void BuildQueue();
+    void FinishSpin();
+    void AdvanceScore();
+    void FinishScore();
+    void ChangePhase(ESlatroGamePhase Next);
+    bool CanNudge(int32 Reel) const;
+    bool CanManage() const;
+    bool Tell(const FString& Message, bool Result=false);
+    void ShowPreview();
+    void GenerateHubOffers(bool bNewHub);
+    int32 Price(int32 Cost) const;
+    int32 OfferPrice(int32 Slot) const;
+    int32 LevelPrice(FName Id) const;
+    UFUNCTION(BlueprintCallable) bool Buy(int32 Slot);
+    UFUNCTION(BlueprintCallable) bool Reroll();
+    UFUNCTION(BlueprintCallable) bool UpgradeCombo(FName Id);
+    UFUNCTION(BlueprintCallable) bool EnhanceReel(int32 Reel, FName Id);
+
+    FJokerCardInstance* FindCard(FGuid Id);
+    FGuid Match(const FJokerCardInstance& Card) const;
+    FJokerCardInstance CreateJokerInstance(FName Id) const;
+    FGuid AddCard(FName Id);
+    int32 SellPrice(const FJokerCardInstance& Card) const;
+    UFUNCTION(BlueprintCallable) bool Sell(FGuid Id);
+    UFUNCTION(BlueprintCallable) bool MoveJokerBetweenBagAndStash(FGuid Id);
+    UFUNCTION(BlueprintCallable) bool SwapCards(FGuid First, FGuid Second);
+    UFUNCTION(BlueprintCallable) bool ReorderActiveBag(int32 From, int32 To);
+    UFUNCTION(BlueprintCallable) bool MergeIdenticalJokers(FGuid Source, FGuid Target);
+    UFUNCTION(BlueprintCallable) bool UseFusionForge(FGuid Primary, FGuid Secondary);
+    UFUNCTION(BlueprintCallable) bool UseUpgradeAltar(FGuid Id);
+    UFUNCTION(BlueprintCallable) bool UseGamblersAnvil(FGuid Id);
+    UFUNCTION(BlueprintCallable) bool UseDismantleBench(FGuid Id, bool bCash);
+    void UpdateRecords();
+private:
+    friend class USlatroHUDWidget;
+    bool Spin();
+    void ExecuteJokerAbility(FJokerAbilityInstance& Ability, const FSlatroJokerRow& Data,
+        const FReelCell* Face, FSlatroScoreContext& Context, FScoringStep& Score) const;
+    void CombineAbility(FJokerAbilityInstance& Target, const FJokerAbilityInstance& Source) const;
+    bool RemoveCard(FGuid Id);
+    bool Station(FName Id, int32 Cost);
+    bool FuseTwoJokers(FGuid Primary, FGuid Secondary);
+    void RecordResult(bool Won);
+    void SaveRecords();
+    FTimerHandle Flow;
+    double NextNudge = 0;
+    void PumpRun();
+    void ReloadSlot();
+    UPROPERTY() TObjectPtr<USlatroRunSaveGame> NextRun;
+    UPROPERTY() TObjectPtr<USlatroRunSaveGame> WritingRun;
+    bool bWritingRun=false, bManualPending=false;
+    uint64 RunEpoch=0;
+    bool bSaving = false, bDirty = false;
+};

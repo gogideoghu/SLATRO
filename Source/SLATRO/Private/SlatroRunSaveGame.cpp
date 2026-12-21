@@ -1,0 +1,303 @@
+#include "SlatroRunSaveGame.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/ConfigCacheIni.h"
+#include "TimerManager.h"
+#include "Engine/World.h"
+
+using ERunPhase=ESlatroGamePhase;
+
+void USlatroRunSaveGame::Capture(const USlatroGameSubsystem& G)
+{
+    Version=2;
+    TargetScore=G.TargetScore;
+    Seed=G.Dice.GetCurrentSeed();
+    GamePhase=G.Phase;
+    ReelStrips.Reset();
+    for(const auto& Strip:G.ReelStrips) ReelStrips.AddDefaulted_GetRef().Cells=Strip;
+    Ante=G.Ante;
+    BlindIndex=G.BlindIndex;
+    Gold=G.Gold;
+    SpinsLeft=G.SpinsLeft;
+    MaxSpins=G.MaxSpins;
+    NudgesLeft=G.NudgesLeft;
+    MaxNudges=G.MaxNudges;
+    MaxBagSlots=G.MaxBagSlots;
+    MaxStashSlots=G.MaxStashSlots;
+    ScoredSpinsThisRound=G.ScoredSpinsThisRound;
+    BlindReward=G.BlindReward;
+    Payout=G.Payout;
+    Cleared=G.Cleared;
+    UsedNudges=G.UsedNudges;
+    ExtraChips=G.ExtraChips;
+    ExtraMult=G.ExtraMult;
+    Boost=G.Boost;
+    Rerolls=G.Rerolls;
+    AltarUseCount=G.AltarUseCount;
+    LuckMeter=G.LuckMeter;
+    SampleCount=G.SampleCount;
+    GambleUses=G.GambleUses;
+    Interest=G.Interest;
+    RunSpins=G.RunSpins;
+    FreeAdds=G.FreeAdds;
+    FreeCuts=G.FreeCuts;
+    RoundScore=G.RoundScore;
+    LastGain=G.LastGain;
+    RunBest=G.RunBest;
+    bOverkill=G.bOverkill;
+    bDismantled=G.bDismantled;
+    bLastAnvilCursed=G.bLastAnvilCursed;
+    Hand=G.Hand;
+    BossTicket=G.BossTicket;
+    Boss=G.Boss;
+    BlindName=G.BlindName;
+    BossText=G.BossText;
+    Display=G.Display;
+    ReelIndices=G.ReelIndices;
+    OwnedTickets=G.OwnedTickets;
+    ActiveEventStations=G.ActiveEventStations;
+    Offers=G.Offers;
+    ComboOffers=G.ComboOffers;
+    ModOffers=G.ModOffers;
+    OwnedVouchers=G.OwnedVouchers;
+    ComboLevels=G.ComboLevels;
+    JokerUpgradePurchases=G.JokerUpgradePurchases;
+    Copies=G.Copies;
+    ActiveBag=G.ActiveBag;
+    StorageStash=G.StorageStash;
+}
+
+bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
+{
+    for(double Value:{TargetScore,RoundScore,LastGain,RunBest,Display.Chips,Display.Mult})
+        if(!FMath::IsFinite(Value) || Value<0) return false;
+    if((Version!=1 && Version!=2) || Ante<1 || BlindIndex<0 || Ante!=BlindIndex/3+1 || TargetScore<=0 ||
+       ReelStrips.Num()!=5 || ReelIndices.Num()!=5 || RoundScore<0 || SpinsLeft<0 || NudgesLeft<0 ||
+       MaxBagSlots<1 || ActiveBag.Num()>MaxBagSlots || StorageStash.Num()>MaxStashSlots || OwnedTickets.Num()>2 ||
+       (!Hand.IsNone() && !G.Combos->GetRowMap().Contains(Hand)) ||
+       (!BossTicket.IsNone() && !G.Tickets->GetRowMap().Contains(BossTicket))) return false;
+    const bool Hub=GamePhase==ERunPhase::HubShopAndEvents || GamePhase==ERunPhase::VictoryEndlessPrompt;
+    if(!Hub && GamePhase!=ERunPhase::Ready && GamePhase!=ERunPhase::Nudging) return false;
+    auto Valid=[&](const FReelCell& Cell)
+    {
+        return G.Symbols->GetRowMap().Contains(Cell.SymbolId) &&
+            (Cell.EnhancementId.IsNone() || G.Enhancements->GetRowMap().Contains(Cell.EnhancementId));
+    };
+    for(int i=0;i<5;++i)
+    {
+        const auto& Cells=ReelStrips[i].Cells;
+        if(Cells.Num()<5 || Cells.Num()>20 || !Cells.IsValidIndex(ReelIndices[i])) return false;
+        for(const auto& Cell:Cells) if(!Valid(Cell)) return false;
+    }
+    for(const auto& It:Copies) if(!ReelIndices.IsValidIndex(It.Key) || !Valid(It.Value)) return false;
+    TSet<FGuid> Ids;
+    for(const auto* List:{&ActiveBag,&StorageStash}) for(const auto& Card:*List)
+    {
+        if(!Card.InstanceUid.IsValid() || Ids.Contains(Card.InstanceUid) ||
+           Card.Abilities.IsEmpty() || Card.Abilities.Num()>3) return false;
+        Ids.Add(Card.InstanceUid);
+        for(const auto& A:Card.Abilities)
+            if(!G.Jokers->GetRowMap().Contains(A.JokerId) || A.Level<1 || A.Level>10 || !FMath::IsFinite(A.StoredMult)) return false;
+    }
+    for(FName Id:G.ComboOrder) if(ComboLevels.FindRef(Id)<1) return false;
+    for(FName Id:OwnedTickets) if(!G.Tickets->GetRowMap().Contains(Id)) return false;
+    for(FName Id:OwnedVouchers) if(!G.Vouchers->GetRowMap().Contains(Id)) return false;
+    if(Hub && (Offers.Num()!=7 || ActiveEventStations.Num()!=2 || ComboOffers.Num()!=2 || ModOffers.Num()!=2)) return false;
+    for(int i=0;i<Offers.Num();++i)
+        if(!Offers[i].IsNone() && !(i<4?G.Jokers:i<6?G.Tickets:G.Vouchers)->GetRowMap().Contains(Offers[i])) return false;
+    for(FName Id:ActiveEventStations) if(!G.EventStations->GetRowMap().Contains(Id)) return false;
+    for(FName Id:ComboOffers) if(!Id.IsNone() && !G.Combos->GetRowMap().Contains(Id)) return false;
+    for(FName Id:ModOffers) if(!Id.IsNone() && Id!="inject" && Id!="compress" && Id!="diamond_pack" &&
+        !G.Enhancements->GetRowMap().Contains(Id)) return false;
+    return true;
+}
+
+void USlatroRunSaveGame::Restore(USlatroGameSubsystem& G) const
+{
+    G.ResetPlayback();
+    G.TargetScore=Version==1 && TargetScore>=double(MAX_int64)
+        ? G.ComputeTargetScore(Ante,BlindIndex%3) : TargetScore;
+    G.Dice.Initialize(Seed);
+    G.ReelStrips.Reset();
+    for(const auto& Strip:ReelStrips) G.ReelStrips.Add(Strip.Cells);
+    G.Ante=Ante;
+    G.BlindIndex=BlindIndex;
+    G.Gold=Gold;
+    G.SpinsLeft=SpinsLeft;
+    G.MaxSpins=MaxSpins;
+    G.NudgesLeft=NudgesLeft;
+    G.MaxNudges=MaxNudges;
+    G.MaxBagSlots=MaxBagSlots;
+    G.MaxStashSlots=MaxStashSlots;
+    G.ScoredSpinsThisRound=ScoredSpinsThisRound;
+    G.BlindReward=BlindReward;
+    G.Payout=Payout;
+    G.Cleared=Cleared;
+    G.UsedNudges=UsedNudges;
+    G.ExtraChips=ExtraChips;
+    G.ExtraMult=ExtraMult;
+    G.Boost=Boost;
+    G.Rerolls=Rerolls;
+    G.AltarUseCount=AltarUseCount;
+    G.LuckMeter=LuckMeter;
+    G.SampleCount=SampleCount;
+    G.GambleUses=GambleUses;
+    G.Interest=Interest;
+    G.RunSpins=RunSpins;
+    G.FreeAdds=FreeAdds;
+    G.FreeCuts=FreeCuts;
+    G.RoundScore=RoundScore;
+    G.LastGain=LastGain;
+    G.RunBest=RunBest;
+    G.bOverkill=bOverkill;
+    G.bDismantled=bDismantled;
+    G.bLastAnvilCursed=bLastAnvilCursed;
+    G.Hand=Hand;
+    G.BossTicket=BossTicket;
+    G.Boss=Boss;
+    G.BlindName=BlindName;
+    G.BossText=BossText;
+    G.Display=Display;
+    G.ReelIndices=ReelIndices;
+    G.OwnedTickets=OwnedTickets;
+    G.ActiveEventStations=ActiveEventStations;
+    G.Offers=Offers;
+    G.ComboOffers=ComboOffers;
+    G.ModOffers=ModOffers;
+    G.OwnedVouchers=OwnedVouchers;
+    G.ComboLevels=ComboLevels;
+    G.JokerUpgradePurchases=JokerUpgradePurchases;
+    G.Copies=Copies;
+    G.ActiveBag=ActiveBag;
+    G.StorageStash=StorageStash;
+}
+
+FString USlatroGameSubsystem::Slot(const TCHAR* Name) const
+{
+    return FString(bSessionQA?TEXT("SLATRO_SessionQA2_"):TEXT("SLATRO_"))+Name;
+}
+
+void USlatroGameSubsystem::ReloadSlot()
+{
+    const FString Name=Slot(TEXT("ActiveRun"));
+    bHasSlot=UGameplayStatics::DoesSaveGameExist(Name,0);
+    SavedRun=bHasSlot?Cast<USlatroRunSaveGame>(UGameplayStatics::LoadGameFromSlot(Name,0)):nullptr;
+    if(SavedRun && !SavedRun->CanRestore(*this)) SavedRun=nullptr;
+}
+
+void USlatroGameSubsystem::LoadProfile()
+{
+    if(!bNoSave)
+    {
+        const FString High=Slot(TEXT("HighScore")), User=Slot(TEXT("UserSettings"));
+        if(UGameplayStatics::DoesSaveGameExist(High,0))
+            if(auto* Data=Cast<USlatroSaveGame>(UGameplayStatics::LoadGameFromSlot(High,0)))
+            {
+                Records=Data->ReadRecords();
+            }
+        if(UGameplayStatics::DoesSaveGameExist(User,0))
+            Settings=Cast<USlatroUserSettings>(UGameplayStatics::LoadGameFromSlot(User,0));
+        ReloadSlot();
+    }
+    if(!Settings)
+    {
+        Settings=NewObject<USlatroUserSettings>();
+        if(!bNoSave && !bSessionQA) GConfig->GetBool(TEXT("SLATRO.Display"),TEXT("ReduceMotion"),Settings->bReduced,GGameUserSettingsIni);
+    }
+    for(int32* V:{&Settings->Master,&Settings->Machine,&Settings->Scoring}) *V=FMath::Clamp(*V,0,100);
+    Speed=Settings->Speed==2 || Settings->Speed==4?Settings->Speed:1;
+}
+
+void USlatroGameSubsystem::SaveSettings()
+{
+    Settings->Speed=int32(Speed);
+    if(!bNoSave && !UGameplayStatics::SaveGameToSlot(Settings,Slot(TEXT("UserSettings")),0))
+        Tell(TEXT("설정을 저장할 수 없습니다"));
+}
+
+bool USlatroGameSubsystem::ResumeRun()
+{
+    if(!bAtMenu || Busy() || !SavedRun || !SavedRun->CanRestore(*this)) return false;
+    if(GetWorld()) GetWorld()->GetTimerManager().ClearTimer(Flow);
+    NextNudge=0;
+    SavedRun->Restore(*this);
+    Notice.Reset();
+    bAtMenu=false;
+    Phase=SavedRun->GamePhase;
+    OnPhaseChanged.Broadcast(Phase);
+    OnStateChanged.Broadcast();
+    return true;
+}
+
+void USlatroGameSubsystem::BeginRun()
+{
+    if(Busy()) return;
+    ++RunEpoch;
+    NextRun=nullptr;
+    bManualPending=false;
+    bAtMenu=false;
+    StartNewRun();
+}
+
+void USlatroGameSubsystem::SaveRun(bool bManual,bool bReturn)
+{
+    if(bNoSave || bAtMenu || bDeleting || Phase==ERunPhase::GameOver) return;
+    bReturnPending|=bReturn;
+    bManualPending|=bManual;
+    // Wait for FinishSpin or FinishScore. The scoring queue has already applied growth.
+    if(Phase==ERunPhase::Spinning || Phase==ERunPhase::Scoring) return;
+    NextRun=NewObject<USlatroRunSaveGame>();
+    NextRun->Capture(*this);
+    PumpRun();
+}
+
+void USlatroGameSubsystem::DeleteRun()
+{
+    if(bNoSave || bDeleting) return;
+    ++RunEpoch;
+    bDeleting=true;
+    NextRun=nullptr;
+    bManualPending=false;
+    PumpRun();
+}
+
+void USlatroGameSubsystem::PumpRun()
+{
+    if(bWritingRun) return;
+    const FString Name=Slot(TEXT("ActiveRun"));
+    if(bDeleting)
+    {
+        const bool Ok=!UGameplayStatics::DoesSaveGameExist(Name,0) || UGameplayStatics::DeleteGameInSlot(Name,0);
+        bDeleting=false;
+        if(Ok)
+        {
+            bHasSlot=false;
+            SavedRun=nullptr;
+            if(Phase!=ERunPhase::GameOver || bReturnPending) bAtMenu=true;
+            Notice.Reset();
+        }
+        else Tell(TEXT("진행 저장을 삭제하지 못했습니다. 다시 시도하세요."));
+        bReturnPending=false;
+        OnStateChanged.Broadcast();
+        return;
+    }
+    if(!NextRun) return;
+    WritingRun=NextRun;
+    NextRun=nullptr;
+    bWritingRun=true;
+    const uint64 Epoch=RunEpoch;
+    FAsyncSaveGameToSlotDelegate Done;
+    Done.BindWeakLambda(this,[this,Epoch](const FString&,int32,bool Ok)
+    {
+        bWritingRun=false;
+        if(Epoch==RunEpoch && Ok) { SavedRun=WritingRun; bHasSlot=true; }
+        WritingRun=nullptr;
+        if(NextRun || bDeleting) { PumpRun(); return; }
+        if(Epoch!=RunEpoch) return;
+        if(!Ok) Tell(TEXT("진행 저장 실패 · 다시 시도하세요"));
+        else if(bReturnPending) { bAtMenu=true; Notice.Reset(); }
+        else if(bManualPending) Tell(TEXT("진행 상태를 저장했습니다"));
+        bReturnPending=bManualPending=false;
+        OnStateChanged.Broadcast();
+    });
+    UGameplayStatics::AsyncSaveGameToSlot(WritingRun,Name,0,Done);
+}

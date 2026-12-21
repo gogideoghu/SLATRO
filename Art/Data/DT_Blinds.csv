@@ -1,0 +1,10 @@
+---,Ante,DisplayName,TargetScore,RewardGold,BossGimmickId
+Ante1_1,1,스몰 블라인드,650,4,None
+Ante1_2,1,빅 블라인드,1350,5,None
+Ante1_3,1,보스: 무거운 레버,2500,7,heavy_lever
+Ante2_1,2,스몰 블라인드,4800,5,None
+Ante2_2,2,빅 블라인드,9500,6,None
+Ante2_3,2,보스: 체리 금지령,18000,8,no_cherry
+Ante3_1,3,스몰 블라인드,32000,6,None
+Ante3_2,3,빅 블라인드,62000,7,None
+Ante3_3,3,보스: 급박한 승부,115000,10,less_spin

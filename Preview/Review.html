@@ -1,0 +1,28 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SLATRO · UE 5.9 화면 비교</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c171e;color:#faf0d3;font:16px/1.55 "Malgun Gothic",sans-serif}main{max-width:1580px;margin:auto;padding:3vw}
+h1{font:900 clamp(28px,4vw,55px)/1 system-ui;letter-spacing:.02em;margin:.3em 0} small{font:bold 14px monospace;color:#69e7cb}p{color:#bfccd1} nav{display:flex;flex-wrap:wrap;gap:6px;margin:24px 0}button{border:none;background:#283944;color:inherit;padding:11px 16px;font:inherit;font-weight:bold;cursor:pointer;border-radius:6px}button.active,button:hover{background:#ffbd52;color:#112130}button:focus-visible{outline:3px solid white}
+#panes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,490px),1fr));gap:16px} a{color:#69e7cb;text-decoration:none}img{width:100%;margin-top:8px;border:1px solid #354f5b;border-radius:8px;display:block}#panes.solo{display:block} footer{margin-top:28px;border-top:1px solid #33464c;padding-top:16px} @media(max-width:680px){button{font-size:14px;padding:8px}}
+</style>
+<main><small>SLATRO &nbsp; / &nbsp; UNREAL ENGINE 5.9</small><h1>슬롯머신 화면 비교</h1>
+<p>버튼으로 장면을 고르고 이미지를 누르면 실제 크기로 열립니다. 두 판의 무작위 심볼과 상점 상품은 다를 수 있습니다.</p>
+<nav id="scenes"></nav><section id="panes"></section><p id="note"></p>
+<footer>실행 환경별 보기<nav id="sizes"></nav><a href="Motion.csv">배경 프레임별 실측값 CSV</a></footer></main>
+<script>
+const el=id=>document.getElementById(id);
+function openView(files,note=''){
+ el('panes').className=files.length===1?'solo':'';
+ el('panes').replaceChildren(...files.map(([file,label])=>{let a=document.createElement('a'),i=document.createElement('img');a.href=i.src=file;a.textContent=i.alt=label;a.append(i);return a}));
+ el('note').textContent=note;
+}
+function add(group,title,action){
+ const b=document.createElement('button');b.textContent=title;b.onclick=()=>{document.querySelectorAll('button').forEach(e=>e.classList.remove('active'));b.classList.add('active');action()};el(group).append(b);
+}
+for(const [n,s] of Object.entries({Table:'대기',Nudge:'너지',LemonPair:'레몬 페어',Shop:'상점',Events:'이벤트',Customize:'릴 커스텀',V8Hybrid:'융합 부품',Stats:'분석',Boss:'보스',Endless:'무한',Overload:'과부하',OverloadResult:'정산 결과'}))
+ add('scenes',s,()=>openView([['Before/'+n+'.png','변경 전 · '+s],[n+'.png','변경 후 · '+s]]));
+for(const size of ['1280x720','1920x1200','1920x810'])
+ add('sizes',size,()=>openView(['','Shop','Help','Custom'].map((n,i)=>[size+'/Layout'+n+'.png',['대기','상점','도움말','커스텀'][i]])));
+add('sizes','배경 움직임',()=>openView([['Motion.webp','실시간 렌더링 기록 · 1440 × 810']],'실제 UE 렌더링을 초당 약 5장씩 기록했습니다. 약 25초에서 모션 감소를 켜고 약 28초에 다시 해제합니다. 이 파일은 설정 전환도 담고 있어 재생 파일의 끝과 시작은 서로 다른 시점입니다.'));
+el('scenes').firstChild.click();
+</script></html>

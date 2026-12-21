@@ -1,0 +1,15 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "{A68B431B-4C62-0B5C-2AB6-F090E3ADAA4A}",
+  "Category": "Games",
+  "Description": "SLATRO v8",
+  "Modules": [
+    { "Name": "SLATRO", "Type": "Runtime", "LoadingPhase": "Default" },
+    { "Name": "SlatroEditor", "Type": "Editor", "LoadingPhase": "Default" }
+  ],
+  "Plugins": [
+    { "Name": "ModelingToolsEditorMode", "Enabled": false },
+    { "Name": "Niagara", "Enabled": true },
+    { "Name": "Metasound", "Enabled": true }
+  ]
+}

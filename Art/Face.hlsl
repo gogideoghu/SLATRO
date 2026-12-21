@@ -1,0 +1,21 @@
+// Enamel inlay. All plates have the same cool graphite keyline and upper-left light.
+UV = float2(UV.y,1.0-UV.x);
+float2 p = (UV-.5)*float2(1.46,.956)+.5;
+float4 print = Texture2DSample(Icon,IconSampler,saturate(p));
+float cast = Texture2DSample(Icon,IconSampler,saturate(p-float2(.008,.022))).a;
+float2 q=abs(UV-.5);
+float2 d=(q-float2(.436,.412))*float2(1.525,1.);
+float dist=length(max(d,0.))+min(max(d.x,d.y),0.)-.065;
+float3 shade=float3(.017,.024,.026);
+float3 base=lerp(float3(1.,.954,.798),float3(.777,.717,.586),saturate(.66*UV.y+.25*UV.x));
+base+=.06*smoothstep(.7,.93,1.-UV.y);
+base*=1.-.20*pow(q.x*2,7.);
+base=lerp(base,float3(.37,.31,.218),smoothstep(-.037,-.017,dist)*.75);
+base+=.16*smoothstep(-.058,-.035,dist)*(1.-smoothstep(-.036,-.023,dist))*(1.-UV.y);
+if(dot(Rim.rgb,Rim.rgb)>0.) base=lerp(base,Rim.rgb,smoothstep(-.060,-.044,dist));
+base=lerp(base,shade,smoothstep(-.008,.002,dist));
+float luma=dot(print.rgb,float3(.22,.66,.12));
+float3 paint=lerp(float3(.023,.019,.022),print.rgb,smoothstep(.014,.095,luma));
+paint*=1.08-.16*p.y;
+float3 plate=lerp(base*(1.-.26*cast),paint,print.a);
+return plate + .038*(1.-smoothstep(.0,.12,abs(UV.y+.23*UV.x-.32)));

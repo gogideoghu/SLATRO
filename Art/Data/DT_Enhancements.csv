@@ -1,0 +1,8 @@
+---,Label,StyleClass,Description,Chips,Mult,Factor,Gold,BreakChance
+plain,기본,base,기본 심볼,0,0,1,0,0
+foil,포일,enh-foil,+30 칩,30,0,1,0,0
+mult,멀트,enh-mult,+4 배수,0,4,1,0,0
+glass,유리,enh-glass,배수 ×2 · 25% 확률로 강화 파괴,0,0,2,0,0.25
+gold,골드,enh-gold,+$2,0,0,1,2,0
+poly,폴리,enh-poly,배수 ×1.5,0,0,1.5,0,0
+holo,홀로,enh-holo,+8 배수,0,8,1,0,0

@@ -1,0 +1,418 @@
+#include "SlatroGameSubsystem.h"
+#include "Engine/Texture2D.h"
+#if WITH_EDITOR
+#include "EditorFramework/AssetImportData.h"
+#endif
+#include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
+
+using PhaseType = ESlatroGamePhase;
+using Gimmick = ESlatroBossGimmick;
+
+namespace
+{
+
+
+    template<class T> T* CatalogItem(const FString& Part, const FString& Name)
+    {
+        const FString Path = TEXT("/Game/SLATRO/") + Part + TEXT("/") + Name + TEXT(".") + Name;
+        return TSoftObjectPtr<T>(FSoftObjectPath(Path)).LoadSynchronous();
+    }
+}
+
+bool USlatroGameSubsystem::LoadCatalog()
+{
+    Symbols = CatalogItem<UDataTable>("Data","DT_Symbols");
+    Combos = CatalogItem<UDataTable>("Data","DT_Combos");
+    Enhancements = CatalogItem<UDataTable>("Data","DT_Enhancements");
+    Jokers = CatalogItem<UDataTable>("Data","DT_Jokers");
+    Tickets = CatalogItem<UDataTable>("Data","DT_Tickets");
+    Vouchers = CatalogItem<UDataTable>("Data","DT_Vouchers");
+    Blinds = CatalogItem<UDataTable>("Data","DT_Blinds");
+    EventStations = CatalogItem<UDataTable>("Data","DT_EventStations");
+    if (!Symbols || !Combos || !Enhancements || !Jokers || !Tickets || !Vouchers || !Blinds || !EventStations) return false;
+    Textures.Reset();
+    auto LoadIcon = [this](const FString& Name)
+    {
+        Textures.Add(*Name, CatalogItem<UTexture2D>("Textures",Name));
+    };
+    for (FName Id : Symbols->GetRowNames()) LoadIcon(Symbol(Id).TextureName);
+    const TArray<FName> JokerIds=Jokers->GetRowNames();
+    int32 Verified=0;
+    for (FName Id : JokerIds)
+    {
+        const FString Expected=TEXT("T_Joker_")+Id.ToString().ToLower()+TEXT("_512");
+        const FString File=Expected+TEXT(".png");
+        const FString& Name=Joker(Id).TextureName;
+        if (!Name.Equals(Expected,ESearchCase::CaseSensitive))
+        {
+            UE_LOG(LogTemp,Error,TEXT("DT_Jokers[%s] expected %s, got %s"),*Id.ToString(),*Expected,*Name);
+            continue;
+        }
+        LoadIcon(Name);
+        UTexture2D* Icon=Textures.FindRef(*Name);
+        bool Valid=Icon && Icon->GetName().Equals(Expected,ESearchCase::CaseSensitive);
+#if WITH_EDITOR
+        if (Valid && !FPlatformProperties::RequiresCookedData())
+        {
+            const FString Source=FPaths::ProjectDir()/TEXT("Art/Textures")/File;
+            Valid=Icon->Source.GetSizeX()==512 && Icon->Source.GetSizeY()==512 &&
+                  FPaths::FileExists(Source) && Icon->AssetImportData &&
+                  FPaths::GetCleanFilename(Icon->AssetImportData->GetFirstFilename()).Equals(File,ESearchCase::CaseSensitive);
+        }
+        else
+#endif
+        {
+            Valid=Valid && Icon->GetSizeX()==512 && Icon->GetSizeY()==512;
+        }
+        if (!Valid)
+        {
+            UE_LOG(LogTemp,Error,TEXT("DT_Jokers[%s] missing or invalid 512x512 texture %s"),*Id.ToString(),*File);
+            continue;
+        }
+        ++Verified;
+        UE_LOG(LogTemp,Display,TEXT("SLATRO v8 DT_Jokers[%s] -> %s OK"),*Id.ToString(),*File);
+    }
+    UE_LOG(LogTemp,Display,TEXT("SLATRO v8 DT_Jokers: %d/36 verified (rows=%d)"),Verified,JokerIds.Num());
+    if (Verified!=36 || JokerIds.Num()!=36)
+    {
+        UE_LOG(LogTemp,Error,TEXT("SLATRO v8 requires 36 matching joker textures. Run Scripts/Build.cmd v8."));
+        return false;
+    }
+    for (FName Id : Tickets->GetRowNames()) LoadIcon(Tickets->FindRow<FSlatroTicketRow>(Id,TEXT("Ticket"))->TextureName);
+    LoadIcon("T_UI_chip");
+    LoadIcon("T_UI_logo");
+    Backgrounds.Reset();
+    for (const TCHAR* Theme : {TEXT("Normal"),TEXT("Boss"),TEXT("Endless")})
+        Backgrounds.Add(CatalogItem<UTexture2D>(TEXT("Textures"),FString::Printf(TEXT("T_BG_Felt_%s_1080p"),Theme)));
+    ComboOrder = {"jackpot","four","fullhouse","flush","triple","twopair","pair","high"};
+    return true;
+}
+
+void USlatroGameSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+    Super::Initialize(Collection);
+    if (!LoadCatalog())
+    {
+        UE_LOG(LogTemp, Error, TEXT("SLATRO: missing game data. Run SlatroBake from the editor build."));
+        return;
+    }
+    Dice.GenerateNewSeed();
+    bNoSave = FParse::Param(FCommandLine::Get(),TEXT("SlatroTest"));
+    bSessionQA=FParse::Param(FCommandLine::Get(),TEXT("SlatroSessionQA"));
+    LoadProfile();
+    // Initialize the drum window without touching progress on the title screen.
+    StartNewRun();
+    bAtMenu=!bNoSave;
+}
+
+void USlatroGameSubsystem::Deinitialize()
+{
+    if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(Flow);
+    Super::Deinitialize();
+}
+
+const FSlatroSymbolRow& USlatroGameSubsystem::Symbol(FName Id) const { return *Symbols->FindRow<FSlatroSymbolRow>(Id,TEXT("Symbol")); }
+const FSlatroComboRow& USlatroGameSubsystem::Combo(FName Id) const { return *Combos->FindRow<FSlatroComboRow>(Id,TEXT("Combo")); }
+const FSlatroJokerRow& USlatroGameSubsystem::Joker(FName Id) const { return *Jokers->FindRow<FSlatroJokerRow>(Id,TEXT("Joker")); }
+const FSlatroEnhancementRow& USlatroGameSubsystem::Enhancement(FName Id) const { return *Enhancements->FindRow<FSlatroEnhancementRow>(Id.IsNone()?FName("plain"):Id,TEXT("Enhancement")); }
+
+const FReelCell& USlatroGameSubsystem::Cell(int32 Reel, int32 Offset) const
+{
+    if (!Offset) if (const auto* Copy = Copies.Find(Reel)) return *Copy;
+    const int32 Len=ReelStrips[Reel].Num();
+    return ReelStrips[Reel][(ReelIndices[Reel]+Offset%Len+Len)%Len];
+}
+
+TArray<FReelCell> USlatroGameSubsystem::GetVisible3x5Grid() const
+{
+    TArray<FReelCell> Result;
+    for (int y=-1; y<=1; ++y) for (int x=0;x<5;++x) Result.Add(Cell(x,y));
+    return Result;
+}
+
+double USlatroGameSubsystem::ComputeTargetScore(int32 InAnte, int32 BlindInAnte) const
+{
+    if (InAnte<1 || BlindInAnte<0 || BlindInAnte>2) return 0;
+    if (InAnte<=3)
+    {
+        const FName Id(*FString::Printf(TEXT("Ante%d_%d"),InAnte,BlindInAnte+1));
+        return Blinds->FindRow<FSlatroBlindRow>(Id,TEXT("Target"))->TargetScore;
+    }
+    const double A=double(InAnte-4);
+    const double Factors[]={1.,1.55,2.25};
+    const double Exponent=A*FMath::Loge(3.6)+A*(A-1)*.5*FMath::Loge(1.32);
+    if(Exponent>=FMath::Loge(TNumericLimits<double>::Max()/(210000.*Factors[BlindInAnte])))
+        return TNumericLimits<double>::Max();
+    const double Raw=210000.0*FMath::Pow(3.6,A)*FMath::Pow(1.32,A*(A-1)/2)*Factors[BlindInAnte];
+    const double Step=Raw<1.e6?5000.:Raw<1.e8?50000.:1000000.;
+    return Raw>=1.e22?Raw:FMath::RoundToDouble(Raw/Step)*Step;
+}
+
+double USlatroGameSubsystem::ExpectedSamples(int32 Meter)
+{
+    // Cubic smoothstep. Keep the original guarantee at 60 and the four-stop ceiling.
+    const double X=FMath::Clamp(Meter/60.,0.,1.);
+    return 2.+2.*X*X*(3.-2.*X);
+}
+
+int32 USlatroGameSubsystem::LuckScore(const TArray<int32>& Positions) const
+{
+    TMap<FName,int32> Counts;
+    int32 Same=0,Enhanced=0,Near=0;
+    for (int32 r=0;r<5;++r)
+    {
+        const auto& F=ReelStrips[r][Positions[r]];
+        Same=FMath::Max(Same,++Counts.FindOrAdd(F.SymbolId));
+        Enhanced+=!F.EnhancementId.IsNone();
+    }
+    for (int32 r=0;r<5;++r)
+    {
+        const auto& Strip=ReelStrips[r];
+        const int32 I=Positions[r], Len=Strip.Num();
+        if (Counts.FindRef(Strip[(I+Len-1)%Len].SymbolId)>=2 || Counts.FindRef(Strip[(I+1)%Len].SymbolId)>=2) ++Near;
+    }
+    return Same*10+Near*3+Enhanced*2;
+}
+
+void USlatroGameSubsystem::ChooseStops()
+{
+    const double Mean=ExpectedSamples(LuckMeter);
+    SampleCount=int32(Mean);
+    if(Mean>SampleCount && Dice.FRand()<Mean-SampleCount) ++SampleCount;
+    int32 Best=-1;
+    TArray<int32> Candidate;
+    Candidate.SetNum(5);
+    for(int32 n=0;n<SampleCount;++n)
+    {
+        for(int32 r=0;r<5;++r) Candidate[r]=Dice.RandRange(0,ReelStrips[r].Num()-1);
+        const int32 Value=LuckScore(Candidate);
+        if (Value>Best) { Best=Value; ReelIndices=Candidate; }
+    }
+    // Bonuses for enhanced and neighbouring cells do not change the actual hand.
+    Copies.Reset();
+    const int32 Rank=ComboOrder.IndexOfByKey(EvaluatePayline());
+    LuckMeter=FMath::Clamp(LuckMeter+((Rank>=0 && Rank<=ComboOrder.IndexOfByKey(FName("triple")))?-25:35),0,100);
+}
+
+void USlatroGameSubsystem::RecordResult(bool Won)
+{
+    ++Records.Attempts.FindOrAdd(BlindIndex);
+    if (Won) ++Records.Wins.FindOrAdd(BlindIndex);
+    if (bNoSave) return;
+    bDirty=true;
+    if (!bSaving) SaveRecords();
+}
+
+void USlatroGameSubsystem::StartNewRun()
+{
+    GambleUses=Interest=0; bLastAnvilCursed=false;
+    FreeAdds=FreeCuts=0;
+    Gold=6;
+    LuckMeter=20;
+    RunBest=RunSpins=SampleCount=0;
+    ComboOffers.Reset(); ModOffers.Reset();
+    MaxBagSlots=MaxStashSlots=4;
+    MaxSpins=MaxNudges=4;
+    Cleared=ExtraChips=ExtraMult=0;
+    AltarUseCount=Rerolls=Payout=Cursor=0;
+    bDismantled=bOverkill=false;
+    OwnedTickets.Reset(); OwnedVouchers.Reset(); ActiveBag.Reset(); StorageStash.Reset();
+    ComboLevels.Reset(); JokerUpgradePurchases.Reset();
+    ActiveEventStations.Reset(); Offers.Reset();
+    for (FName Id: ComboOrder) ComboLevels.Add(Id,1);
+    ReelStrips.Reset();
+    ReelIndices.Init(0,5);
+    // A legible opening spread, then independent permutations on every run.
+    const FName Opening[5][3] = {
+        {"bell","cherry","diamond"}, {"clover","lemon","seven"}, {"diamond","seven","bell"},
+        {"cherry","crown","lemon"}, {"lemon","bell","clover"}
+    };
+    for (int r=0;r<5;r++)
+    {
+        TArray<FName> Pool={"cherry","cherry","cherry","lemon","lemon","bell","bell","clover","clover","diamond","crown","seven"};
+        auto& Strip = ReelStrips.AddDefaulted_GetRef();
+        Strip.SetNum(12);
+        for (int i=0;i<3;i++)
+        {
+            Strip[(i+11)%12].SymbolId=Opening[r][i];
+            Pool.RemoveSingle(Opening[r][i]);
+        }
+        for (int i=2; i<=10; ++i)
+        {
+            int Pick=Dice.RandRange(0,Pool.Num()-1);
+            Strip[i].SymbolId=Pool[Pick];
+            Pool.RemoveAtSwap(Pick);
+        }
+    }
+    StartBlind(0);
+}
+
+void USlatroGameSubsystem::StartBlind(int32 Index)
+{
+    if (Index<0) return;
+    if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(Flow);
+    BlindIndex=Index;
+    Ante=Index/3+1;
+    const int B=Index%3;
+    const FName Id(*FString::Printf(TEXT("Ante%d_%d"),FMath::Min(3,Ante),B+1));
+    auto& Data=*Blinds->FindRow<FSlatroBlindRow>(Id,TEXT("Blind"));
+    TargetScore=ComputeTargetScore(Ante,B);
+    BlindReward=Index<9?Data.RewardGold:8+(Ante-4)*2+B*2;
+    BossTicket=NAME_None;
+    if (Index>0) for (int r=0;r<5;++r) ReelIndices[r]=Dice.RandRange(0,ReelStrips[r].Num()-1);
+    BlindName=Data.DisplayName;
+    Boss=Gimmick::None;
+    BossText.Reset();
+    if (B==2)
+    {
+        if (Index<9)
+        {
+            if (Data.BossGimmickId=="heavy_lever") Boss=Gimmick::HeavyLever;
+            if (Data.BossGimmickId=="no_cherry") Boss=Gimmick::NoCherry;
+            if (Data.BossGimmickId=="less_spin") Boss=Gimmick::LessSpin;
+        }
+        else
+        {
+            const Gimmick Cycle[]={Gimmick::TaxMan,Gimmick::EdgeLock,Gimmick::HeavyLever,Gimmick::NoCherry};
+            Boss=Cycle[(Ante-4)%4];
+            const TCHAR* Names[]={TEXT("무거운 레버"),TEXT("체리 금지령"),TEXT("급박한 승부"),TEXT("징수관"),TEXT("가장자리 봉쇄")};
+            BlindName=FString(TEXT("보스: "))+Names[int(Boss)-1];
+        }
+        const TCHAR* Hints[]={TEXT(""),TEXT("이번 라운드 너지 -1회"),TEXT("체리의 칩과 효과 무효"),TEXT("스핀 1회 감소"),TEXT("정산마다 $2 차감"),TEXT("첫 정산 양 끝 심볼 무효")};
+        BossText=Hints[int(Boss)];
+    }
+    SpinsLeft=MaxSpins-(Boss==Gimmick::LessSpin?1:0);
+    NudgesLeft=MaxNudges-(Boss==Gimmick::HeavyLever?1:0);
+    UsedNudges=ScoredSpinsThisRound=0;
+    NextNudge=0;
+    LastGain=RoundScore=0;
+    Boost=1;
+    Hand=NAME_None;
+    ResetPlayback(); Copies.Reset(); Notice.Reset(); Display=FScoringStep();
+    ChangePhase(PhaseType::Ready);
+    UpdateRecords();
+}
+
+void USlatroGameSubsystem::ChangePhase(PhaseType Next)
+{
+    Phase=Next;
+    OnPhaseChanged.Broadcast(Phase);
+    OnStateChanged.Broadcast();
+    if(!bAtMenu && !bNoSave)
+    {
+        if(Next==PhaseType::GameOver) DeleteRun();
+        else if(Next!=PhaseType::Spinning && Next!=PhaseType::Scoring) SaveRun();
+    }
+}
+
+bool USlatroGameSubsystem::Tell(const FString& Message, bool Result)
+{
+    Notice=Message;
+    NoticeUntil=FPlatformTime::Seconds()+2.6;
+    OnStateChanged.Broadcast();
+    if(Result) SaveRun();
+    return Result;
+}
+
+bool USlatroGameSubsystem::Spin()
+{
+    if (Phase!=PhaseType::Ready || SpinsLeft<=0) return false;
+    --SpinsLeft;
+    ++RunSpins;
+    ChooseStops();
+    Copies.Reset(); ResetPlayback(); Notice.Reset(); Hand=NAME_None; Display=FScoringStep();
+    LastGain=0;
+    ChangePhase(PhaseType::Spinning);
+    GetWorld()->GetTimerManager().SetTimer(Flow,this,&USlatroGameSubsystem::FinishSpin,1.36f/Speed,false);
+    return true;
+}
+
+void USlatroGameSubsystem::FinishSpin()
+{
+    ShowPreview();
+    ChangePhase(PhaseType::Nudging);
+}
+
+bool USlatroGameSubsystem::CanNudge(int32 Reel) const
+{
+    return Phase==PhaseType::Nudging && Reel>=0 && Reel<5 && NudgesLeft>0;
+}
+
+bool USlatroGameSubsystem::NudgeReel(int32 Reel, int32 Direction)
+{
+    if (!CanNudge(Reel) || FMath::Abs(Direction)!=1 || FPlatformTime::Seconds()<NextNudge) return false;
+    --NudgesLeft;
+    ++UsedNudges;
+    Copies.Remove(Reel);
+    NextNudge=FPlatformTime::Seconds()+.175/Speed;
+    ReelIndices[Reel]=(ReelIndices[Reel]+Direction+ReelStrips[Reel].Num())%ReelStrips[Reel].Num();
+    ShowPreview();
+    OnNudge.Broadcast(Reel,Direction);
+    SaveRun();
+    OnStateChanged.Broadcast();
+    return true;
+}
+
+bool USlatroGameSubsystem::UseTicket(int32 Index)
+{
+    if (!OwnedTickets.IsValidIndex(Index)) return false;
+    const FName Id=OwnedTickets[Index];
+    const bool Early=Phase==PhaseType::Ready && (Id=="golden_lever" || Id=="nudge_battery");
+    if (!Early && Phase!=PhaseType::Nudging) return Tell(TEXT("스핀 후 정산 전에 사용할 수 있습니다"));
+    if (Id=="nudge_battery")
+    {
+        NudgesLeft+=3;
+    }
+    else if (Id=="golden_lever") Boost*=2;
+    else if (Id=="clone_center") { Copies.Add(1,Cell(2)); Copies.Add(3,Cell(2)); }
+    else
+    {
+        int R=Dice.RandRange(0,4);
+        const FName Enh=Id=="poly_beam"?"poly":"gold";
+        ReelStrips[R][ReelIndices[R]].EnhancementId=Enh;
+        Copies.Remove(R);
+        if (Id=="midas_ticket") Gold+=4;
+    }
+    OwnedTickets.RemoveAt(Index);
+    if (!Early) ShowPreview();
+    return Tell(Tickets->FindRow<FSlatroTicketRow>(Id,TEXT("Use"))->DisplayName+TEXT(" 사용"),true);
+}
+
+void USlatroGameSubsystem::ContinueRun()
+{
+    if (Phase==PhaseType::VictoryEndlessPrompt) ChangePhase(PhaseType::HubShopAndEvents);
+    else if (Phase==PhaseType::HubShopAndEvents) StartBlind(BlindIndex+1);
+}
+
+void USlatroGameSubsystem::UpdateRecords()
+{
+    if (bNoSave) return;
+    if(bAtMenu) return;
+    if (LastGain<=Records.BestSpinScore && Ante<=Records.BestAnte && Cleared<=Records.BestBlindsCleared) return;
+    Records.BestAnte=FMath::Max(Ante,Records.BestAnte);
+    Records.BestBlindsCleared=FMath::Max(Cleared,Records.BestBlindsCleared);
+    if(LastGain>Records.BestSpinScore) {Records.BestSpinScore=LastGain; Records.bLegacySaturated=false;}
+    bDirty=true;
+    if (!bSaving) SaveRecords();
+}
+
+void USlatroGameSubsystem::SaveRecords()
+{
+    auto* Data=NewObject<USlatroSaveGame>();
+    Data->FormatVersion=2;
+    Data->Records=Records;
+    bDirty=false;
+    bSaving=true;
+    FAsyncSaveGameToSlotDelegate Done;
+    Done.BindWeakLambda(this,[this](const FString&, int32, bool Success)
+    {
+        bSaving=false;
+        if (!Success) Tell(TEXT("기록을 저장하지 못했습니다"));
+        if (bDirty) SaveRecords();
+    });
+    UGameplayStatics::AsyncSaveGameToSlot(Data,Slot(TEXT("HighScore")),0,Done);
+}
+
+
