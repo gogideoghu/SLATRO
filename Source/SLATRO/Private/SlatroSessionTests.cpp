@@ -249,7 +249,57 @@ void USlatroHUDWidget::TestSession()
             SessionNext=Clock;
             switch(SessionStep++)
             {
-            case 0: G.StartNewRun(); G.Dice.Initialize(51); break;
+            case 0:
+            {
+                // Independent level-two score checks on the cooked catalog, with no disk saves.
+                const FName Lemon[]={"lemon","lemon","lemon","lemon","lemon"};
+                const FName Pair[]={"lemon","lemon","seven","cherry","diamond"};
+                const FName High[]={"cherry","bell","diamond","clover","seven"};
+                const FName Two[]={"lemon","lemon","seven","seven","diamond"};
+                const FName Triple[]={"lemon","lemon","lemon","seven","diamond"};
+                const FName Flush[]={"bell","bell","lemon","lemon","crown"};
+                struct FCase {FName Id; const FName* Line; double Chips,Mult; int Money=6;};
+                const FCase Cases[]={
+                    {"cherry_chip",Lemon,441.5,12},{"lemon_zest",Lemon,475,12},{"bell_chime",Flush,148,23.8},
+                    {"clover_coin",Lemon,421,12,11},{"diamond_spark",Lemon,310,70.75},{"crown_glow",Flush,148,14.4},
+                    {"seven_chip",High,132.25,1},{"red_power",High,92.3,5.7},{"yellow_power",Flush,336,28.5},
+                    {"chip_starter",Lemon,322.25,12},{"high_card_aid",High,155.75,12.75},{"one_pair_chip",Pair,173.25,2},
+                    {"two_pair_plus",Two,280,17.1},{"triple_chip",Triple,297.5,4},{"flush_chip",Flush,406.5,19.1},
+                    {"left_anchor",Lemon,334,12},{"mid_core",Lemon,240,26.1},{"piggy_bank",Lemon,240,12},
+                    {"nudge_chip",Lemon,357.5,12},{"spare_spin",Pair,208.5,16.1},{"neighbor_match",Lemon,240,49.6},
+                    {"odd_reels",Pair,86.3,6.7},{"even_reels",Pair,102.75,9.05},{"foil_collector",Pair,72.2,2}
+                };
+                for (const auto& C:Cases)
+                {
+                    G.StartNewRun();
+                    G.ReelIndices.Init(0,5);
+                    G.UsedNudges=G.SpinsLeft=2;
+                    for (int32 r=0;r<5;++r)
+                    {
+                        auto& Face=G.ReelStrips[r][0];
+                        Face.SymbolId=C.Id=="cherry_chip"?FName("cherry"):C.Id=="clover_coin"?FName("clover"):
+                            C.Id=="diamond_spark"?FName("diamond"):C.Line[r];
+                    }
+                    if (C.Id=="foil_collector") G.ReelStrips[4].Last().EnhancementId="foil";
+                    G.AddCard(C.Id);
+                    G.ActiveBag[0].Abilities[0].Level=2;
+                    G.BuildQueue();
+                    const auto& S=G.Queue.Last();
+                    bool Ok=FMath::Abs(S.Chips-C.Chips)<.001 && FMath::Abs(S.Mult-C.Mult)<.001 &&
+                        S.Money==C.Money && G.Queue.ContainsByPredicate([](const FScoringStep& Step)
+                        {
+                            return Step.JokerIndex==0;
+                        });
+                    if (C.Id=="piggy_bank")
+                    {
+                        G.RoundScore=G.TargetScore;
+                        G.FinishScore();
+                        Ok&=G.Payout==G.BlindReward+2+2+1+7 && G.Gold==6+G.Payout;
+                    }
+                    Expect(Ok,*FString(TEXT("cartridge ")).Append(C.Id.ToString()));
+                }
+                G.StartNewRun(); G.Dice.Initialize(51);break;
+            }
             case 1: Shot(TEXT("BayEmpty"));break;
             case 2:
             {
@@ -309,19 +359,46 @@ void USlatroHUDWidget::TestSession()
             case 32:
                 Expect(bReducedMotion && G.ActiveBag.Num()==6 && SeatedCartridge==G.ActiveBag.Last().InstanceUid && Page==1,TEXT("purchase on second page with reduced motion"));
                 Shot(TEXT("BayReduced"));break;
+            case 33:
+                G.Notice.Reset();
+                G.ActiveBag.Reset();
+                for (FName Id:{FName("piggy_bank"),FName("neighbor_match"),FName("minimalist"),FName("glass_alchemist"),FName("foil_collector")})
+                    G.AddCard(Id);
+                Page=0;
+                G.Offers[0]="clover_coin"; G.Offers[1]="odd_reels"; G.Offers[2]="debt_collector"; G.Offers[3]="midas_touch";
+                Shot(TEXT("BayTiers"));break;
+            case 34:
+                G.ActiveBag.Reset();
+                G.AddCard("lemon_battery"); G.AddCard("lemon_zest"); G.AddCard("yellow_power");
+                Click("reels");break;
+            case 35:
+                Click("pickcell",0); Click("picktype",G.Symbols->GetRowNames().IndexOfByKey(FName("lemon")));break;
+            case 36:
+                Expect(Modal=="reels" && EditIndex==0 && EditSymbol=="lemon",TEXT("customizer lemon synergies"));
+                Shot(TEXT("BaySynergy"));break;
+            case 37:
+                Click("close"); G.ActiveBag.Reset();break;
             default:
             {
-                const int Batch=SessionStep-34;
+                const int Batch=SessionStep-39;
                 const auto Items=G.Jokers->GetRowNames();
-                if(Batch*4>=Items.Num())
+                const bool bTray=Batch>=15;
+                const int32 First=(Batch%15)*4;
+                if(Batch>=30 || Items.Num()!=60)
                 {
-                    Expect(Items.Num()==36 && !bLayoutWarning,TEXT("36 shop entries, text bounds and minimum size"));
+                    Expect(Items.Num()==60 && !bLayoutWarning,TEXT("60 shop and tray entries, text bounds and minimum size"));
                     Finish();break;
                 }
                 G.Notice.Reset();
                 Page=0;
-                for(int i=0;i<4;i++) G.Offers[i]=Items[Batch*4+i];
-                Shot(FString::Printf(TEXT("BayOffers%02d"),Batch+1));break;
+                G.MaxBagSlots=4;
+                G.ActiveBag.Reset();
+                for(int i=0;i<4;i++)
+                {
+                    G.Offers[i]=Items[First+i];
+                    if (bTray) G.AddCard(G.Offers[i]);
+                }
+                Shot(FString(bTray?TEXT("BayTray"):TEXT("BayOffers"))+FString::Printf(TEXT("%02d"),Batch%15+1));break;
             }
             }
             return;

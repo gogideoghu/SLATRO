@@ -1,5 +1,6 @@
 #include "SlatroCheckCommandlet.h"
 #include "SlatroGameSubsystem.h"
+#include "SlatroRunSaveGame.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
@@ -25,7 +26,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         }
     };
     G.StartNewRun();
-    Test(G.Textures.Num()==50 && G.Jokers->GetRowNames().Num()==36,TEXT("asset inventory"));
+    Test(G.Textures.Num()==74 && G.Jokers->GetRowNames().Num()==60,TEXT("asset inventory"));
     for (const auto& Tex:G.Textures)
         Test(IsValid(Tex.Value) && Tex.Value->Source.GetSizeX()==512 && Tex.Value->Source.GetSizeY()==512,Tex.Key.ToString());
     Test(G.Backgrounds.Num()==3,TEXT("three felt backgrounds"));
@@ -92,10 +93,13 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         G.AddCard(Id);
         G.ActiveBag[0].Abilities[0].Level=Level;
     };
+    TSet<FName> Triggered;
     auto Expect=[&](double Chips,double Mult,int Money=6)
     {
         G.BuildQueue();
         const auto& S=G.Queue.Last();
+        if (!G.ActiveBag.IsEmpty() && G.Queue.ContainsByPredicate([](const FScoringStep& Step){return Step.JokerIndex==0;}))
+            Triggered.Add(G.ActiveBag[0].Abilities[0].JokerId);
         Test(FMath::Abs(Chips-S.Chips)<.001 && FMath::Abs(Mult-S.Mult)<.001 && S.Money==Money,
             FString::Printf(TEXT("%s %s got %.3f x %.3f $%d expected %.3f x %.3f $%d"),*G.Hand.ToString(),
                 *S.Caption,S.Chips,S.Mult,S.Money,Chips,Mult,Money));
@@ -148,6 +152,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     Begin("midas_touch"); G.ReelStrips[0][0].EnhancementId="gold"; Expect(240,16.8,9);
     Begin("all_in_jackpot"); Expect(240,36,12);
     Begin("glass_alchemist"); G.ReelStrips[0][0].EnhancementId="glass"; Expect(240,36);
+    Begin("glass_alchemist",2); G.ReelStrips[0][0].EnhancementId="glass"; Expect(240,52.3);
     Begin("symmetry_mirror"); Expect(240,21);
     Begin("stash_hoarder"); G.StorageStash.Add(G.CreateJokerInstance("classic")); Expect(265,15);
     Begin("fusion_reactor"); G.ActiveBag[0].Abilities.Add(G.CreateJokerInstance("edge_sniper").Abilities[0]); Expect(300,16.2);
@@ -160,6 +165,56 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     Begin("first_strike"); Expect(275,19); Expect(240,12);
     Begin("foil_smith"); G.ReelStrips[1][0].EnhancementId="mult"; Expect(265,20);
     Begin("vampire_reel"); Pair(); G.ReelStrips[3][0].EnhancementId="foil"; Expect(44,2.3);
+    for (int32 L=1;L<=10;++L)
+    {
+        const double Scale=Power[L-1];
+        Begin("cherry_chip",L); Same("cherry"); Expect(230+90*Scale,12);
+        Begin("lemon_zest",L); Expect(240+100*Scale,12);
+        Begin("bell_chime",L); Same("bell"); Expect(260,12+20*Scale);
+        Begin("clover_coin",L); Same("clover"); Expect(280+(L>1?60*Scale:0),12,11);
+        Begin("diamond_spark",L); Same("diamond"); Expect(310,12+25*Scale);
+        Begin("crown_glow",L); Same("crown"); Expect(340,12+20*Scale);
+        Begin("seven_chip",L); High(); Expect(50+35*Scale,1);
+        Begin("chip_starter",L); Expect(240+35*Scale,12);
+        Begin("high_card_aid",L); High(); Expect(50+45*Scale,1+5*Scale);
+        Begin("one_pair_chip",L); Pair(); Expect(44+55*Scale,2);
+        Begin("two_pair_plus",L); Line({"lemon","lemon","seven","seven","diamond"}); Expect(139+60*Scale,3+6*Scale);
+        Begin("triple_chip",L); Line({"lemon","lemon","lemon","seven","diamond"}); Expect(86+90*Scale,4);
+        Begin("flush_chip",L); Flush(); Expect(148+110*Scale,5+6*Scale);
+        Begin("red_power",L); Line({"cherry","cherry","seven","seven","diamond"}); Expect(135+72*Scale,3+8*Scale);
+        Begin("yellow_power",L); Flush(); Expect(148+80*Scale,5+10*Scale);
+        Begin("left_anchor",L); Expect(240+40*Scale,12);
+        Begin("mid_core",L); Expect(240,12+6*Scale);
+        Begin("piggy_bank",L); Pair(); Expect(44,2); G.RoundScore=G.TargetScore-88; Expect(44,2);
+        Begin("nudge_chip",L); G.UsedNudges=3; Expect(240+75*Scale,12);
+        Begin("spare_spin",L); G.SpinsLeft=2; Expect(240+70*Scale,12+6*Scale);
+        Begin("neighbor_match",L); Expect(240,12+16*Scale); High(); Expect(50,1);
+        Begin("odd_reels",L); Expect(240+54*Scale,12+6*Scale);
+        Begin("even_reels",L); Expect(240+50*Scale,12+6*Scale);
+        Begin("foil_collector",L);
+        for (auto& Strip:G.ReelStrips) Strip.Last().EnhancementId="gold";
+        G.ReelStrips[0][0].EnhancementId="foil"; Expect(270+72*Scale,12);
+    }
+    Begin("lemon_battery"); G.AddCard("lemon_zest"); G.AddCard("yellow_power"); Pair(); Expect(116,16);
+    Begin("red_power"); Same("lemon"); Expect(240,12);
+    Begin("yellow_power"); Same("seven"); Expect(380,12);
+    Begin("cherry_chip"); Same("cherry"); G.Boss=ESlatroBossGimmick::NoCherry; Expect(180,12);
+    Begin("neighbor_match"); Line({"lemon","seven","lemon","seven","lemon"}); Expect(196,6);
+    Begin("odd_reels"); Pair(); Expect(62,4); High(); Expect(68,3);
+    Begin("even_reels"); Pair(); Expect(69,5); High(); Expect(50,1);
+    Begin("odd_reels"); G.Boss=ESlatroBossGimmick::EdgeLock; Expect(234,14);
+    Begin("even_reels"); G.AddCard("chain_reactor"); Expect(350,18);
+    Begin("spare_spin"); G.SpinsLeft=0; Expect(240,12);
+    Begin("triple_chip"); Expect(240,12);
+    Begin("foil_collector"); Expect(240,12);
+    for (FName Id:G.Jokers->GetRowNames())
+    {
+        Test(Triggered.Contains(Id),TEXT("observed trigger ")+Id.ToString());
+        const auto& D=G.Joker(Id);
+        Test(G.Describe(Id,1)==D.DescLv1 && G.Describe(Id,2)==D.DescLv2 && G.Describe(Id,3)==D.DescLv3,
+                 TEXT("level descriptions ")+Id.ToString());
+    }
+    UE_LOG(LogTemp,Display,TEXT("SLATRO 60 observed trigger IDs=%d"),Triggered.Num());
     Begin("cherry_pop"); Same("cherry"); G.Boss=ESlatroBossGimmick::NoCherry; Expect(180,12);
     Begin("lemon_battery"); G.Boss=ESlatroBossGimmick::EdgeLock; Expect(216,27); Expect(240,37);
     G.Boss=ESlatroBossGimmick::TaxMan; Expect(240,37,4);
@@ -369,6 +424,139 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     Test(FMath::IsFinite(G.LastGain) && G.LastGain==TNumericLimits<double>::Max(),TEXT("double overflow remains finite"));
     Begin("blueprint",10); G.AddCard("blueprint"); ResolveScore();
     Test(G.LastGain==2880,TEXT("blueprint chain without right target ends"));
+    Begin("blueprint",2);
+    G.AddCard("piggy_bank");
+    G.ActiveBag.Last().Abilities.Add(G.CreateJokerInstance("chip_starter").Abilities[0]);
+    G.ActiveBag.Last().Abilities[0].Level=3;
+    G.SpinsLeft=1;
+    ResolveScore();
+    Test(G.Gold==6 && G.LastGain==4140,TEXT("copied fused clear triggers at final gain"));
+    G.FinishScore();
+    Test(G.Interest==1 && G.Payout==G.BlindReward+35 && G.Gold==6+G.Payout,TEXT("clear payout once, no interest on reward"));
+    Begin("piggy_bank"); G.TargetScore=2881; ResolveScore(); G.FinishScore();
+    Test(G.Gold==6 && G.Phase==P::Ready,TEXT("no clear payout below target"));
+
+    for(int32 Level=1;Level<=10;++Level)
+    {
+        Begin("piggy_bank",Level);
+        ResolveScore();
+        G.FinishScore();
+        const int32 Bonus=FMath::RoundToInt(3*Power[Level-1]);
+        Test(G.Payout==G.BlindReward+7+Bonus && G.Gold==6+G.Payout,TEXT("piggy clear and rounding"));
+    }
+
+    const TSet<FName> LegacyIds={
+        "classic","cherry_pop","golden_bell","lucky_seven","diamond_cut","clover_luck",
+        "nudge_master","miser","last_stand","pair_boost","triple_crown","golden_touch",
+        "center_amp","rainbow","high_roller","spin_addict","blueprint","chain_reactor",
+        "compound_wizard","neon_overdrive","midas_touch","all_in_jackpot","glass_alchemist","symmetry_mirror",
+        "stash_hoarder","fusion_reactor","curse_eater","debt_collector","crown_tax","lemon_battery",
+        "flush_painter","edge_sniper","minimalist","first_strike","foil_smith","vampire_reel"
+    };
+    int32 Fusions=0, Restored=0, LegacyRestored=0;
+    for (FName Id:G.Jokers->GetRowNames())
+    {
+        Begin(Id,3);
+        const FName Other=Id=="compound_wizard"?"vampire_reel":"compound_wizard";
+        const FGuid First=G.ActiveBag[0].InstanceUid, Second=G.AddCard(Other);
+        G.FindCard(Second)->Abilities[0].StoredMult=2.75;
+        G.Phase=P::HubShopAndEvents;
+        G.GenerateHubOffers(true);
+        G.ActiveEventStations={"fusion_forge","upgrade_altar"};
+        G.Offers[0]=Id;
+        const bool Fused=G.UseFusionForge(First,Second) && G.ActiveBag.Num()==1 && G.ActiveBag[0].IsFused();
+        Test(Fused,TEXT("forge ")+Id.ToString());
+        if (!Fused) continue;
+        ++Fusions;
+        G.ActiveBag[0].bIsCursed=true;
+        G.StorageStash.Add(G.CreateJokerInstance(Id));
+        auto* Snapshot=NewObject<USlatroRunSaveGame>();
+        Snapshot->Capture(G);
+        TArray<uint8> Bytes;
+        auto* Loaded=UGameplayStatics::SaveGameToMemory(Snapshot,Bytes)
+            ? Cast<USlatroRunSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes)) : nullptr;
+        G.StartNewRun();
+        G.SavedRun=Loaded;
+        G.bAtMenu=true;
+        const bool Resumed=G.ResumeRun();
+        const auto* Card=G.FindCard(First);
+        const bool Match=Resumed && Card && Card->Abilities.Num()==2 && Card->bIsCursed &&
+            Card->Abilities[0].JokerId==Id && Card->Abilities[0].Level==3 &&
+            Card->Abilities[0].StoredMult==G.Joker(Id).InitialStoredMult &&
+            Card->Abilities[1].JokerId==Other && Card->Abilities[1].Level==1 && Card->Abilities[1].StoredMult==2.75 &&
+            G.StorageStash.Num()==1 && G.StorageStash[0].Abilities[0].JokerId==Id &&
+            G.Offers==Snapshot->Offers && G.Gold==3 && G.Phase==P::HubShopAndEvents;
+        Test(Match,TEXT("fused run round trip ")+Id.ToString());
+        Restored+=Match;
+        if (LegacyIds.Contains(Id))
+        {
+            // Simulate version 1 with only the old inventory and shop IDs. Also
+            // exercise the saturated target migration via the real resume path.
+            Snapshot->Version=1;
+            Snapshot->TargetScore=double(MAX_int64);
+            Snapshot->Offers[1]="classic"; Snapshot->Offers[2]="lemon_battery"; Snapshot->Offers[3]="blueprint";
+            Bytes.Reset();
+            G.StartNewRun();
+            G.SavedRun=UGameplayStatics::SaveGameToMemory(Snapshot,Bytes)
+                ? Cast<USlatroRunSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes)):nullptr;
+            G.bAtMenu=true;
+            const bool OldOK=G.ResumeRun() && G.Phase==P::HubShopAndEvents &&
+                G.TargetScore==G.ComputeTargetScore(1,0) && G.Offers==Snapshot->Offers && G.FindCard(First) &&
+                G.FindCard(First)->IsFused() && G.FindCard(First)->Abilities[0].JokerId==Id &&
+                G.FindCard(First)->Abilities[0].Level==3 && G.FindCard(First)->Abilities[1].StoredMult==2.75;
+            Test(OldOK,TEXT("v1 legacy resume ")+Id.ToString());
+            LegacyRestored+=OldOK;
+        }
+    }
+    Test(LegacyRestored==36,TEXT("all v1 identifiers resumed"));
+    UE_LOG(LogTemp,Display,TEXT("SLATRO 60 forge=%d restored=%d legacy=%d"),Fusions,Restored,LegacyRestored);
+
+    constexpr int32 Expected[4][4]={{56,28,12,4},{36,30,22,12},{22,26,30,22},{0,35,40,25}};
+    int32 Tiers[4]={};
+    for (FName Id:G.Jokers->GetRowNames()) ++Tiers[int32(G.Joker(Id).Tier())];
+    Test(Tiers[0]==34 && Tiers[1]==8 && Tiers[2]==5 && Tiers[3]==13,TEXT("tier inventory"));
+    for (int32 A=1;A<=4;++A)
+    {
+        G.StartNewRun();
+        G.StartBlind((A-1)*3);
+        G.Dice.Initialize(602400+A);
+        G.AddCard("cherry_chip"); G.AddCard("odd_reels"); G.AddCard("minimalist"); G.AddCard("midas_touch");
+        G.StorageStash.Add(G.CreateJokerInstance("lemon_zest"));
+        G.ReelStrips[2][3].EnhancementId="glass";
+        int32 Counts[4]={}, Invalid=0;
+        constexpr int32 Shops=10000;
+        for (int32 Trial=0;Trial<Shops;++Trial)
+        {
+            if (A==4) G.Offers=G.DrawCartridges(4,true);
+            else G.GenerateHubOffers(Trial%4==0);
+            for (int32 i=0;i<4;++i)
+            {
+                const FName Id=G.Offers[i];
+                if (Id.IsNone() || G.Offers.IndexOfByKey(Id)!=i || G.OfferPrice(i)<=0) { ++Invalid; continue; }
+                ++Counts[int32(G.Joker(Id).Tier())];
+            }
+        }
+        Test(!Invalid,TEXT("four distinct, purchasable offers"));
+        for(int32 i=0;i<4;++i)
+            Test(FMath::Abs(100.*Counts[i]/(4*Shops)-Expected[A-1][i])<1.,TEXT("seeded tier within one percentage point"));
+        if (A==4) Test(Counts[0]==0,TEXT("elite excludes common"));
+        UE_LOG(LogTemp,Display,TEXT("SLATRO 60 pool=%s seed=%d slots=%d tiers=%d/%d/%d/%d invalid=%d"),
+            A==4?TEXT("elite"):*FString::FromInt(A),602400+A,4*Shops,Counts[0],Counts[1],Counts[2],Counts[3],Invalid);
+    }
+    G.StartNewRun();
+    G.AddCard("minimalist");
+    G.Dice.Initialize(602405);
+    int32 OwnedHits=0,OtherHits=0;
+    for (int32 Trial=0;Trial<50000;++Trial)
+    {
+        const FName Pick=G.DrawCartridges(1,true)[0];
+        if (G.Joker(Pick).Tier()!=ESlatroRarity::Rare) continue;
+        if (Pick=="minimalist") ++OwnedHits;
+        else ++OtherHits;
+    }
+    const double Ratio=OwnedHits*4./FMath::Max(1,OtherHits);
+    Test(FMath::Abs(Ratio-1.9)<.10,TEXT("1.9x mergeable within rare tier"));
+    UE_LOG(LogTemp,Display,TEXT("SLATRO 60 rare merge ratio %.4f (%d vs %d other)"),Ratio,OwnedHits,OtherHits);
     auto* Legacy=NewObject<USlatroSaveGame>();
     Legacy->Records.BestSingleSpin=MAX_int64;
     auto Data=Legacy->ReadRecords();

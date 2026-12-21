@@ -13,6 +13,44 @@ bool USlatroGameSubsystem::CanManage() const
     return Phase==ESlatroGamePhase::Ready || Phase==ESlatroGamePhase::Nudging || Phase==ESlatroGamePhase::HubShopAndEvents;
 }
 
+TArray<FName> USlatroGameSubsystem::DrawCartridges(int32 Count, bool bEliteReward)
+{
+    // Stage 1 is independent of pool sizes and upgrade eligibility.
+    static constexpr int32 Odds[][4]={{56,28,12,4},{36,30,22,12},{22,26,30,22},{0,35,40,25}};
+    const auto& Weights=Odds[bEliteReward?3:FMath::Clamp(Ante,1,3)-1];
+    TSet<FName> Mergeable;
+    for (const auto* List:{&ActiveBag,&StorageStash})
+        for (const auto& Card:*List)
+            if (!Card.IsFused() && !Card.bIsCursed && Card.Abilities[0].Level<10)
+                Mergeable.Add(Card.Abilities[0].JokerId);
+
+    TArray<FName> Pools[4];
+    for (FName Id:Jokers->GetRowNames())
+        if (UpgradeLevel(Id)<10) Pools[int32(Joker(Id).Tier())].Add(Id);
+    TArray<FName> Picks;
+    auto Weight=[&](FName Id){return Mergeable.Contains(Id)?19:10;};
+    while (Picks.Num()<Count)
+    {
+        int32 Total=0;
+        for (int32 i=0;i<4;++i) if (!Pools[i].IsEmpty()) Total+=Weights[i];
+        if (!Total) break;
+        int32 Roll=Dice.RandRange(1,Total);
+        int32 Tier=0;
+        while (Tier<3 && (Pools[Tier].IsEmpty() || (Roll-=Weights[Tier])>0)) ++Tier;
+        auto& Cards=Pools[Tier];
+
+        // Stage 2 samples without replacement. Integer weights preserve the 1.9 ratio.
+        int32 Sum=0;
+        for (FName Id:Cards) Sum+=Weight(Id);
+        int32 Pick=Dice.RandRange(1,Sum);
+        int32 Index=0;
+        while (Index<Cards.Num()-1 && (Pick-=Weight(Cards[Index]))>0) ++Index;
+        Picks.Add(Cards[Index]);
+        Cards.RemoveAtSwap(Index);
+    }
+    return Picks;
+}
+
 void USlatroGameSubsystem::GenerateHubOffers(bool bNewHub)
 {
     auto Draw=[&](TArray<FName>& Pool) -> FName
@@ -32,51 +70,7 @@ void USlatroGameSubsystem::GenerateHubOffers(bool bNewHub)
         Pool.Remove(Primary);
         ActiveEventStations={Primary,Draw(Pool)};
     }
-    TSet<FName> Owned;
-    TArray<FName> Dupes;
-    bool Cursed=false, Fused=false, Glass=false;
-    for (const auto* List:{&ActiveBag,&StorageStash}) for (const auto& Card:*List)
-    {
-        Cursed|=Card.bIsCursed;
-        Fused|=Card.IsFused();
-        if (!Card.IsFused())
-        {
-            const FName Id=Card.Abilities[0].JokerId;
-            Owned.Add(Id);
-            if (!Card.bIsCursed && Card.Abilities[0].Level<10 && UpgradeLevel(Id)<10) Dupes.Add(Id);
-        }
-    }
-    for (const auto& Strip:ReelStrips) for (const auto& F:Strip) Glass|=F.EnhancementId=="glass";
-    auto Cards=Jokers->GetRowNames();
-    Cards.RemoveAll([this](FName Id){return UpgradeLevel(Id)>=10;});
-    Offers.Reset();
-    if (!Dupes.IsEmpty() && Dice.FRand()<.55f)
-    {
-        FName Pick=Draw(Dupes);
-        Cards.Remove(Pick);
-        Offers.Add(Pick);
-    }
-    auto Weight=[&](FName Id)
-    {
-        float W=1.f;
-        if(Id=="curse_eater" && !Cursed) W=.05f;
-        if(Id=="glass_alchemist" && !Glass) W=.15f;
-        if(Id=="fusion_reactor" && Fused) W=3.f;
-        if(Id=="stash_hoarder" && !StorageStash.IsEmpty()) W=2.5f;
-        if(Owned.Contains(Id)) W*=2.8f;
-        if(Ante>=2 && Joker(Id).Rarity==TEXT("희귀")) W*=1.65f;
-        if(Ante>=2 && Joker(Id).Rarity==TEXT("전설")) W*=1.8f;
-        return W;
-    };
-    while (Offers.Num()<4 && !Cards.IsEmpty())
-    {
-        float TotalWeight=0;
-        for(FName Id:Cards) TotalWeight+=Weight(Id);
-        float Pick=Dice.FRand()*TotalWeight;
-        int32 i=0;
-        while(i<Cards.Num()-1 && (Pick-=Weight(Cards[i]))>0) ++i;
-        Offers.Add(Cards[i]); Cards.RemoveAtSwap(i);
-    }
+    Offers=DrawCartridges(4,false);
     Offers.SetNum(4);
     auto Items=Tickets->GetRowNames();
     auto Perks=Vouchers->GetRowNames();

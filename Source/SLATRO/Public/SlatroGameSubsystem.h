@@ -65,6 +65,7 @@ public:
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Blinds;
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> EventStations;
     UPROPERTY() TMap<FName,TObjectPtr<UTexture2D>> Textures;
+    TMap<FName,FVector4> CartridgeBounds;
     UPROPERTY() TArray<TObjectPtr<UTexture2D>> Backgrounds;
     UPROPERTY(BlueprintAssignable) FSlatroSignal OnStateChanged;
     UPROPERTY(BlueprintAssignable) FSlatroPhaseSignal OnPhaseChanged;
@@ -158,6 +159,7 @@ public:
     const FSlatroSymbolRow& Symbol(FName Id) const;
     const FSlatroComboRow& Combo(FName Id) const;
     const FSlatroJokerRow& Joker(FName Id) const;
+    static bool MatchesSymbol(FName Id,FName SymbolId);
     const FSlatroEnhancementRow& Enhancement(FName Id) const;
     const FReelCell& Cell(int32 Reel, int32 Offset=0) const;
     UFUNCTION(BlueprintPure) TArray<FReelCell> GetVisible3x5Grid() const;
@@ -180,6 +182,7 @@ public:
     bool Tell(const FString& Message, bool Result=false);
     void ShowPreview();
     void GenerateHubOffers(bool bNewHub);
+    UFUNCTION(BlueprintCallable) TArray<FName> DrawCartridges(int32 Count, bool bEliteReward);
     int32 Price(int32 Cost) const;
     int32 OfferPrice(int32 Slot) const;
     int32 LevelPrice(FName Id) const;
@@ -215,6 +218,7 @@ private:
     void RecordResult(bool Won);
     void SaveRecords();
     FTimerHandle Flow;
+    int32 ClearBonus = 0;
     double NextNudge = 0;
     void PumpRun();
     void ReloadSlot();

@@ -61,11 +61,14 @@ FString USlatroGameSubsystem::Describe(FName Id,int32 Level) const
     const auto& D=Joker(Id);
     const double L=D.bIsBlueprint || D.bRetriggerAll || D.RetriggerReel>=0 ? double(Level):EffectiveLevel(Level);
     auto Value=[](double X){return FString::SanitizeFloat(DecimalRound(X,100.),0);};
+    if (Id=="clover_coin" && Level==1) return D.DescLv1;
     FString Desc=D.DescPattern;
     const double Base=Id=="last_stand"?D.Extra:Id=="all_in_jackpot"?2.:1.;
-    Desc.ReplaceInline(TEXT("{v}"),*Value(D.Value*L));
+    Desc.ReplaceInline(TEXT("{v}"),*Value(Id=="piggy_bank"?FMath::RoundToDouble(D.Value*L):D.Value*L));
     Desc.ReplaceInline(TEXT("{e}"),*Value(D.Extra*L));
-    Desc.ReplaceInline(TEXT("{x}"),*Value(Base+D.Value*L));
+    // Round the increment before adding the base. 1 + 1.175 in binary
+    // falls just below 2.175 and would otherwise display 2.17 at Lv.2.
+    Desc.ReplaceInline(TEXT("{x}"),*Value(Base+DecimalRound(D.Value*L,100.)));
     return Desc;
 }
 
@@ -99,9 +102,27 @@ void USlatroGameSubsystem::ShowPreview()
 struct FSlatroScoreContext
 {
     FReelCell CenterLine[5];
-    int32 Distinct=0, Enhanced=0, Fused=0, Cursed=0;
+    int32 Distinct=0, Enhanced=0, StripEnhancements=0, Fused=0, Cursed=0;
+    bool Scored[5]={};
     TSet<const FJokerAbilityInstance*> Grown;
 };
+
+// Shared by the customizer preview and the onSymbol score path. Enhancement-only
+// effects are evaluated separately and do not depend on the chosen symbol.
+bool USlatroGameSubsystem::MatchesSymbol(FName Id,FName Sym)
+{
+    if (Id=="cherry_pop" || Id=="cherry_chip") return Sym=="cherry";
+    if (Id=="lemon_battery" || Id=="lemon_zest") return Sym=="lemon";
+    if (Id=="bell_chime") return Sym=="bell";
+    if (Id=="golden_bell") return Sym=="bell" || Sym=="lemon";
+    if (Id=="clover_luck" || Id=="clover_coin") return Sym=="clover";
+    if (Id=="diamond_cut" || Id=="diamond_spark") return Sym=="diamond";
+    if (Id=="crown_tax" || Id=="crown_glow") return Sym=="crown";
+    if (Id=="lucky_seven" || Id=="seven_chip") return Sym=="seven";
+    if (Id=="red_power") return Sym=="cherry" || Sym=="seven";
+    if (Id=="yellow_power") return Sym=="lemon" || Sym=="bell" || Sym=="crown";
+    return false;
+}
 
 void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FSlatroJokerRow& D,
     const FReelCell* Face,FSlatroScoreContext& C,FScoringStep& S) const
@@ -114,20 +135,56 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
     {
         const FName Sym=Face->SymbolId;
         const FName Enh=Face->EnhancementId;
-        if (Id=="cherry_pop" && Sym=="cherry") S.Mult+=V;
-        else if (Id=="golden_bell" && (Sym=="bell" || Sym=="lemon")) S.Chips+=V;
-        else if (Id=="lucky_seven" && Sym=="seven") S.Mult=Product(S.Mult,Round(1.0+V));
-        else if (Id=="diamond_cut" && Sym=="diamond") { S.Chips+=V; S.Money+=int32(D.Extra); }
-        else if (Id=="clover_luck" && Sym=="clover") { S.Chips+=V; S.Mult+=D.Extra*L; }
-        else if (Id=="midas_touch" && Enh=="gold") { S.Mult=Product(S.Mult,Round(1.0+V)); S.Money+=int32(D.Extra); }
-        else if (Id=="glass_alchemist" && Enh=="glass") S.Mult=Product(S.Mult,Round(1.0+V));
-        else if (Id=="crown_tax" && Sym=="crown") { S.Chips+=V; S.Money+=int32(D.Extra); }
-        else if (Id=="lemon_battery" && Sym=="lemon") S.Mult+=V;
+        if (Id=="midas_touch" && Enh=="gold") { S.Mult=Product(S.Mult,Round(1.0+V)); S.Money+=int32(D.Extra); }
+        else if (Id=="glass_alchemist" && Enh=="glass") S.Mult=Product(S.Mult,1.0+Round(V));
         else if (Id=="foil_smith" && (Enh=="foil" || Enh=="mult")) { S.Chips+=V; S.Mult+=D.Extra*L; }
+        else if (!MatchesSymbol(Id,Sym)) return;
+        else if (Id=="lucky_seven") S.Mult=Product(S.Mult,Round(1.0+V));
+        else if (Id=="cherry_pop" || Id=="lemon_battery" || Id=="bell_chime" || Id=="diamond_spark" || Id=="crown_glow")
+            S.Mult+=V;
+        else if (Id=="golden_bell" || Id=="cherry_chip" || Id=="lemon_zest" || Id=="seven_chip")
+            S.Chips+=V;
+        else if (Id=="diamond_cut" || Id=="crown_tax" || Id=="clover_coin")
+        {
+            S.Money+=int32(D.Extra);
+            if (Id!="clover_coin" || A.Level>=2) S.Chips+=V;
+        }
+        else if (Id=="clover_luck" || Id=="red_power" || Id=="yellow_power")
+        {
+            S.Chips+=V;
+            S.Mult+=D.Extra*L;
+        }
         return;
     }
 
+    auto AddPair=[&](int32 Count)
+    {
+        S.Chips+=V*Count;
+        S.Mult+=D.Extra*L*Count;
+    };
     if (Id=="classic") S.Mult+=V;
+    else if (Id=="chip_starter") S.Chips+=V;
+    else if (Id=="high_card_aid" && Hand=="high") AddPair(1);
+    else if (Id=="one_pair_chip" && Hand=="pair") S.Chips+=V;
+    else if (Id=="two_pair_plus" && Hand=="twopair") AddPair(1);
+    else if (Id=="triple_chip" && Hand=="triple") S.Chips+=V;
+    else if (Id=="flush_chip" && Hand=="flush") AddPair(1);
+    else if (Id=="left_anchor" && !C.CenterLine[0].SymbolId.IsNone()) S.Chips+=V;
+    else if (Id=="mid_core" && !C.CenterLine[2].SymbolId.IsNone()) S.Mult+=V;
+    else if (Id=="piggy_bank") S.Money+=FMath::RoundToInt(V);
+    else if (Id=="nudge_chip") S.Chips+=V*UsedNudges;
+    else if (Id=="spare_spin") AddPair(SpinsLeft);
+    else if (Id=="neighbor_match")
+    {
+        for (int32 i=1;i<5;++i)
+            if (C.CenterLine[i-1].SymbolId==C.CenterLine[i].SymbolId) S.Mult+=V;
+    }
+    else if (Id=="odd_reels" || Id=="even_reels")
+    {
+        for (int32 i=Id=="odd_reels"?0:1;i<5;i+=2)
+            if (C.Scored[i]) AddPair(1);
+    }
+    else if (Id=="foil_collector") S.Chips+=V*C.StripEnhancements;
     else if (Id=="nudge_master") S.Mult+=V*UsedNudges;
     else if (Id=="miser") S.Chips+=V*NudgesLeft;
     else if (Id=="last_stand" && SpinsLeft==0) S.Mult=Product(S.Mult,Round(D.Extra+V));
@@ -183,7 +240,7 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
 void USlatroGameSubsystem::ResetPlayback()
 {
     Queue.Reset();
-    Cursor=ShownJokers=FastJokers=0;
+    Cursor=ShownJokers=FastJokers=ClearBonus=0;
     bOverloading=false;
 }
 
@@ -215,6 +272,9 @@ void USlatroGameSubsystem::BuildQueue()
         if (!Face.EnhancementId.IsNone()) ++Context.Enhanced;
     }
     Context.Distinct=Unique.Num();
+    // Count physical cells once, including off-payline enhancements, before glass breaks.
+    for (const auto& Strip:ReelStrips)
+        for (const auto& F:Strip) if (!F.EnhancementId.IsNone()) ++Context.StripEnhancements;
     for (const auto& Card:ActiveBag)
     {
         if (Card.IsFused()) ++Context.Fused;
@@ -230,7 +290,7 @@ void USlatroGameSubsystem::BuildQueue()
         FJokerAbilityInstance* Ability;
         const FSlatroJokerRow* Row;
     };
-    TArray<FTrigger> SymbolTriggers,EndTriggers,Retriggers;
+    TArray<FTrigger> SymbolTriggers,EndTriggers,Retriggers,ClearTriggers;
     // Copy the entire card to the right in its original ability order. A nested
     // Blueprint follows the next slot, so recursion always ends at the bag edge.
     // Guard the current path, never global visits. Separate copies must still fire.
@@ -252,6 +312,7 @@ void USlatroGameSubsystem::BuildQueue()
             if (Row.bRetriggerAll || Row.RetriggerReel>=0) Retriggers.Add(Trigger);
             else if (Row.Hooks==TEXT("onSymbol")) SymbolTriggers.Add(Trigger);
             else if (Row.Hooks==TEXT("onEnd")) EndTriggers.Add(Trigger);
+            else if (Row.Hooks==TEXT("onBlindClear")) ClearTriggers.Add(Trigger);
         }
         CopyPath.Remove(Source);
     };
@@ -274,6 +335,12 @@ void USlatroGameSubsystem::BuildQueue()
         if (OldChips!=S.Chips || OldMult!=S.Mult || OldMoney!=S.Money)
         {
             const FString Prefix=T.Copied?TEXT("복사 · "):TEXT("");
+            if (T.Row->Hooks==TEXT("onBlindClear"))
+            {
+                // Show this activation in order, but defer its cash until FinishScore.
+                ClearBonus+=S.Money-OldMoney;
+                S.Money=OldMoney;
+            }
             Push(Prefix+T.Row->DisplayName,Reel,T.Slot);
         }
     };
@@ -291,6 +358,7 @@ void USlatroGameSubsystem::BuildQueue()
             Push(TEXT("체리 무효"),r);
             continue;
         }
+        Context.Scored[r]=true;
         auto ScoreFace=[&](int32 Slot)
         {
             const auto& Base=Symbol(Face.SymbolId);
@@ -320,6 +388,11 @@ void USlatroGameSubsystem::BuildQueue()
         S.Chips=double(Total(S.Chips,S.Mult)); S.Mult=Boost;
         Push(FString::Printf(TEXT("황금 레버 ×%d"),Boost));
     }
+    // Use the final score, including the lever. Clear-only rewards never feed a score modifier.
+    const double Gain=Total(S.Chips,S.Mult);
+    const double Projected=RoundScore>=Limit-Gain?Limit:RoundScore+Gain;
+    if (Projected>=TargetScore)
+        for (const auto& T:ClearTriggers) Fire(T,-1,nullptr);
 }
 
 bool USlatroGameSubsystem::CanSettle() const
@@ -397,8 +470,9 @@ void USlatroGameSubsystem::FinishScore()
     if (RoundScore>=TargetScore)
     {
         bOverkill=SpinsLeft>=2;
+        // Settle onBlindClear rewards once, after calculating interest on pre-reward gold.
         Interest=FMath::Min(5,Gold/5);
-        Payout=BlindReward+SpinsLeft+(bOverkill?2:0)+Interest;
+        Payout=BlindReward+SpinsLeft+(bOverkill?2:0)+Interest+ClearBonus;
         RecordResult(true);
         if (BlindIndex%3==2 && OwnedTickets.Num()<2)
         {
@@ -407,6 +481,7 @@ void USlatroGameSubsystem::FinishScore()
             OwnedTickets.Add(BossTicket);
         }
         Gold+=Payout;
+        ClearBonus=0;
         ++Cleared;
         if (BlindIndex%3==2) ++MaxBagSlots;
         UpdateRecords();

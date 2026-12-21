@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M6 19Q32 1 58 19L48 54H16Z" fill="#192735" stroke="#192735" stroke-width="3.6"/>
+  <path d="M8 18 h7q3 0 3 3 v23q0 3 -3 3 h-7q-3 0 -3 -3 v-23q0 -3 3 -3Z" fill="#FF535C" stroke="#192735" stroke-width="2.7"/>
+  <path d="M18 12 h7q3 0 3 3 v23q0 3 -3 3 h-7q-3 0 -3 -3 v-23q0 -3 3 -3Z" fill="#FFCA39" stroke="#192735" stroke-width="2.7"/>
+  <path d="M28 10 h7q3 0 3 3 v23q0 3 -3 3 h-7q-3 0 -3 -3 v-23q0 -3 3 -3Z" fill="#29CA86" stroke="#192735" stroke-width="2.7"/>
+  <path d="M38 12 h7q3 0 3 3 v23q0 3 -3 3 h-7q-3 0 -3 -3 v-23q0 -3 3 -3Z" fill="#2FB8FA" stroke="#192735" stroke-width="2.7"/>
+  <path d="M48 18 h7q3 0 3 3 v23q0 3 -3 3 h-7q-3 0 -3 -3 v-23q0 -3 3 -3Z" fill="#AF86F7" stroke="#192735" stroke-width="2.7"/>
+  <path d="M16 34 h32q3 0 3 3 v14q0 3 -3 3 h-32q-3 0 -3 -3 v-14q0 -3 3 -3Z" fill="#CDDEE7" stroke="#192735" stroke-width="3.2"/>
+  <path d="M32 31l3.74 7.260 7.260 3.74 -7.260 3.74 -3.74 7.260 -3.74 -7.260 -7.260 -3.74 7.260 -3.74Z" fill="#FFCA39" stroke="#192735" stroke-width="2.7"/>
+</svg>

@@ -72,6 +72,33 @@ namespace SlatroBake
         T->RowStruct = Row;
         for (const FString& Issue : T->CreateTableFromCSVString(Read(TEXT("Data/DT_")+Name+TEXT(".csv"))))
             UE_LOG(LogTemp, Error, TEXT("%s: %s"), *Name, *Issue);
+        if (Row==FSlatroJokerRow::StaticStruct())
+        {
+            for (FName Id:T->GetRowNames())
+            {
+                auto& Item=*T->FindRow<FSlatroJokerRow>(Id,TEXT("Cartridge bounds"));
+                const FString Path=FPaths::ProjectDir()/TEXT("Art/Textures")/(Item.TextureName+TEXT(".png"));
+                FImage Pixels;
+                if (!FImageUtils::LoadImage(*Path,Pixels) || Pixels.SizeX!=512 || Pixels.SizeY!=512)
+                {
+                    UE_LOG(LogTemp,Error,TEXT("Missing 512px cartridge source %s"),*Path);
+                    return;
+                }
+                int32 Left=512,Top=512,Right=0,Bottom=0;
+                for (int32 Y=0;Y<512;++Y) for (int32 X=0;X<512;++X)
+                {
+                    if (Pixels.GetOnePixelLinear(X,Y).A<=0.f) continue;
+                    Left=FMath::Min(X,Left); Right=FMath::Max(X+1,Right);
+                    Top=FMath::Min(Y,Top); Bottom=FMath::Max(Y+1,Bottom);
+                }
+                if (Right<=Left || Bottom<=Top)
+                {
+                    UE_LOG(LogTemp,Error,TEXT("Empty cartridge source %s"),*Path);
+                    return;
+                }
+                Item.IconBounds=FVector4(Left,Top,Right,Bottom);
+            }
+        }
         UE_LOG(LogTemp, Display, TEXT("%s: %d rows"), *Name, T->GetRowNames().Num());
         Save(T);
     }
@@ -260,20 +287,25 @@ int32 USlatroBakeCommandlet::Main(const FString& Params)
         Table(TEXT("Jokers"),FSlatroJokerRow::StaticStruct());
         return 0;
     }
-    if (FParse::Param(*Params,TEXT("V6")))
+    const bool bExpand=FParse::Param(*Params,TEXT("V60"));
+    if (bExpand || FParse::Param(*Params,TEXT("V6")))
     {
         const FString Path=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("Art/Textures"));
         TArray<FString> Files;
         IFileManager::Get().FindFiles(Files,*(Path/TEXT("T_Joker_*_512.png")),true,false);
-        if (Files.Num()!=36)
+        if (Files.Num()!=60)
         {
-            UE_LOG(LogTemp,Error,TEXT("Expected 36 cartridge PNGs, found %d"),Files.Num());
+            UE_LOG(LogTemp,Error,TEXT("Expected 60 cartridge PNGs, found %d"),Files.Num());
             return 1;
         }
         for (const auto& File:Files)
-            if (!ImportImage(Path/File,FPaths::GetBaseFilename(File),512,512)) return 1;
+        {
+            const FString Name=FPaths::GetBaseFilename(File);
+            if (bExpand && FPaths::FileExists(FPaths::ProjectContentDir()/TEXT("SLATRO/Textures")/(Name+TEXT(".uasset")))) continue;
+            if (!ImportImage(Path/File,Name,512,512)) return 1;
+        }
         Table(TEXT("Jokers"),FSlatroJokerRow::StaticStruct());
-        Table(TEXT("Blinds"),FSlatroBlindRow::StaticStruct());
+        if (!bExpand) Table(TEXT("Blinds"),FSlatroBlindRow::StaticStruct());
         return 0;
     }
     if (Params.Contains(TEXT("MediaOnly")))

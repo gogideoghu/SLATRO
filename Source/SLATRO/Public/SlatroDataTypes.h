@@ -19,7 +19,8 @@ enum class ESlatroRarity : uint8
     Common      UMETA(DisplayName = "일반"),
     Uncommon    UMETA(DisplayName = "고급"),
     Rare        UMETA(DisplayName = "희귀"),
-    Legendary   UMETA(DisplayName = "전설")
+    Legendary   UMETA(DisplayName = "전설"),
+    Invalid     UMETA(Hidden)
 };
 
 UENUM(BlueprintType)
@@ -96,7 +97,7 @@ struct SLATRO_API FSlatroJokerRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DisplayName;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Rarity;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 BaseCost = 4;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Hooks; // onSymbol, onEnd, special, isBlueprint
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Hooks; // onSymbol, onEnd, onBlindClear, special, isBlueprint
     UPROPERTY(EditAnywhere, BlueprintReadWrite) double Value = 0;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) double Extra = 0;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 RetriggerReel = -1;
@@ -107,6 +108,17 @@ struct SLATRO_API FSlatroJokerRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DescLv2;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DescLv3;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DescPattern;
+    // Derived during import from the nontransparent source pixels, in 512px coordinates.
+    UPROPERTY(meta=(DataTableImportOptional)) FVector4 IconBounds = FVector4(0,0,512,512);
+
+    ESlatroRarity Tier() const
+    {
+        if (Rarity==TEXT("일반")) return ESlatroRarity::Common;
+        if (Rarity==TEXT("고급")) return ESlatroRarity::Uncommon;
+        if (Rarity==TEXT("희귀")) return ESlatroRarity::Rare;
+        if (Rarity==TEXT("전설")) return ESlatroRarity::Legendary;
+        return ESlatroRarity::Invalid;
+    }
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FString TextureName;
 };
 

@@ -30,9 +30,10 @@ FLinearColor RGB(uint32 C,float A=1)
     L.A=A;
     return L;
 }
-uint32 AlloyFor(const FString& Rarity)
+uint32 AlloyFor(ESlatroRarity Tier)
 {
-    return Rarity==TEXT("전설")?Gold:Rarity==TEXT("희귀")?Blue:0xA4B7C5;
+    constexpr uint32 Alloys[]={0xB1C2CE,0x50E9AC,0x62C9FF,Gold};
+    return Alloys[int32(Tier)];
 }
 FString N(int64 V)
 {
@@ -139,7 +140,7 @@ struct FTable
         Brush.DrawAs=ESlateBrushDrawType::Image;
         FSlateDrawElement::MakeBox(Out,Z++,Place(x,y,w,h),&Brush,Opaque?ESlateDrawEffect::IgnoreTextureAlpha:ESlateDrawEffect::None,FLinearColor(1,1,1,Opacity));
     }
-    void Icon(FName Id,float x,float y,float size)
+    void Icon(FName Id,float x,float y,float size,float maxWidth=0)
     {
         if (Id=="T_Ticket_golden_lever")
         {
@@ -152,6 +153,16 @@ struct FTable
             Box(cx-6*s,y+44*s,5*s,49*s,Pearl,2*s);
             Grip(cx,y+41*s,s,true,true);
             return;
+        }
+        // Align the visible silhouette, not the transparent 512px canvas. Draw the whole
+        // texture at its native aspect ratio. Wider emblems may use the horizontal gutter.
+        if (const FVector4* B=G.CartridgeBounds.Find(Id))
+        {
+            const float W=maxWidth>0?maxWidth:size;
+            const float Scale=FMath::Min(W/float(B->Z-B->X),size/float(B->W-B->Y));
+            x+=size*.5f-float(B->X+B->Z)*.5f*Scale;
+            y+=size*.5f-float(B->Y+B->W)*.5f*Scale;
+            size=512.f*Scale;
         }
         Image(G.Textures.FindRef(Id),x,y,size,size);
     }
@@ -229,6 +240,14 @@ struct FTable
         }
         else if(Id=="blueprint" && S.Split(TEXT(" 모든 능력 "),&Prefix,&Amount))
             Lines={TEXT("오른쪽 카트리지"),TEXT("모든 능력"),Amount};
+        else if((Id=="odd_reels" || Id=="even_reels") && S.Split(TEXT(" +"),&Prefix,&Amount))
+        {
+            FString Chips,Mult;
+            Amount.Split(TEXT(" · "),&Chips,&Mult);
+            Lines={Id=="odd_reels"?TEXT("홀수 득점 릴당"):TEXT("짝수 득점 릴당"),TEXT("+")+Chips,Mult};
+        }
+        else if(Id=="piggy_bank" && S.Split(TEXT(" +"),&Prefix,&Amount))
+            Lines={Prefix,TEXT("+")+Amount};
         else if(Id=="clone_center") Lines={TEXT("3번 릴 심볼을"),TEXT("2·4번 릴에"),TEXT("임시 복사")};
         else if(Id=="midas_ticket") Lines={TEXT("중앙 무작위 1칸"),TEXT("영구 골드 강화"),TEXT("+$4")};
         else if(Id=="poly_beam") Lines={TEXT("중앙 무작위 1칸"),TEXT("영구 폴리 강화"),TEXT("배수 ×1.5")};
@@ -405,7 +424,7 @@ struct FTable
     void Effects();
     FString AbilityText(const FJokerAbilityInstance& A) const;
     void PartTip();
-    void Housing(float x,float y,float w,float h,uint32 Alloy,bool Power,bool Fused=false,bool Cursed=false);
+    void Housing(float x,float y,float w,float h,ESlatroRarity Tier,bool Power,bool Fused=false,bool Cursed=false);
     void Card(const FJokerCardInstance& J,float x,float y,float w,int Idx);
     void Shade(float x,float y,float w,float h,float alpha,bool Invert=false)
     {
@@ -677,7 +696,7 @@ void FTable::PartTip()
         Box(X+18,Top+24,70,70,Pearl,7);
         Icon(*D.TextureName,X+21,Top+27,64);
         Text(D.DisplayName+TEXT("  Lv.")+N(A.Level),X+104,Top+6,W-203,44,23,Pearl,ETypeFace::Bold,-1);
-        Text(D.Rarity,X+W-92,Top+6,68,44,16,AlloyFor(D.Rarity),ETypeFace::Body,1);
+        Text(D.Rarity,X+W-92,Top+6,68,44,16,AlloyFor(D.Tier()),ETypeFace::Body,1);
         Paragraph(AbilityText(A),X+104,Top+48,W-127,68,21,Mint,2);
     }
     if(Cursed) Text(TEXT("저주 카트리지  ·  장착 시 정산마다 -$1  ·  판매 불가"),X+16,Y+H-54,W-32,44,17,Violet);
@@ -685,9 +704,10 @@ void FTable::PartTip()
         Box(Anchor-12+k*2.5f,Shop?Y+H-1+2*k:Y-1-2*k,24-5*k,3,Accent);
 }
 
-void FTable::Housing(float x,float y,float w,float h,uint32 Alloy,bool Power,bool Fused,bool Cursed)
+void FTable::Housing(float x,float y,float w,float h,ESlatroRarity Tier,bool Power,bool Fused,bool Cursed)
 {
     Box(x-3,y-3,w+6,h+10,Ink,10);
+    const uint32 Alloy=AlloyFor(Tier);
     Box(x,y,w,h,Alloy,8);
     Box(x+3,y+4,w-6,h-7,Steel,6);
     Box(x+5,y+5,w-10,h-10,Deck,5);
@@ -711,14 +731,17 @@ void FTable::Housing(float x,float y,float w,float h,uint32 Alloy,bool Power,boo
     }
     const float Light=x+w-31;
     const float Flicker=Cursed && !U.bReducedMotion ? .68f+.24f*FMath::Sin(U.Clock*9.f)+.08f*FMath::Sin(U.Clock*17.f):1.f;
-    const uint32 Lamp=Cursed?0xCD81FF:Power?Mint:Alloy;
+    // Count the lit contacts (one to four) even on a monochrome display.
+    const uint32 Lamp=Alloy;
     Box(Light-14,y+6,28,15,Ink,6);
     if(Power || Cursed) Box(Light-17,y+2,34,23,Lamp,10,.24f*Flicker);
-    Box(Light-9,y+10,18,7,Lamp,3,Flicker);
+    const float Step=25.f/(int32(Tier)+1);
+    for (int32 i=0;i<=int32(Tier);++i)
+        Box(Light-12+i*Step,y+9,Step-2,9,Lamp,1,Power?1.f:.88f);
     if(Cursed)
     {
         for(int i=0;i<3;i++)
-            Box(Light-23-i*5,y+8+i*3,7,3,Violet,1,Flicker);
+            Box(Light-23-i*4,y+7+i*4,7,4,0xCD81FF,1,Flicker);
         Box(x+5,y+23,5,h-46,Violet,2,Flicker);
         Box(x+w-10,y+23,5,h-46,Violet,2,Flicker);
     }
@@ -735,26 +758,26 @@ void FTable::Card(const FJokerCardInstance& J,float x,float y,float w,int Idx)
     const float Seat=FMath::SmoothStep(0.f,.54f,T);
     const float Bounce=FMath::SmoothStep(.54f,1.f,T);
     const float Snap=-17.f*(1.f-Seat)+12.f*Bounce*(1.f-Bounce);
-    const uint32 Alloy=AlloyFor(Data.Rarity);
+    const uint32 Alloy=AlloyFor(Data.Tier());
     if(T<1.f) Inset(x,y,w,144);
     if(!U.bReducedMotion) y+=T<1.f?Snap:Hot?-5.f:Pulse?-U.Spark*10.f:0.f;
     if(Active || Pulse || Hot || T<1.f)
         Box(x-6,y-6,w+12,160,Active?Gold:T<1.f?Mint:Pearl,11);
-    Housing(x,y,w,144,Alloy,!U.bStash,J.IsFused(),J.bIsCursed);
+    Housing(x,y,w,144,Data.Tier(),!U.bStash,J.IsFused(),J.bIsCursed);
     Box(x+13,y+23,w-26,72,0xC4BA9F,5);
     Box(x+13,y+23,w-26,69,Pearl,5);
     const int32 Count=J.Abilities.Num();
-    if(Count==1) Icon(*Data.TextureName,x+(w-74)*.5f,y+20,74);
+    if(Count==1) Icon(*Data.TextureName,x+(w-63)*.5f,y+26,63,FMath::Min(w-32.f,88.f));
     else
     {
-        const float Size=FMath::Min(w-61.f,68.f);
+        const float Size=FMath::Min(w-66.f,62.f);
         Icon(*Data.TextureName,x+13+(w-60-Size)*.5f,y+58-Size*.5f,Size);
         for(int k=1;k<Count;++k)
         {
             const float Y=y+(Count==2?40.f:24.f+34*(k-1));
             Box(x+w-50,Y,35,34,Deck,5);
             Box(x+w-48,Y+2,31,30,Mint,4);
-            Icon(*G.Joker(J.Abilities[k].JokerId).TextureName,x+w-48,Y+1,31);
+            Icon(*G.Joker(J.Abilities[k].JokerId).TextureName,x+w-46,Y+3,27);
         }
     }
     Text("L"+N(A.Level),x+17,y-1,46,25,15,Alloy,ETypeFace::Bold,-1);
@@ -1076,9 +1099,11 @@ void FTable::Hub()
     Btn("events",0,TEXT("이벤트 스테이션"),763,374,280,56,U.bEvents?Violet:Steel,U.bEvents?Ink:Pearl,20);
     FString Bonus=TEXT("총 ")+Dollars(G.Payout)+TEXT("   기본 ")+N(G.BlindReward)+TEXT(" · 스핀 ")+N(G.SpinsLeft)+TEXT(" · 이자 ")+N(G.Interest);
     if(G.bOverkill) Bonus+=TEXT(" · 오버킬 2");
+    const int32 ClearReward=G.Payout-G.BlindReward-G.SpinsLeft-G.Interest-(G.bOverkill?2:0);
+    if(ClearReward>0) Bonus+=TEXT(" · 저금통 ")+N(ClearReward);
     if(G.BlindIndex%3==2) Bonus+=TEXT(" · 카트리지 슬롯 +1");
     if(!G.BossTicket.IsNone()) Bonus+=TEXT(" · ")+G.Tickets->FindRow<FSlatroTicketRow>(G.BossTicket,TEXT("bonus"))->DisplayName;
-    Text(Bonus,1064,369,761,65,17,Gold,ETypeFace::Body,1);
+    Paragraph(Bonus,1064,367,761,68,17,Gold,2,1);
     Box(560,453,1283,3,Steel);
     if (U.bEvents)
     {
@@ -1120,9 +1145,9 @@ void FTable::Hub()
                 const auto& J=G.Joker(Id);
                 Label=J.DisplayName; Pic=*J.TextureName;
                 const int32 Lv=G.UpgradeLevel(Id);
-                Kind=Lv?TEXT("강화  Lv.")+N(Lv+1):J.Rarity+TEXT(" 카트리지");
+                Kind=Lv?J.Rarity+TEXT(" 강화 Lv.")+N(Lv+1):J.Rarity+TEXT(" 카트리지");
                 Info=G.Describe(Id,Lv+1);
-                Color=AlloyFor(J.Rarity);
+                Color=AlloyFor(J.Tier());
             }
             else if(i<6)
             {
@@ -1137,10 +1162,10 @@ void FTable::Hub()
             if(i<4)
             {
                 if(Hot) Box(x-3,y-3,180,289,Pearl,9);
-                Housing(x,y,174,280,Color,false);
+                Housing(x,y,174,280,G.Joker(Id).Tier(),false);
                 Box(x+14,y+10,34,6,Steel,2);
                 Box(x+12,y+22,150,54,Pearl,4);
-                Icon(Pic,x+58,y+20,58);
+                Icon(Pic,x+63,y+25,48,70);
             }
             else
             {
@@ -1422,17 +1447,22 @@ void FTable::Dialog()
                 FString Synergy;
                 if(Ready && !Cut && !Enh)
                 {
+                    TArray<FString> Names;
                     for(const auto& Card:G.ActiveBag) for(const auto& Ability:Card.Abilities)
                     {
-                        const FName J=Ability.JokerId, S=U.EditSymbol;
-                        if((J=="lemon_battery" && S=="lemon") || (J=="golden_bell" && (S=="lemon" || S=="bell")) ||
-                           (J=="cherry_pop" && S=="cherry") || (J=="clover_luck" && S=="clover") ||
-                           (J=="diamond_cut" && S=="diamond") || (J=="lucky_seven" && S=="seven") ||
-                           (J=="crown_tax" && S=="crown"))
-                        {
-                            if(!Synergy.IsEmpty()) Synergy+=TEXT("   /   ");
-                            Synergy+=G.Joker(J).DisplayName+TEXT("  ")+G.Describe(J,Ability.Level);
-                        }
+                        const FName J=Ability.JokerId;
+                        if(!G.MatchesSymbol(J,U.EditSymbol)) continue;
+                        const auto& Name=G.Joker(J).DisplayName;
+                        Names.Add(Name);
+                        if(!Synergy.IsEmpty()) Synergy+=TEXT("   /   ");
+                        Synergy+=Name+TEXT("  ")+G.Describe(J,Ability.Level);
+                    }
+                    if(Measure->Measure(Synergy,FontFor(ETypeFace::Body,18)).X>770)
+                    {
+                        const int32 Count=Names.Num();
+                        if(Count>4) Names.SetNum(4);
+                        Synergy=FString::Join(Names,TEXT("  ·  "));
+                        if(Count>4) Synergy+=TEXT("  외 ")+N(Count-4)+TEXT("개");
                     }
                 }
                 Text(Desc,324,839,884,Synergy.IsEmpty()?74:42,18,Pearl,ETypeFace::Body,-1);
@@ -1459,7 +1489,7 @@ void FTable::Dialog()
                 G.Settings->bInstantSpin?TEXT("레버를 클릭하거나 대기 중 Space를 누르세요. 설정에서 즉시 스핀을 끌 수 있습니다."):TEXT("오른쪽 레버를 클릭하거나 L로 레버를 선택한 뒤 Space로 당기세요."),
                 TEXT("좌우로 릴을 고르고 위아래로 한 칸씩 밉니다. 너지는 라운드 내내 나눠 씁니다."),
                 TEXT("릴이 멈춘 뒤 Enter 또는 점수 정산 버튼으로 확정하세요. I로 전체 점수를 봅니다."),
-                TEXT("장착해야 발동합니다. 같은 카트리지는 합성하고, 대장간에서는 회로를 융합하세요."),
+                TEXT("장착해야 발동합니다. 같은 카트리지는 합성하고 대장간에서 회로를 융합하세요. 등급 표시등은 일반 1칸, 고급 2칸, 희귀 3칸, 전설 4칸입니다."),
                 TEXT("스핀 후 정산 전에 티켓을 눌러 사용하세요. 보유 한도는 두 장입니다."),
                 TEXT("릴 커스텀에서 칸을 고른 뒤 심볼 교체·추가·삭제·강화 중 하나를 선택하고 적용하세요."),
                 TEXT("TAB 속도 변경   /   M 소리   /   H 도움말   /   ESC 닫기 또는 게임 종료")
@@ -1492,9 +1522,9 @@ void FTable::Dialog()
             else
             {
                 const auto& Main=G.Joker(J->Abilities[0].JokerId);
-                Housing(x+18,568,149,149,AlloyFor(Main.Rarity),true,J->IsFused(),J->bIsCursed);
+                Housing(x+18,568,149,149,Main.Tier(),true,J->IsFused(),J->bIsCursed);
                 Box(x+33,592,119,108,Pearl,6);
-                Icon(*Main.TextureName,x+41,594,103);
+                Icon(*Main.TextureName,x+41.5f,595,102,113);
                 for (int i=0;i<J->Abilities.Num();i++)
                 {
                     auto& A=J->Abilities[i];
@@ -1523,9 +1553,9 @@ void FTable::Dialog()
         Inset(397,282,302,366,14);
         const auto& Main=G.Joker(J->Abilities[0].JokerId);
         const float Offset=!U.bReducedMotion && U.SeatedCartridge==J->InstanceUid?-14.f*(1.f-FMath::SmoothStep(0.f,.58f,U.SeatPhase())):0.f;
-        Housing(414,303+Offset,268,268,AlloyFor(Main.Rarity),!U.bStash,J->IsFused(),J->bIsCursed);
+        Housing(414,303+Offset,268,268,Main.Tier(),!U.bStash,J->IsFused(),J->bIsCursed);
         Box(430,330+Offset,236,222,Pearl,6);
-        Icon(*Main.TextureName,440,333+Offset,216);
+        Icon(*Main.TextureName,440,333+Offset,216,230);
         Slits(731,255,12);
         Bolt(383,245); Bolt(1535,833);
         Text(J->bIsCursed?TEXT("저주 카트리지 · 정산당 -$1"):J->IsFused()?TEXT("융합 카트리지"):U.bStash?TEXT("보관 카트리지"):TEXT("장착 카트리지"),396,584,308,57,19,J->bIsCursed?Violet:Mint);

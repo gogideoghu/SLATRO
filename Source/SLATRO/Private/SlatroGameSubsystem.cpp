@@ -33,6 +33,7 @@ bool USlatroGameSubsystem::LoadCatalog()
     EventStations = CatalogItem<UDataTable>("Data","DT_EventStations");
     if (!Symbols || !Combos || !Enhancements || !Jokers || !Tickets || !Vouchers || !Blinds || !EventStations) return false;
     Textures.Reset();
+    CartridgeBounds.Reset();
     auto LoadIcon = [this](const FString& Name)
     {
         Textures.Add(*Name, CatalogItem<UTexture2D>("Textures",Name));
@@ -44,6 +45,11 @@ bool USlatroGameSubsystem::LoadCatalog()
     {
         const FString Expected=TEXT("T_Joker_")+Id.ToString().ToLower()+TEXT("_512");
         const FString File=Expected+TEXT(".png");
+        if (Joker(Id).Tier()==ESlatroRarity::Invalid)
+        {
+            UE_LOG(LogTemp,Error,TEXT("DT_Jokers[%s] unknown cartridge rarity"),*Id.ToString());
+            continue;
+        }
         const FString& Name=Joker(Id).TextureName;
         if (!Name.Equals(Expected,ESearchCase::CaseSensitive))
         {
@@ -71,13 +77,20 @@ bool USlatroGameSubsystem::LoadCatalog()
             UE_LOG(LogTemp,Error,TEXT("DT_Jokers[%s] missing or invalid 512x512 texture %s"),*Id.ToString(),*File);
             continue;
         }
+        const FVector4& Bounds=Joker(Id).IconBounds;
+        if (!(Bounds.X>=0 && Bounds.Y>=0 && Bounds.Z<=512 && Bounds.W<=512 && Bounds.Z>Bounds.X && Bounds.W>Bounds.Y))
+        {
+            UE_LOG(LogTemp,Error,TEXT("DT_Jokers[%s] invalid visible bounds"),*Id.ToString());
+            continue;
+        }
+        CartridgeBounds.Add(*Name,Bounds);
         ++Verified;
         UE_LOG(LogTemp,Display,TEXT("SLATRO v8 DT_Jokers[%s] -> %s OK"),*Id.ToString(),*File);
     }
-    UE_LOG(LogTemp,Display,TEXT("SLATRO v8 DT_Jokers: %d/36 verified (rows=%d)"),Verified,JokerIds.Num());
-    if (Verified!=36 || JokerIds.Num()!=36)
+    UE_LOG(LogTemp,Display,TEXT("SLATRO v8 DT_Jokers: %d/60 verified (rows=%d)"),Verified,JokerIds.Num());
+    if (Verified!=60 || JokerIds.Num()!=60)
     {
-        UE_LOG(LogTemp,Error,TEXT("SLATRO v8 requires 36 matching cartridge textures. Run Scripts/Build.cmd v8."));
+        UE_LOG(LogTemp,Error,TEXT("SLATRO v8 requires 60 matching cartridge textures. Run SlatroBake -V60."));
         return false;
     }
     for (FName Id : Tickets->GetRowNames()) LoadIcon(Tickets->FindRow<FSlatroTicketRow>(Id,TEXT("Ticket"))->TextureName);
