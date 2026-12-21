@@ -14,7 +14,7 @@ void USlatroHUDWidget::TestSession()
 {
     using Phase=ESlatroGamePhase;
     auto& G=*Game;
-    const bool Proof=G.bNoSave && (SessionMode=="ScoreProof" || SessionMode=="LeverProof" || SessionMode=="EndQA");
+    const bool Proof=G.bNoSave && (SessionMode=="BayProof" || SessionMode=="ScoreProof" || SessionMode=="LeverProof" || SessionMode=="EndQA");
     if(!Proof && (!G.bSessionQA || G.bNoSave)) {SessionMode=NAME_None;return;}
     SessionNext=Clock+.36f;
     auto Expect=[&](bool Ok,const TCHAR* Detail)
@@ -242,6 +242,90 @@ void USlatroHUDWidget::TestSession()
             return Hits.ContainsByPredicate([&](const FSlatroHit& H){return H.Action==Key;});
         };
         const FVector2f Bottom(1490,970),Handle(1810,475);
+        if(SessionMode=="BayProof")
+        {
+            FApp::SetFixedDeltaTime(1./30.);
+            FApp::SetUseFixedTimeStep(true);
+            SessionNext=Clock;
+            switch(SessionStep++)
+            {
+            case 0: G.StartNewRun(); G.Dice.Initialize(51); break;
+            case 1: Shot(TEXT("BayEmpty"));break;
+            case 2:
+            {
+                G.MaxBagSlots=5;
+                G.AddCard("classic"); G.AddCard("neon_overdrive");
+                auto& Hybrid=G.ActiveBag.Last();
+                Hybrid.Abilities.Add(G.CreateJokerInstance("vampire_reel").Abilities[0]);
+                Hybrid.Abilities.Add(G.CreateJokerInstance("compound_wizard").Abilities[0]);
+                G.AddCard("blueprint");
+                G.AddCard("curse_eater");
+                G.ActiveBag.Last().bIsCursed=true;
+                G.StorageStash.Add(G.CreateJokerInstance("stash_hoarder"));
+                G.StorageStash.Add(G.CreateJokerInstance("lemon_battery"));
+                break;
+            }
+            case 3: Shot(TEXT("BayEquipped"));break;
+            case 4: Shot(TEXT("BayFusedTip"));break;
+            case 5: Click("stash");break;
+            case 6: Expect(bStash,TEXT("storage tab"));break;
+            case 7: Shot(TEXT("BayStashTip"));break;
+            case 8: Click("card",0);break;
+            case 9: Shot(TEXT("BayAction"));break;
+            case 10:
+                Click("move");
+                Expect(!bStash && G.ActiveBag.Num()==5 && SeatedCartridge==G.ActiveBag.Last().InstanceUid && SeatPhase()==0.f,TEXT("storage insert"));
+                Shot(TEXT("BayInsert"));break;
+            case 11: Shot(TEXT("BaySnap"));break;
+            case 12: SessionNext=Clock+.31f;break;
+            case 13:
+                Expect(SeatPhase()==1.f,TEXT("cartridge latched")); Shot(TEXT("BayFull"));break;
+            case 14:
+                G.Gold=60;
+                G.GenerateHubOffers(true);
+                G.Offers[0]="fusion_reactor"; G.Offers[1]="minimalist"; G.Offers[2]="neon_overdrive"; G.Offers[3]="stash_hoarder";
+                G.ActiveEventStations={"fusion_forge","upgrade_altar"};
+                G.ChangePhase(Phase::HubShopAndEvents);break;
+            case 15: Shot(TEXT("BayShopTip"));break;
+            case 16: Shot(TEXT("BayShop"));break;
+            case 17: Click("events");break;
+            case 18: Shot(TEXT("BayForge"));break;
+            case 19: Click("station",0);break;
+            case 20: Shot(TEXT("BayStation"));break;
+            case 21: Click("close");G.ActiveEventStations={"gambler_anvil","dismantle_bench"};break;
+            case 22: Shot(TEXT("BayAnvil"));break;
+            case 23: Click("card",0);break;
+            case 24: Click("swap");break;
+            case 25: Click("card",0);break;
+            case 26:
+                Expect(!bStash && G.ActiveBag.Num()==5 && G.ActiveBag[0].Abilities[0].JokerId=="lemon_battery" &&
+                       G.ActiveBag[0].InstanceUid==SeatedCartridge && SeatPhase()<1.f,TEXT("swap seats incoming cartridge"));
+                Shot(TEXT("BaySwap"));break;
+            case 27: Act("help");break;
+            case 28: Shot(TEXT("BayHelp"));break;
+            case 29: ResetSelection(); bEvents=false; G.MaxBagSlots=6; break;
+            case 30: Click("motion");break;
+            case 31: Click("buy",0);break;
+            case 32:
+                Expect(bReducedMotion && G.ActiveBag.Num()==6 && SeatedCartridge==G.ActiveBag.Last().InstanceUid && Page==1,TEXT("purchase on second page with reduced motion"));
+                Shot(TEXT("BayReduced"));break;
+            default:
+            {
+                const int Batch=SessionStep-34;
+                const auto Items=G.Jokers->GetRowNames();
+                if(Batch*4>=Items.Num())
+                {
+                    Expect(Items.Num()==36 && !bLayoutWarning,TEXT("36 shop entries, text bounds and minimum size"));
+                    Finish();break;
+                }
+                G.Notice.Reset();
+                Page=0;
+                for(int i=0;i<4;i++) G.Offers[i]=Items[Batch*4+i];
+                Shot(FString::Printf(TEXT("BayOffers%02d"),Batch+1));break;
+            }
+            }
+            return;
+        }
         if(SessionMode=="LeverProof")
         {
             // Isolated -game -SlatroTest run. Capture every frame at a fixed simulation step.

@@ -245,6 +245,13 @@ namespace SlatroBake
 int32 USlatroBakeCommandlet::Main(const FString& Params)
 {
     using namespace SlatroBake;
+    if (FParse::Param(*Params,TEXT("Cartridges")))
+    {
+        Table(TEXT("Jokers"),FSlatroJokerRow::StaticStruct());
+        Table(TEXT("EventStations"),FSlatroEventStationRow::StaticStruct());
+        Table(TEXT("Tickets"),FSlatroTicketRow::StaticStruct());
+        return 0;
+    }
     if (FParse::Param(*Params,TEXT("V8")))
     {
         Table(TEXT("Blinds"),FSlatroBlindRow::StaticStruct());
@@ -260,7 +267,7 @@ int32 USlatroBakeCommandlet::Main(const FString& Params)
         IFileManager::Get().FindFiles(Files,*(Path/TEXT("T_Joker_*_512.png")),true,false);
         if (Files.Num()!=36)
         {
-            UE_LOG(LogTemp,Error,TEXT("Expected 36 joker PNGs, found %d"),Files.Num());
+            UE_LOG(LogTemp,Error,TEXT("Expected 36 cartridge PNGs, found %d"),Files.Num());
             return 1;
         }
         for (const auto& File:Files)

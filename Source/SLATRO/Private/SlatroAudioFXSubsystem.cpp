@@ -115,6 +115,10 @@ void USlatroAudioFXSubsystem::Play(Sfx Effect,float Volume)
             LimitVoices(Component,Effect);
             Playing.Add(Component);
             Component->Play();
+#if !UE_BUILD_SHIPPING
+            if(Effect==Sfx::Nudge && FParse::Param(FCommandLine::Get(),TEXT("SlatroBayProof")))
+                UE_LOG(LogTemp,Display,TEXT("SLATRO bay click %s playing=%d"),*Wave->GetName(),int(Component->IsPlaying()));
+#endif
         }
         return;
     }

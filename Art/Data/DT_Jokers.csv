@@ -15,23 +15,23 @@ center_amp,중앙 증폭기,희귀,7,special,중앙 릴 1회 재발동,중앙 �
 rainbow,무지개 릴,일반,6,onEnd,심볼 4종 이상 +10 배수,심볼 4종 이상 +23.5 배수,심볼 4종 이상 +35.5 배수,T_Joker_rainbow_512,10,4,-1,False,False,0,심볼 4종 이상 +{v} 배수
 high_roller,하이롤러,전설,9,onEnd,무조건 배수 ×1.55,무조건 배수 ×2.29,무조건 배수 ×2.95,T_Joker_high_roller_512,0.55,0,-1,False,False,0,무조건 배수 ×{x}
 spin_addict,스핀 가속기,일반,6,onEnd,이번 라운드 정산당 +4 배수,이번 라운드 정산당 +9.4 배수,이번 라운드 정산당 +14.2 배수,T_Joker_spin_addict_512,4,0,-1,False,False,0,이번 라운드 정산당 +{v} 배수
-blueprint,블루프린트,전설,10,isBlueprint,오른쪽 모든 능력 1회 복사,오른쪽 모든 능력 2회 복사,오른쪽 모든 능력 3회 복사,T_Joker_blueprint_512,1,0,-1,False,True,0,오른쪽 모든 능력 {v}회 복사
+blueprint,블루프린트,전설,10,isBlueprint,오른쪽 카트리지의 모든 능력 1회 복사,오른쪽 카트리지의 모든 능력 2회 복사,오른쪽 카트리지의 모든 능력 3회 복사,T_Joker_blueprint_512,1,0,-1,False,True,0,오른쪽 카트리지의 모든 능력 {v}회 복사
 chain_reactor,연쇄 폭탄,전설,10,special,모든 심볼 1회 재발동,모든 심볼 2회 재발동,모든 심볼 3회 재발동,T_Joker_chain_reactor_512,1,0,-1,True,False,0,모든 심볼 {v}회 재발동
 compound_wizard,복리 마법사,희귀,8,onEnd,×1.2 시작 · 정산마다 +0.15 성장,×1.2 시작 · 정산마다 +0.35 성장,×1.2 시작 · 정산마다 +0.53 성장,T_Joker_compound_wizard_512,0.15,0,-1,False,False,1.2,×1.2 시작 · 정산마다 +{v} 성장
-neon_overdrive,네온 오버드라이브,희귀,8,onEnd,장착 조커마다 배수 ×1.18,장착 조커마다 배수 ×1.42,장착 조커마다 배수 ×1.64,T_Joker_neon_overdrive_512,0.18,0,-1,False,False,0,장착 조커마다 배수 ×{x}
+neon_overdrive,네온 오버드라이브,희귀,8,onEnd,장착 카트리지당 배수 ×1.18,장착 카트리지당 배수 ×1.42,장착 카트리지당 배수 ×1.64,T_Joker_neon_overdrive_512,0.18,0,-1,False,False,0,장착 카트리지당 배수 ×{x}
 midas_touch,미다스의 손,희귀,7,onSymbol,골드 강화마다 ×1.4 · +$1,골드 강화마다 ×1.94 · +$1,골드 강화마다 ×2.42 · +$1,T_Joker_midas_touch_512,0.4,1,-1,False,False,0,골드 강화마다 ×{x} · +$1
 all_in_jackpot,올인 잭팟,전설,8,onEnd,포카드·잭팟 ×3 · +$6,포카드·잭팟 ×4.35 · +$6,포카드·잭팟 ×5.55 · +$6,T_Joker_all_in_jackpot_512,1,6,-1,False,False,0,포카드·잭팟 ×{x} · +$6
 glass_alchemist,유리 연금술사,희귀,7,onSymbol,유리 강화마다 배수 ×1.5,유리 강화마다 배수 ×2.18,유리 강화마다 배수 ×2.78,T_Joker_glass_alchemist_512,0.5,0,-1,False,False,0,유리 강화마다 배수 ×{x}
 symmetry_mirror,대칭 거울,일반,5,onEnd,양 끝 심볼이 같으면 +9 배수,양 끝 심볼이 같으면 +21.15 배수,양 끝 심볼이 같으면 +31.95 배수,T_Joker_symmetry_mirror_512,9,0,-1,False,False,0,양 끝 심볼이 같으면 +{v} 배수
-stash_hoarder,창고 지기,일반,5,onEnd,창고 한 장당 +25 칩 · +3 배수,창고 한 장당 +58.75 칩 · +7.05 배수,창고 한 장당 +88.75 칩 · +10.65 배수,T_Joker_stash_hoarder_512,25,3,-1,False,False,0,창고 한 장당 +{v} 칩 · +{e} 배수
-fusion_reactor,융합 코어,희귀,8,onEnd,장착 융합당 배율 +0.35 (기본 ×1),장착 융합당 배율 +0.82 (기본 ×1),장착 융합당 배율 +1.24 (기본 ×1),T_Joker_fusion_reactor_512,0.35,0,-1,False,False,0,장착 융합당 배율 +{v} (기본 ×1)
-curse_eater,저주 포식자,희귀,6,onEnd,장착 저주당 배율 +0.65 (기본 ×1),장착 저주당 배율 +1.53 (기본 ×1),장착 저주당 배율 +2.31 (기본 ×1),T_Joker_curse_eater_512,0.65,0,-1,False,False,0,장착 저주당 배율 +{v} (기본 ×1)
+stash_hoarder,창고 지기,일반,5,onEnd,창고 카트리지당 +25 칩 · +3 배수,창고 카트리지당 +58.75 칩 · +7.05 배수,창고 카트리지당 +88.75 칩 · +10.65 배수,T_Joker_stash_hoarder_512,25,3,-1,False,False,0,창고 카트리지당 +{v} 칩 · +{e} 배수
+fusion_reactor,융합 코어,희귀,8,onEnd,장착한 융합 카트리지당 배율 +0.35 (기본 ×1),장착한 융합 카트리지당 배율 +0.82 (기본 ×1),장착한 융합 카트리지당 배율 +1.24 (기본 ×1),T_Joker_fusion_reactor_512,0.35,0,-1,False,False,0,장착한 융합 카트리지당 배율 +{v} (기본 ×1)
+curse_eater,저주 포식자,희귀,6,onEnd,장착한 저주 카트리지당 배율 +0.65 (기본 ×1),장착한 저주 카트리지당 배율 +1.53 (기본 ×1),장착한 저주 카트리지당 배율 +2.31 (기본 ×1),T_Joker_curse_eater_512,0.65,0,-1,False,False,0,장착한 저주 카트리지당 배율 +{v} (기본 ×1)
 debt_collector,고리대금업자,일반,5,onEnd,$5 이하일 때 배수 ×1.45,$5 이하일 때 배수 ×2.06,$5 이하일 때 배수 ×2.6,T_Joker_debt_collector_512,0.45,5,-1,False,False,0,$5 이하일 때 배수 ×{x}
 crown_tax,왕관의 위엄,희귀,6,onSymbol,왕관마다 +28 칩 · +$1,왕관마다 +65.8 칩 · +$1,왕관마다 +99.4 칩 · +$1,T_Joker_crown_tax_512,28,1,-1,False,False,0,왕관마다 +{v} 칩 · +$1
 lemon_battery,레몬 전지,일반,4,onSymbol,레몬마다 +5 배수,레몬마다 +11.75 배수,레몬마다 +17.75 배수,T_Joker_lemon_battery_512,5,0,-1,False,False,0,레몬마다 +{v} 배수
 flush_painter,색채 화가,희귀,7,onEnd,플러시 배수 ×1.75,플러시 배수 ×2.76,플러시 배수 ×3.66,T_Joker_flush_painter_512,0.75,0,-1,False,False,0,플러시 배수 ×{x}
 edge_sniper,양날 스나이퍼,일반,5,onEnd,양 끝 보너스 총 +60 칩,양 끝 보너스 총 +141 칩,양 끝 보너스 총 +213 칩,T_Joker_edge_sniper_512,60,0,-1,False,False,0,양 끝 보너스 총 +{v} 칩
-minimalist,미니멀리스트,희귀,7,onEnd,빈 부품 칸당 배율 +0.4 (기본 ×1),빈 부품 칸당 배율 +0.94 (기본 ×1),빈 부품 칸당 배율 +1.42 (기본 ×1),T_Joker_minimalist_512,0.4,0,-1,False,False,0,빈 부품 칸당 배율 +{v} (기본 ×1)
+minimalist,미니멀리스트,희귀,7,onEnd,빈 카트리지 슬롯당 배율 +0.4 (기본 ×1),빈 카트리지 슬롯당 배율 +0.94 (기본 ×1),빈 카트리지 슬롯당 배율 +1.42 (기본 ×1),T_Joker_minimalist_512,0.4,0,-1,False,False,0,빈 카트리지 슬롯당 배율 +{v} (기본 ×1)
 first_strike,선제 일격,일반,5,onEnd,첫 정산 +35 칩 · +7 배수,첫 정산 +82.25 칩 · +16.45 배수,첫 정산 +124.25 칩 · +24.85 배수,T_Joker_first_strike_512,35,7,-1,False,False,0,첫 정산 +{v} 칩 · +{e} 배수
 foil_smith,포일 대장장이,일반,6,onSymbol,포일·멀트마다 +25 칩 · +4 배수,포일·멀트마다 +58.75 칩 · +9.4 배수,포일·멀트마다 +88.75 칩 · +14.2 배수,T_Joker_foil_smith_512,25,4,-1,False,False,0,포일·멀트마다 +{v} 칩 · +{e} 배수
 vampire_reel,흡혈 릴,전설,9,onEnd,×1 시작 · 강화 칸당 +0.15 성장,×1 시작 · 강화 칸당 +0.35 성장,×1 시작 · 강화 칸당 +0.53 성장,T_Joker_vampire_reel_512,0.15,0,-1,False,False,1,×1 시작 · 강화 칸당 +{v} 성장

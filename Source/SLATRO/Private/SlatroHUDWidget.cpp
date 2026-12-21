@@ -54,7 +54,7 @@ void ASlatroGameMode::BeginPlay()
     PC->bShowMouseCursor=true;
     PC->SetInputMode(FInputModeGameAndUI().SetWidgetToFocus(Screen->TakeWidget()).SetHideCursorDuringCapture(false).SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock));
     Screen->SetKeyboardFocus();
-    UE_LOG(LogTemp,Display,TEXT("SLATRO ready. 5 drums, %d symbols, %d jokers"),State->Symbols->GetRowNames().Num(),State->Jokers->GetRowNames().Num());
+    UE_LOG(LogTemp,Display,TEXT("SLATRO ready. 5 drums, %d symbols, %d cartridges"),State->Symbols->GetRowNames().Num(),State->Jokers->GetRowNames().Num());
 }
 
 // Only this focus target can turn a keyboard action into a pull.
@@ -122,6 +122,25 @@ void USlatroHUDWidget::FocusLever()
     if(CanPull() && LeverKey) FSlateApplication::Get().SetKeyboardFocus(LeverKey,EFocusCause::SetDirectly);
 }
 
+float USlatroHUDWidget::SeatPhase() const
+{
+    const UWorld* World=GetWorld();
+    if(!World || SeatStart<0.) return 1.f;
+    return FMath::Clamp(float((World->GetTimeSeconds()-SeatStart)/.22),0.f,1.f);
+}
+
+void USlatroHUDWidget::SeatCartridge(FGuid Id)
+{
+    const int32 BayIndex=Game->ActiveBag.IndexOfByPredicate([Id](const auto& Item){return Item.InstanceUid==Id;});
+    if(BayIndex==INDEX_NONE) return;
+    bStash=false;
+    Page=BayIndex/5;
+    SeatedCartridge=Id;
+    SeatStart=GetWorld()->GetTimeSeconds();
+    // The ratchet click already follows the machine sound class and mute control.
+    FX->Play(Sfx::Nudge,.32f);
+}
+
 void USlatroHUDWidget::PullLever()
 {
     if(!CanPull()) return;
@@ -177,7 +196,8 @@ void USlatroHUDWidget::NativeConstruct()
     bReducedMotion=Game->Settings->bReduced;
     Mixer=GetGameInstance()->GetSubsystem<USlatroAudioSubsystem>();
     Mixer->Apply(*Game->Settings);
-    if(Game->bNoSave && FParse::Param(FCommandLine::Get(),TEXT("SlatroScoreProof"))) SessionMode="ScoreProof";
+    if(Game->bNoSave && !GIsEditor && FParse::Param(FCommandLine::Get(),TEXT("SlatroBayProof"))) SessionMode="BayProof";
+    else if(Game->bNoSave && FParse::Param(FCommandLine::Get(),TEXT("SlatroScoreProof"))) SessionMode="ScoreProof";
     else if(Game->bNoSave && !GIsEditor && FParse::Param(FCommandLine::Get(),TEXT("SlatroLeverProof"))) SessionMode="LeverProof";
     else if(Game->bSessionQA)
     {
@@ -353,6 +373,18 @@ void USlatroHUDWidget::NativeTick(const FGeometry& Geometry,float Delta)
         GetWorld()->GetTimerManager().SetTimerForNextTick(this,&USlatroHUDWidget::CheckPlay);
     }
 #endif
+    if(SessionMode=="BayProof")
+    {
+        Mouse=FVector2f(-1,-1);
+        const bool Shop=SessionStep==16;
+        if(SessionStep==5 || SessionStep==8 || Shop)
+        {
+            const auto* Hot=Hits.FindByPredicate([&](const FSlatroHit& H){
+                return H.Action==(Shop?FName("buy"):FName("card")) && H.Index==(SessionStep==5?1:0);
+            });
+            if(Hot) Mouse=FVector2f(Hot->Rect.GetCenter());
+        }
+    }
     if(SessionMode=="ScoreProof" && SessionStep==22)
     {
         // A headless viewport synthesizes mouse moves between frames. Hold the test pointer over the record.
@@ -410,7 +442,7 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
     if (Action=="close" || Action=="speed" || Action=="new" || Action=="hands" || Action=="reels" ||
         Action=="help" || Action=="quit" || Action=="bag" || Action=="stash" || Action=="page" ||
         Action=="shop" || Action=="events" || Action=="cycle" || Action=="reelpick" || Action=="station" ||
-        Action=="card" || Action=="order" || Action=="move" || Action=="swap" || Action=="sell")
+        (Action=="card" && !bSwapping) || (Action=="move" && !bStash) || Action=="swap" || Action=="sell")
         FX->Play(Sfx::UIClick,.17f);
     if (Action=="close") { ResetSelection(); return; }
     if (Action=="motion")
@@ -463,7 +495,12 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
     if (Action=="buy")
     {
         const bool Dupe=Index<4 && G.Offers.IsValidIndex(Index) && G.UpgradeLevel(G.Offers[Index])>0;
-        if (G.Buy(Index)) FX->Play(Dupe?Sfx::DuplicateMerge:Sfx::Buy);
+        const int Before=G.ActiveBag.Num();
+        if (G.Buy(Index))
+        {
+            FX->Play(Dupe?Sfx::DuplicateMerge:Sfx::Buy);
+            if(G.ActiveBag.Num()>Before) SeatCartridge(G.ActiveBag.Last().InstanceUid);
+        }
         return;
     }
     if (Action=="upgrade") { if (G.ComboOffers.IsValidIndex(Index) && G.UpgradeCombo(G.ComboOffers[Index])) FX->Play(Sfx::Buy); return; }
@@ -528,7 +565,13 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
         auto& List=bStash?G.StorageStash:G.ActiveBag;
         if (!List.IsValidIndex(Index)) return;
         FGuid Id=List[Index].InstanceUid;
-        if (bSwapping) { G.SwapCards(Selected,Id); ResetSelection(); return; }
+        if (bSwapping)
+        {
+            const FGuid Incoming=bStash?Id:Selected;
+            if(G.SwapCards(Selected,Id)) SeatCartridge(Incoming);
+            ResetSelection();
+            return;
+        }
         if (Modal=="station")
         {
             if (Id==Selected) { Selected=Second; Second.Invalidate(); }
@@ -543,14 +586,18 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
     if (!Card) return;
     if (Action=="move")
     {
-        if (G.MoveJokerBetweenBagAndStash(Selected)) ResetSelection();
+        if (G.MoveJokerBetweenBagAndStash(Selected))
+        {
+            if(bStash) SeatCartridge(Selected);
+            ResetSelection();
+        }
         else { Modal=NAME_None; bSwapping=true; bStash=!bStash; Page=0; }
     }
     if (Action=="swap") { Modal=NAME_None; bSwapping=true; bStash=!bStash; Page=0; }
     if (Action=="order")
     {
         int i=G.ActiveBag.IndexOfByPredicate([&](auto& X){return X.InstanceUid==Selected;});
-        if (G.ReorderActiveBag(i,i+Index)) Page=(i+Index)/5;
+        if (G.ReorderActiveBag(i,i+Index)) SeatCartridge(Selected);
     }
     if (Action=="merge" && G.MergeIdenticalJokers(G.Match(*Card),Selected)) ResetSelection();
     if (Action=="sell" && !Card->bIsCursed) Modal="sell";
@@ -563,6 +610,7 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
         if (StationId=="gambler_anvil") Ok=G.UseGamblersAnvil(Selected);
         if (StationId=="dismantle_bench") Ok=G.UseDismantleBench(Selected,Index!=0);
         if (!Ok) return;
+        if (StationId=="fusion_forge") SeatCartridge(Selected);
         if (StationId=="upgrade_altar") FX->Play(Sfx::UpgradeAltar);
         if (StationId=="gambler_anvil") FX->Play(G.bLastAnvilCursed?Sfx::GamblersAnvil_Curse:Sfx::GamblersAnvil_Win);
         if (StationId=="dismantle_bench") FX->Play(Sfx::DismantleBench);

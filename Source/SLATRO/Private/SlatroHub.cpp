@@ -273,8 +273,8 @@ bool USlatroGameSubsystem::Buy(int32 Slot)
         else
         {
             const bool Store=ActiveBag.Num()>=MaxBagSlots;
-            if(!AddCard(Id).IsValid()) return Tell(TEXT("부품 장착 칸과 창고가 모두 찼습니다"));
-            Msg=Store?TEXT("창고에 자동 보관했습니다"):TEXT("부품을 장착했습니다");
+            if(!AddCard(Id).IsValid()) return Tell(TEXT("카트리지 슬롯과 창고가 모두 찼습니다"));
+            Msg=Store?TEXT("카트리지를 창고에 자동 보관했습니다"):TEXT("카트리지를 장착했습니다");
         }
     }
     else if (Slot<6)
@@ -328,7 +328,7 @@ bool USlatroGameSubsystem::Sell(FGuid Id)
 {
     auto* Card=FindCard(Id);
     if(!CanManage() || !Card) return false;
-    if(Card->bIsCursed) return Tell(TEXT("저주 조커는 분해 작업대에서 제거하세요"));
+    if(Card->bIsCursed) return Tell(TEXT("저주 카트리지는 분해 작업대에서 제거하세요"));
     Gold+=SellPrice(*Card);
     RemoveCard(Id);
     return Tell(TEXT("판매 완료"),true);
@@ -341,11 +341,11 @@ bool USlatroGameSubsystem::MoveJokerBetweenBagAndStash(FGuid Id)
     if (!C) return false;
     bool InBag=ActiveBag.ContainsByPredicate([&](auto& Item){return Item.InstanceUid==Id;});
     auto& List=InBag ? StorageStash : ActiveBag;
-    if (List.Num()>=(InBag ? MaxStashSlots : MaxBagSlots)) return Tell(TEXT("빈칸이 없습니다. 교환할 카드를 선택하세요"));
+    if (List.Num()>=(InBag ? MaxStashSlots : MaxBagSlots)) return Tell(TEXT("빈자리가 없습니다. 교환할 카트리지를 고르세요"));
     FJokerCardInstance Copy=*C;
     RemoveCard(Id);
     List.Add(MoveTemp(Copy));
-    return Tell(InBag ? TEXT("창고에 보관했습니다") : TEXT("장착했습니다"),true);
+    return Tell(InBag ? TEXT("카트리지를 창고에 보관했습니다") : TEXT("카트리지를 장착했습니다"),true);
 }
 
 bool USlatroGameSubsystem::SwapCards(FGuid First, FGuid Second)
@@ -354,7 +354,7 @@ bool USlatroGameSubsystem::SwapCards(FGuid First, FGuid Second)
     auto* B=FindCard(Second);
     if (!CanManage() || !A || !B || A==B) return false;
     Swap(*A,*B);
-    return Tell(TEXT("카드 교환 완료"),true);
+    return Tell(TEXT("카트리지 교체 완료"),true);
 }
 
 bool USlatroGameSubsystem::ReorderActiveBag(int32 From, int32 To)
@@ -371,12 +371,12 @@ bool USlatroGameSubsystem::MergeIdenticalJokers(FGuid Source, FGuid Target)
     auto* A=FindCard(Source);
     auto* B=FindCard(Target);
     if (!CanManage() || !A || !B || A==B || A->bIsCursed || A->IsFused() || !Single(*B,A->Abilities[0].JokerId))
-        return Tell(TEXT("저주나 융합이 없는 같은 조커 두 장이 필요합니다"));
+        return Tell(TEXT("같은 카트리지 2개가 필요합니다. 저주·융합 상태는 합성할 수 없습니다"));
     if(B->Abilities[0].Level>=10) return Tell(TEXT("최대 레벨입니다"));
     CombineAbility(B->Abilities[0],A->Abilities[0]);
     RemoveCard(Source);
     OnFusion.Broadcast();
-    return Tell(TEXT("동일합성 성공"),true);
+    return Tell(TEXT("카트리지 합성 완료"),true);
 }
 
 bool USlatroGameSubsystem::FuseTwoJokers(FGuid Primary, FGuid Secondary)
@@ -384,7 +384,7 @@ bool USlatroGameSubsystem::FuseTwoJokers(FGuid Primary, FGuid Secondary)
     auto* A=FindCard(Primary);
     auto* B=FindCard(Secondary);
     if (!A || !B || A==B || A->Abilities.Num()+B->Abilities.Num()>3)
-        return Tell(TEXT("두 장을 골라주세요. 최대 3능력까지 융합됩니다"));
+        return Tell(TEXT("카트리지 2개를 고르세요. 회로는 최대 3개까지 융합됩니다"));
     const bool ToBag=ActiveBag.ContainsByPredicate([&](const auto& C){return C.InstanceUid==Primary || C.InstanceUid==Secondary;});
     FJokerCardInstance Joined=*A;
     Joined.Abilities.Append(B->Abilities);
@@ -413,7 +413,7 @@ bool USlatroGameSubsystem::UseFusionForge(FGuid Primary, FGuid Secondary)
     if (!Station("fusion_forge",Cost) || !FuseTwoJokers(Primary,Secondary)) return false;
     Gold-=Cost;
     OnFusion.Broadcast();
-    return Tell(TEXT("하이브리드 융합 성공"),true);
+    return Tell(TEXT("카트리지 융합 완료"),true);
 }
 
 bool USlatroGameSubsystem::UseUpgradeAltar(FGuid Id)
@@ -425,7 +425,7 @@ bool USlatroGameSubsystem::UseUpgradeAltar(FGuid Id)
     Gold-=Cost;
     ++AltarUseCount;
     for (auto& A:Card->Abilities) A.Level=FMath::Min(10,A.Level+1);
-    return Tell(TEXT("모든 능력 +1 Lv"),true);
+    return Tell(TEXT("카트리지 강화 · 모든 회로 +1 Lv"),true);
 }
 
 bool USlatroGameSubsystem::UseGamblersAnvil(FGuid Id)
@@ -439,7 +439,7 @@ bool USlatroGameSubsystem::UseGamblersAnvil(FGuid Id)
     bLastAnvilCursed=Dice.FRand()>=.65f;
     for(auto& A:Card->Abilities) A.Level=FMath::Min(10,A.Level+(bLastAnvilCursed?1:2));
     Card->bIsCursed|=bLastAnvilCursed;
-    return Tell(bLastAnvilCursed?TEXT("저주 · +1 Lv · 판매 불가 · 장착 시 정산당 -$1"):TEXT("대성공! 모든 능력 +2 Lv"),true);
+    return Tell(bLastAnvilCursed?TEXT("저주 카트리지 · +1 Lv · 판매 불가 · 장착 시 정산당 -$1"):TEXT("강화 성공! 모든 회로 +2 Lv"),true);
 }
 
 bool USlatroGameSubsystem::UseDismantleBench(FGuid Id, bool bCash)
@@ -451,11 +451,11 @@ bool USlatroGameSubsystem::UseDismantleBench(FGuid Id, bool bCash)
     if(!bCash)
     {
         for (auto& Pair:ComboLevels) ++Pair.Value;
-        return Tell(TEXT("분해 완료 · 모든 족보 +1 Lv"),true);
+        return Tell(TEXT("카트리지 분해 · 모든 족보 +1 Lv"),true);
     }
     Gold+=8;
-    if(OwnedTickets.Num()>=2) return Tell(TEXT("분해 완료 · +$8 · 티켓 가득 참"),true);
+    if(OwnedTickets.Num()>=2) return Tell(TEXT("카트리지 분해 · +$8 · 티켓 가득 참"),true);
     const auto Items=Tickets->GetRowNames();
     OwnedTickets.Add(Items[Dice.RandRange(0,Items.Num()-1)]);
-    return Tell(TEXT("분해 완료 · +$8 · 티켓 획득"),true);
+    return Tell(TEXT("카트리지 분해 · +$8 · 티켓 획득"),true);
 }

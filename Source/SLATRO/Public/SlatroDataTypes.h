@@ -153,7 +153,7 @@ struct SLATRO_API FSlatroEventStationRow : public FTableRowBase
 };
 
 // ============================================================================
-// 2. Runtime Gameplay Structs (장착 부품/창고/융합 + 슬롯 릴)
+// 2. Runtime Gameplay Structs (장착 카트리지/창고/융합 + 슬롯 릴)
 // ============================================================================
 
 USTRUCT(BlueprintType)

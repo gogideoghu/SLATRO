@@ -30,6 +30,10 @@ FLinearColor RGB(uint32 C,float A=1)
     L.A=A;
     return L;
 }
+uint32 AlloyFor(const FString& Rarity)
+{
+    return Rarity==TEXT("전설")?Gold:Rarity==TEXT("희귀")?Blue:0xA4B7C5;
+}
 FString N(int64 V)
 {
     FString S=LexToString(V);
@@ -171,11 +175,16 @@ struct FTable
             Size=Measure->Measure(S,Font);
             while(Size.X>w && Font.Size>1) { Font.Size-=1; Size=Measure->Measure(S,Font); }
         }
+        if(U.SessionMode=="BayProof" && (Size.X>w+.5f || Size.Y>h+3.5f || Font.Size<14.f) && U.SessionStep>0 && !U.bLayoutWarning)
+        {
+            U.bLayoutWarning=true;
+            UE_LOG(LogTemp,Warning,TEXT("SLATRO text check %s %.1fx%.1f in %.1fx%.1f size=%.1f"),*S,Size.X,Size.Y,w,h,float(Font.Size));
+        }
         float Left=x+(align<0 ? 0 : (align>0?w-Size.X:(w-Size.X)*.5f));
         FSlateDrawElement::MakeText(Out,Z++,Place(Left,y+(h-Size.Y)*.5f,Size.X,Size.Y),S,Font,ESlateDrawEffect::None,RGB(c));
     }
-    // Break at word boundaries before shrinking text. Only shop previews are abbreviated.
-    void Paragraph(FString S,float x,float y,float w,float h,int Pt,uint32 c,int Rows,int align=-1,bool Preview=false)
+    // Keep full words and parenthetical modifiers together.
+    void Paragraph(FString S,float x,float y,float w,float h,int Pt,uint32 c,int Rows,int align=-1)
     {
         if(HasJamo(S)) S=DisplayHangul(S);
         Pt=FMath::Max(Pt,18);
@@ -192,14 +201,11 @@ struct FTable
             }
             int end=lo;
             while(end>0 && S[end]!=' ') --end;
+            const int Paren=S.Left(end).Find(TEXT(" ("),ESearchCase::CaseSensitive,ESearchDir::FromEnd);
+            if(Paren>0 && !S.Mid(Paren,end-Paren).Contains(TEXT(")"))) end=Paren;
             if(end==0) end=lo;
             Lines.Add(S.Left(end).TrimEnd());
             S=S.Mid(end).TrimStart();
-        }
-        if(Preview && !Fits(S))
-        {
-            do { S.LeftChopInline(1); } while(!S.IsEmpty() && !Fits(S+TEXT("…")));
-            S=S.TrimEnd()+TEXT("…");
         }
         Lines.Add(S);
         const float Step=h/Rows;
@@ -209,6 +215,53 @@ struct FTable
             Text(Line,x,y,w,Step,Pt,c,ETypeFace::Body,align);
             y+=Step;
         }
+    }
+    void ShopEffect(FName Id,FString S,float x,float y)
+    {
+        // Expose the full rule on hover. Preserve the value and its unit on one line.
+        TArray<FString,TInlineAllocator<3>> Lines;
+        FString Prefix,Amount;
+        if(S.RemoveFromEnd(TEXT(" (기본 ×1)")) && S.Split(TEXT(" 배율 "),&Prefix,&Amount))
+        {
+            Prefix.RemoveFromStart(TEXT("장착한 "));
+            if(Id=="minimalist") Lines={TEXT("빈 카트리지"),TEXT("슬롯당 ")+Amount,TEXT("기본 배율 ×1")};
+            else Lines={Prefix,TEXT("배율 ")+Amount,TEXT("기본 ×1")};
+        }
+        else if(Id=="blueprint" && S.Split(TEXT(" 모든 능력 "),&Prefix,&Amount))
+            Lines={TEXT("오른쪽 카트리지"),TEXT("모든 능력"),Amount};
+        else if(Id=="clone_center") Lines={TEXT("3번 릴 심볼을"),TEXT("2·4번 릴에"),TEXT("임시 복사")};
+        else if(Id=="midas_ticket") Lines={TEXT("중앙 무작위 1칸"),TEXT("영구 골드 강화"),TEXT("+$4")};
+        else if(Id=="poly_beam") Lines={TEXT("중앙 무작위 1칸"),TEXT("영구 폴리 강화"),TEXT("배수 ×1.5")};
+        else if(S.Split(TEXT(" · "),&Prefix,&Amount))
+        {
+            int32 Plus=Prefix.Find(TEXT(" +"));
+            if(Plus<0) Plus=Prefix.Find(TEXT(" ×"));
+            if(Plus>0) Lines={Prefix.Left(Plus),Prefix.Mid(Plus+1),Amount};
+            else if(Amount.Find(TEXT(" +"))>0)
+            {
+                const int At=Amount.Find(TEXT(" +"));
+                Lines={Prefix,Amount.Left(At),Amount.Mid(At+1)};
+            }
+            else Lines={Prefix,Amount};
+        }
+        else if((S.EndsWith(TEXT(" 배수")) || S.EndsWith(TEXT(" 칩"))) &&
+                S.Split(TEXT(" +"),&Prefix,&Amount,ESearchCase::CaseSensitive,ESearchDir::FromEnd))
+        {
+            // Never strand a unit on a separate line from its number.
+            if(Measure->Measure(Prefix,FontFor(ETypeFace::Body,18)).X>156.f && Prefix.Contains(TEXT(" ")))
+            {
+                const int Space=Prefix.Find(TEXT(" "),ESearchCase::CaseSensitive,ESearchDir::FromEnd);
+                Lines={Prefix.Left(Space),Prefix.Mid(Space+1),TEXT("+")+Amount};
+            }
+            else Lines={Prefix,TEXT("+")+Amount};
+        }
+        else
+        {
+            Paragraph(S,x,y,156,84,18,Muted,3,0);
+            return;
+        }
+        for(int i=0;i<Lines.Num();i++)
+            Text(Lines[i],x,y+14*(3-Lines.Num())+28*i,156,28,18,Muted);
     }
     bool Hover(float x,float y,float w,float h) const
     {
@@ -352,6 +405,7 @@ struct FTable
     void Effects();
     FString AbilityText(const FJokerAbilityInstance& A) const;
     void PartTip();
+    void Housing(float x,float y,float w,float h,uint32 Alloy,bool Power,bool Fused=false,bool Cursed=false);
     void Card(const FJokerCardInstance& J,float x,float y,float w,int Idx);
     void Shade(float x,float y,float w,float h,float alpha,bool Invert=false)
     {
@@ -391,8 +445,22 @@ void FTable::Header()
     for(int i=0;i<5;++i)
     {
         float x=ReelCenter(i);
-        Box(x-35,321,70,39,Ink,4);
-        for(int j=0;j<4;j++) Box(x-24+j*13,322,7,35,j?Steel:Brass);
+        const bool Live=i<G.ActiveBag.Num();
+        const float Current=U.bReducedMotion?.5f:FMath::Frac(U.Clock*1.4f+i*.19f);
+        Box(x-41,320,82,43,Ink,4);
+        for(int j:{-1,1})
+        {
+            Box(x+27*j-6,322,12,38,Steel,2);
+            Box(x+27*j-4,322,3,38,Edge,1);
+        }
+        Box(x-14,321,8,38,Live?Brass:Steel,1);
+        Box(x+3,321,11,38,Live?0x19796E:Steel,1);
+        if(Live)
+        {
+            Box(x-14,334,8,12,Gold,2);
+            Box(x-2,333,21,17,Mint,6,.16f);
+            Box(x+4,331+Current*12,9,7,Mint,2);
+        }
     }
     Box(506,142,22,868,Ink,9);
     for(int i=0;i<5;i++)
@@ -576,12 +644,12 @@ void FTable::PartTip()
             Offer.Level=FMath::Min(10,Offer.Level+1);
             break;
         }
-        Location=Offer.Level>1?TEXT("구매 후 강화"):TEXT("상점 부품");
+        Location=Offer.Level>1?TEXT("구매 시 카트리지 강화"):TEXT("상점 카트리지");
     }
     else
     {
         if(!List.IsValidIndex(I) || List[I].Abilities.IsEmpty()) return;
-        Location=U.bStash?TEXT("창고 보관 중"):TEXT("장착 부품");
+        Location=U.bStash?TEXT("보관 카트리지"):TEXT("장착 카트리지");
         if(List[I].IsFused()) Location+=TEXT("  ·  융합");
     }
     const bool Cursed=!Shop && List[I].bIsCursed;
@@ -594,12 +662,12 @@ void FTable::PartTip()
     Box(X-7,Y-4,W+14,H+20,Ink,15,.55f);
     Panel(X,Y,W,H,Well,Accent,12);
     Box(X+7,Y+7,W-14,45,Deck,6);
-    Text(Location,X+22,Y+7,287,45,18,Accent,ETypeFace::Body,-1);
+    Text(Location,X+22,Y+7,371,45,18,Accent,ETypeFace::Body,-1);
     FString Note;
     if(Shop) Note=Dollars(G.OfferPrice(I));
     else if(U.bStash) Note=TEXT("장착 시 발동");
-    else if(Count>1) Note=TEXT("능력 ")+N(Count)+TEXT("개");
-    Text(Note,X+316,Y+7,W-339,45,17,Pearl,ETypeFace::Body,1);
+    else if(Count>1) Note=TEXT("회로 ")+N(Count)+TEXT("개");
+    Text(Note,X+401,Y+7,W-424,45,17,Pearl,ETypeFace::Body,1);
     for (int k=0;k<Count;++k)
     {
         const auto& A=Shop?Offer:List[I].Abilities[k];
@@ -609,41 +677,96 @@ void FTable::PartTip()
         Box(X+18,Top+24,70,70,Pearl,7);
         Icon(*D.TextureName,X+21,Top+27,64);
         Text(D.DisplayName+TEXT("  Lv.")+N(A.Level),X+104,Top+6,W-203,44,23,Pearl,ETypeFace::Bold,-1);
-        Text(D.Rarity,X+W-92,Top+6,68,44,16,D.Rarity==TEXT("전설")?Gold:D.Rarity==TEXT("희귀")?Violet:Muted,ETypeFace::Body,1);
+        Text(D.Rarity,X+W-92,Top+6,68,44,16,AlloyFor(D.Rarity),ETypeFace::Body,1);
         Paragraph(AbilityText(A),X+104,Top+48,W-127,68,21,Mint,2);
     }
-    if(Cursed) Text(TEXT("저주  ·  장착 시 정산마다 -$1  ·  판매 불가"),X+16,Y+H-54,W-32,44,17,Violet);
+    if(Cursed) Text(TEXT("저주 카트리지  ·  장착 시 정산마다 -$1  ·  판매 불가"),X+16,Y+H-54,W-32,44,17,Violet);
     for(int k=0;k<5;++k)
         Box(Anchor-12+k*2.5f,Shop?Y+H-1+2*k:Y-1-2*k,24-5*k,3,Accent);
+}
+
+void FTable::Housing(float x,float y,float w,float h,uint32 Alloy,bool Power,bool Fused,bool Cursed)
+{
+    Box(x-3,y-3,w+6,h+10,Ink,10);
+    Box(x,y,w,h,Alloy,8);
+    Box(x+3,y+4,w-6,h-7,Steel,6);
+    Box(x+5,y+5,w-10,h-10,Deck,5);
+    Box(x+10,y+1,w-20,2,Pearl,1,.5f);
+    if(Fused)
+    {
+        // Parallel traces remain distinct even on a cursed module.
+        for(float Side:{x+5,x+w-10})
+        {
+            Box(Side-4,y+15,13,h-30,Mint,5,.20f);
+            Box(Side,y+13,5,h-26,Mint,2);
+        }
+        Box(x+10,y+20,w-20,3,Gold,1);
+        Box(x+10,y+h-7,w-20,3,Mint,1);
+    }
+    for(float X:{x+9,x+w-9}) for(float Y:{y+9,y+h-9})
+    {
+        Box(X-5,Y-5,10,10,Ink,5);
+        Box(X-3,Y-4,6,7,Muted,3);
+        Box(X-3,Y-1,6,2,Steel);
+    }
+    const float Light=x+w-31;
+    const float Flicker=Cursed && !U.bReducedMotion ? .68f+.24f*FMath::Sin(U.Clock*9.f)+.08f*FMath::Sin(U.Clock*17.f):1.f;
+    const uint32 Lamp=Cursed?0xCD81FF:Power?Mint:Alloy;
+    Box(Light-14,y+6,28,15,Ink,6);
+    if(Power || Cursed) Box(Light-17,y+2,34,23,Lamp,10,.24f*Flicker);
+    Box(Light-9,y+10,18,7,Lamp,3,Flicker);
+    if(Cursed)
+    {
+        for(int i=0;i<3;i++)
+            Box(Light-23-i*5,y+8+i*3,7,3,Violet,1,Flicker);
+        Box(x+5,y+23,5,h-46,Violet,2,Flicker);
+        Box(x+w-10,y+23,5,h-46,Violet,2,Flicker);
+    }
 }
 
 void FTable::Card(const FJokerCardInstance& J,float x,float y,float w,int Idx)
 {
     const auto& A=J.Abilities[0];
     const auto& Data=G.Joker(A.JokerId);
-    bool Hot=Hit("card",Idx,x,y,w,143);
-    bool Pulse=G.Phase==Phase::Scoring && G.Display.JokerIndex==Idx && !U.bStash;
-    const uint32 C=J.bIsCursed?Violet:J.IsFused()?Gold:(Data.Rarity==TEXT("전설")?Gold:Data.Rarity==TEXT("희귀")?Blue:Mint);
+    const bool Hot=Hit("card",Idx,x,y,w,143);
+    const bool Pulse=G.Phase==Phase::Scoring && G.Display.JokerIndex==Idx && !U.bStash;
     const bool Active=U.Selected==J.InstanceUid || U.Second==J.InstanceUid;
-    const float Lift=U.bReducedMotion?0:Hot?5:Pulse?U.Spark*10:0;
-    y-=Lift;
-    Box(x-3,y-2,w+6,152,Ink,10);
-    Box(x,y,w,144,Active?Gold:Hot||Pulse?Pearl:Edge,9);
-    Box(x+3,y+3,w-6,138,Deck,7);
-    Box(x+6,y+6,w-12,91,0xD3CFB7,4);
-    Box(x+8,y+8,w-16,85,Pearl,4);
-    Icon(*Data.TextureName,x+(w-91)*.5f,y+5,91);
-    if(J.IsFused())
+    const float T=!U.bStash && U.SeatedCartridge==J.InstanceUid?U.SeatPhase():1.f;
+    const float Seat=FMath::SmoothStep(0.f,.54f,T);
+    const float Bounce=FMath::SmoothStep(.54f,1.f,T);
+    const float Snap=-17.f*(1.f-Seat)+12.f*Bounce*(1.f-Bounce);
+    const uint32 Alloy=AlloyFor(Data.Rarity);
+    if(T<1.f) Inset(x,y,w,144);
+    if(!U.bReducedMotion) y+=T<1.f?Snap:Hot?-5.f:Pulse?-U.Spark*10.f:0.f;
+    if(Active || Pulse || Hot || T<1.f)
+        Box(x-6,y-6,w+12,160,Active?Gold:T<1.f?Mint:Pearl,11);
+    Housing(x,y,w,144,Alloy,!U.bStash,J.IsFused(),J.bIsCursed);
+    Box(x+13,y+23,w-26,72,0xC4BA9F,5);
+    Box(x+13,y+23,w-26,69,Pearl,5);
+    const int32 Count=J.Abilities.Num();
+    if(Count==1) Icon(*Data.TextureName,x+(w-74)*.5f,y+20,74);
+    else
     {
-        Box(x+w-54,y+51,48,46,Gold,7);
-        Icon(*G.Joker(J.Abilities.Last().JokerId).TextureName,x+w-53,y+51,46);
+        const float Size=FMath::Min(w-61.f,68.f);
+        Icon(*Data.TextureName,x+13+(w-60-Size)*.5f,y+58-Size*.5f,Size);
+        for(int k=1;k<Count;++k)
+        {
+            const float Y=y+(Count==2?40.f:24.f+34*(k-1));
+            Box(x+w-50,Y,35,34,Deck,5);
+            Box(x+w-48,Y+2,31,30,Mint,4);
+            Icon(*G.Joker(J.Abilities[k].JokerId).TextureName,x+w-48,Y+1,31);
+        }
     }
-    Box(x+5,y+5,48,24,Ink,5);
-    Text("L"+N(A.Level),x+6,y+5,46,24,16,C,ETypeFace::Bold);
-    Box(x+w-26,y+9,14,14,Ink,7);
-    Box(x+w-23,y+12,8,8,C,4);
-    Text(Data.DisplayName,x+4,y+96,w-8,36,18,Pearl,ETypeFace::Bold);
-    Box(x+16,y+132,w-32,6,C,2);
+    Text("L"+N(A.Level),x+17,y-1,46,25,15,Alloy,ETypeFace::Bold,-1);
+    const int Break=Data.DisplayName.Find(TEXT(" "));
+    if(Break>0 && Measure->Measure(Data.DisplayName,FontFor(ETypeFace::Bold,16)).X>w-22)
+    {
+        Text(Data.DisplayName.Left(Break),x+10,y+92,w-20,22,16,Pearl,ETypeFace::Bold);
+        Text(Data.DisplayName.Mid(Break+1),x+10,y+112,w-20,22,16,Pearl,ETypeFace::Bold);
+    }
+    else Text(Data.DisplayName,x+10,y+94,w-20,37,18,Pearl,ETypeFace::Bold);
+    for(int Pin=0;Pin<6;Pin++)
+        Box(x+w*.5f-28+10*Pin,y+134,6,8,T<1.f?Mint:Brass,1);
 }
 
 void FTable::Tray(bool Service)
@@ -652,13 +775,22 @@ void FTable::Tray(bool Service)
     Inset(551,151,219,158);
     Bolt(555,232); Bolt(764,232);
     const auto& List=U.bStash?G.StorageStash:G.ActiveBag;
-    int Capacity=U.bStash?4:G.MaxBagSlots;
+    int Capacity=U.bStash?G.MaxStashSlots:G.MaxBagSlots;
     const int Pages=(Capacity+4)/5;
     const int Page=FMath::Min(U.Page,Pages-1);
     const int Count=FMath::Min(Capacity-Page*5,5);
-    Btn("bag",0,FString::Printf(TEXT("장착 부품 %d/%d"),G.ActiveBag.Num(),G.MaxBagSlots),558,164,204,58,U.bStash?Steel:Mint,U.bStash?Pearl:Ink,18);
-    Btn("stash",0,FString::Printf(TEXT("창고  %d/4"),G.StorageStash.Num()),558,241,204,56,U.bStash?Gold:Steel,U.bStash?Ink:Pearl,18);
-    float W=(Pages>1?675.f:720.f)/Count;
+    const uint32 Label=U.bStash?Pearl:Ink;
+    Btn("bag",0,TEXT(""),558,161,204,72,U.bStash?Steel:Mint,Label,18);
+    Text(TEXT("장착 카트리지"),562,162,196,35,21,Label,ETypeFace::Bold);
+    Text(FString::Printf(TEXT("%d/%d"),G.ActiveBag.Num(),G.MaxBagSlots),565,195,85,32,18,Label,ETypeFace::Bold);
+    Box(654,202,98,17,Ink,4);
+    const int Segments=FMath::Clamp(G.MaxBagSlots,1,14);
+    const float PitchX=92.f/Segments;
+    for(int n=0;n<Segments;n++)
+        Box(658+n*PitchX,206,PitchX-2,9,n<G.ActiveBag.Num()?Mint:Steel,2);
+    Btn("stash",0,FString::Printf(TEXT("창고  %d/%d"),G.StorageStash.Num(),G.MaxStashSlots),558,246,204,50,U.bStash?Gold:Steel,U.bStash?Ink:Pearl,18);
+    // The partial last page uses the same physical socket pitch as the first.
+    const float W=Pages>1?135.f:720.f/Count;
     for (int k=0;k<Count;k++)
     {
         int I=Page*5+k;
@@ -670,12 +802,32 @@ void FTable::Tray(bool Service)
             const float M=x+(W-14)*.5f;
             for(int n=0;n<6;n++) Box(M-26+n*10,165,5,9,0x806C47,2);
             Box(x+10,184,4,94,Steel,1); Box(x+W-28,184,4,94,Steel,1);
-            Text(FString::Printf(TEXT("%02d"),I+1),x+3,182,W-20,63,30,0x8498A5,ETypeFace::Bold);
-            Text(U.bStash?TEXT("창고"):TEXT("빈 부품 칸"),x+9,243,W-32,36,18,Muted);
+            Text(FString::Printf(TEXT("%02d"),I+1),x+3,177,W-20,48,26,0x8498A5,ETypeFace::Bold);
+            if(U.bStash) Text(TEXT("창고"),x+9,231,W-32,40,18,Muted);
+            else
+            {
+                Text(TEXT("빈 카트리지"),x+6,222,W-26,31,17,Muted,ETypeFace::Bold);
+                Text(TEXT("슬롯"),x+6,252,W-26,31,17,Muted,ETypeFace::Bold);
+            }
             Box(M-28,290,56,5,Steel,2);
         }
     }
-    if (Pages>1) Btn("page",(Page+1)%Pages,">",1460,205,40,50,Steel,Pearl,18);
+    if(Pages>1)
+    {
+        for(int k=Count;k<5;k++)
+        {
+            const float x=786+W*k;
+            Box(x,160,W-14,145,Ink,8);
+            Box(x+3,164,W-20,137,Slate,6);
+            Bolt(x+15,177); Bolt(x+W-29,287);
+            for(int j=0;j<5;j++)
+            {
+                Box(x+22,199+14*j,77,9,Steel,4);
+                Box(x+22,197+14*j,77,8,Ink,4);
+            }
+        }
+        Btn("page",(Page+1)%Pages,">",1460,205,40,50,Steel,Pearl,18);
+    }
     Box(1513,157,3,151,Steel);
     for (int k=0;k<2;k++)
     {
@@ -843,8 +995,8 @@ void FTable::Machine()
         if(G.Phase!=Phase::Spinning)
         {
             const auto& S=G.Symbol(G.Cell(r).SymbolId);
-            Box(x+14,LineBottom-44,54,31,0x153549,5);
-            Text(TEXT("+")+N(S.BaseChips),x+16,LineBottom-44,50,31,18,0xBAF0FF,ETypeFace::Bold);
+            Box(x+14,LineBottom-44,64,31,0x153549,5);
+            Text(TEXT("+")+N(S.BaseChips),x+16,LineBottom-44,60,31,18,0xBAF0FF,ETypeFace::Bold);
         }
         const bool Enabled=G.CanNudge(r);
         NudgeKey(r,true,Enabled);
@@ -924,7 +1076,7 @@ void FTable::Hub()
     Btn("events",0,TEXT("이벤트 스테이션"),763,374,280,56,U.bEvents?Violet:Steel,U.bEvents?Ink:Pearl,20);
     FString Bonus=TEXT("총 ")+Dollars(G.Payout)+TEXT("   기본 ")+N(G.BlindReward)+TEXT(" · 스핀 ")+N(G.SpinsLeft)+TEXT(" · 이자 ")+N(G.Interest);
     if(G.bOverkill) Bonus+=TEXT(" · 오버킬 2");
-    if(G.BlindIndex%3==2) Bonus+=TEXT(" · 부품 칸 +1");
+    if(G.BlindIndex%3==2) Bonus+=TEXT(" · 카트리지 슬롯 +1");
     if(!G.BossTicket.IsNone()) Bonus+=TEXT(" · ")+G.Tickets->FindRow<FSlatroTicketRow>(G.BossTicket,TEXT("bonus"))->DisplayName;
     Text(Bonus,1064,369,761,65,17,Gold,ETypeFace::Body,1);
     Box(560,453,1283,3,Steel);
@@ -968,9 +1120,9 @@ void FTable::Hub()
                 const auto& J=G.Joker(Id);
                 Label=J.DisplayName; Pic=*J.TextureName;
                 const int32 Lv=G.UpgradeLevel(Id);
-                Kind=Lv?TEXT("강화  Lv.")+N(Lv+1):J.Rarity+TEXT(" 조커");
+                Kind=Lv?TEXT("강화  Lv.")+N(Lv+1):J.Rarity+TEXT(" 카트리지");
                 Info=G.Describe(Id,Lv+1);
-                Color=Lv?Mint:J.Rarity==TEXT("전설")?Gold:J.Rarity==TEXT("희귀")?Violet:0xbbe6de;
+                Color=AlloyFor(J.Rarity);
             }
             else if(i<6)
             {
@@ -982,19 +1134,30 @@ void FTable::Hub()
                 const auto& V=*G.Vouchers->FindRow<FSlatroVoucherRow>(Id,TEXT("Perk"));
                 Pic="T_UI_logo"; Label=V.DisplayName; Kind=TEXT("바우처"); Info=V.Description; Color=Gold;
             }
-            Box(x+3,y+3,168,277,Hot?Pearl:Steel,8);
-            Box(x+6,y+6,162,271,Deck,6);
-            Box(x+9,y+9,156,65,Pearl,5);
-            Icon(Pic,x+52,y+6,70);
-            Box(x+9,y+70,156,5,Color,2);
+            if(i<4)
+            {
+                if(Hot) Box(x-3,y-3,180,289,Pearl,9);
+                Housing(x,y,174,280,Color,false);
+                Box(x+14,y+10,34,6,Steel,2);
+                Box(x+12,y+22,150,54,Pearl,4);
+                Icon(Pic,x+58,y+20,58);
+            }
+            else
+            {
+                Box(x+3,y+3,168,277,Hot?Pearl:Steel,8);
+                Box(x+6,y+6,162,271,Deck,6);
+                Box(x+9,y+9,156,65,Pearl,5);
+                Icon(Pic,x+52,y+6,70);
+                Box(x+9,y+70,156,5,Color,2);
+            }
             Text(Kind,x+7,y+77,160,28,17,Color);
             Text(Label,x+6,y+103,162,34,20,Pearl,ETypeFace::Bold);
-            Paragraph(Info,x+8,y+135,158,84,18,Muted,3,0,true);
+            ShopEffect(Id,Info,x+9,y+135);
             bool Can=G.Gold>=G.OfferPrice(i);
             Btn("buy",i,(Can?TEXT("구매 "):TEXT("부족 "))+Dollars(G.OfferPrice(i)),x+12,y+222,150,44,Can?Gold:Steel,Can?Ink:Pearl,19);
             if(Hot && i>=4) Detail=Label+TEXT("   ·   ")+Info;
         }
-        Text(Detail.IsEmpty()?TEXT("카드에 마우스를 올려 자세한 효과를 확인하세요"):Detail,566,743,1275,42,19,Detail.IsEmpty()?Muted:Mint);
+        Text(Detail.IsEmpty()?TEXT("구매하면 빈 카트리지 슬롯에 바로 장착됩니다. 슬롯이 가득 차면 창고에 보관합니다."):Detail,566,743,1275,42,19,Detail.IsEmpty()?Muted:Mint);
         for(int i=0;i<2;++i)
         {
             FName H=G.ComboOffers[i], M=G.ModOffers[i];
@@ -1038,7 +1201,7 @@ void FTable::MainMenu()
     const bool Valid=R && G.bHasSlot;
     Inset(456,521,1008,179);
     Btn(Valid?FName("resume"):NAME_None,0,TEXT("이어하기"),467,531,986,94,Valid?Mint:Steel,Valid?Ink:Muted,30);
-    const FString Info=Valid?FString(TEXT("ANTE "))+N(R->Ante)+TEXT("  ·  ")+R->BlindName+TEXT("  ·  ")+Dollars(R->Gold)+TEXT("  ·  조커 ")+N(R->ActiveBag.Num())+TEXT("장"):
+    const FString Info=Valid?FString(TEXT("ANTE "))+N(R->Ante)+TEXT("  ·  ")+R->BlindName+TEXT("  ·  ")+Dollars(R->Gold)+TEXT("  ·  카트리지 ")+N(R->ActiveBag.Num())+TEXT("개"):
         G.bHasSlot?TEXT("저장된 게임을 읽을 수 없습니다"):TEXT("저장된 게임 없음");
     Text(Info,488,632,944,57,21,Valid?Mint:Muted);
     Btn("play",0,TEXT("새 게임"),456,719,1008,95,Gold,Ink,28);
@@ -1106,7 +1269,7 @@ void FTable::Dialog()
     if (Id.IsNone() && U.bSwapping)
     {
         Box(547,349,1305,93,Ink,10);
-        Text(TEXT("교환할 조커를 선택하세요"),589,363,915,60,24,Gold);
+        Text(TEXT("교환할 카트리지를 선택하세요"),589,363,915,60,24,Gold);
         Btn("close",0,TEXT("취소"),1577,363,242,54);
         return;
     }
@@ -1169,7 +1332,7 @@ void FTable::Dialog()
                 Text(N(H.BaseChips+L*H.AddChipsPerLevel+G.ExtraChips),1087,y,230,68,22,0x5DBAFF,ETypeFace::Bold);
                 Text(FString(TEXT("× "))+N(H.BaseMult+L*H.AddMultPerLevel+G.ExtraMult),1342,y,230,68,22,Red);
             }
-            Text(TEXT("위에서부터 처음 일치하는 족보 한 개가 적용됩니다. 심볼과 조커 효과는 이후에 더해집니다."),337,893,1251,59,17,Muted);
+            Text(TEXT("위에서부터 처음 일치하는 족보 한 개가 적용됩니다. 심볼과 카트리지 효과는 이후에 더해집니다."),337,893,1251,59,17,Muted);
         }
         else if (Id=="reels")
         {
@@ -1291,12 +1454,12 @@ void FTable::Dialog()
         }
         else
         {
-            const TCHAR* Keys[] = {TEXT("오른쪽 레버"),TEXT("방향키"),TEXT("ENTER"),TEXT("부품"),TEXT("티켓"),TEXT("상점"),TEXT("단축키")};
+            const TCHAR* Keys[] = {TEXT("오른쪽 레버"),TEXT("방향키"),TEXT("ENTER"),TEXT("카트리지"),TEXT("티켓"),TEXT("상점"),TEXT("단축키")};
             const TCHAR* Lines[]={
                 G.Settings->bInstantSpin?TEXT("레버를 클릭하거나 대기 중 Space를 누르세요. 설정에서 즉시 스핀을 끌 수 있습니다."):TEXT("오른쪽 레버를 클릭하거나 L로 레버를 선택한 뒤 Space로 당기세요."),
                 TEXT("좌우로 릴을 고르고 위아래로 한 칸씩 밉니다. 너지는 라운드 내내 나눠 씁니다."),
                 TEXT("릴이 멈춘 뒤 Enter 또는 점수 정산 버튼으로 확정하세요. I로 전체 점수를 봅니다."),
-                TEXT("조커는 장착 부품에서만 발동합니다. 창고로 옮기거나 순서 변경, 합성, 판매할 수 있습니다."),
+                TEXT("장착해야 발동합니다. 같은 카트리지는 합성하고, 대장간에서는 회로를 융합하세요."),
                 TEXT("스핀 후 정산 전에 티켓을 눌러 사용하세요. 보유 한도는 두 장입니다."),
                 TEXT("릴 커스텀에서 칸을 고른 뒤 심볼 교체·추가·삭제·강화 중 하나를 선택하고 적용하세요."),
                 TEXT("TAB 속도 변경   /   M 소리   /   H 도움말   /   ESC 닫기 또는 게임 종료")
@@ -1325,11 +1488,13 @@ void FTable::Dialog()
             auto* J=G.FindCard(k?U.Second:U.Selected);
             float x=Pair?604+k*620:914;
             Inset(x,553,570,185,14);
-            if (!J) Text(TEXT("장착 부품 또는 창고에서 조커 선택"),x+21,583,528,124,20,Muted);
+            if (!J) Text(TEXT("상단 슬롯이나 창고에서 카트리지 선택"),x+21,583,528,124,20,Muted);
             else
             {
-                Box(x+18,568,149,149,Pearl,9);
-                Icon(*G.Joker(J->Abilities[0].JokerId).TextureName,x+24,574,137);
+                const auto& Main=G.Joker(J->Abilities[0].JokerId);
+                Housing(x+18,568,149,149,AlloyFor(Main.Rarity),true,J->IsFused(),J->bIsCursed);
+                Box(x+33,592,119,108,Pearl,6);
+                Icon(*Main.TextureName,x+41,594,103);
                 for (int i=0;i<J->Abilities.Num();i++)
                 {
                     auto& A=J->Abilities[i];
@@ -1346,7 +1511,7 @@ void FTable::Dialog()
         {
             bool Can=U.Selected.IsValid() && (!Pair || U.Second.IsValid());
             int Cost=G.StationCost(U.StationId);
-            Btn(Can?FName("service"):NAME_None,0,Can?Service.DisplayName+TEXT(" 이용  ")+Dollars(Cost):TEXT("카드를 선택하세요"),836,791,729,78,Can?Gold:Steel,Can?Ink:Muted,21);
+            Btn(Can?FName("service"):NAME_None,0,Can?Service.DisplayName+TEXT(" 이용  ")+Dollars(Cost):TEXT("카트리지를 선택하세요"),836,791,729,78,Can?Gold:Steel,Can?Ink:Muted,21);
         }
         return;
     }
@@ -1356,12 +1521,14 @@ void FTable::Dialog()
         if (!J) return;
         Panel(360,221,1200,638);
         Inset(397,282,302,366,14);
-        Box(414,303,268,268,Pearl,9);
-        Box(414,564,268,10,J->bIsCursed?Violet:J->IsFused()?Gold:Mint,4);
-        Icon(*G.Joker(J->Abilities[0].JokerId).TextureName,429,317,237);
+        const auto& Main=G.Joker(J->Abilities[0].JokerId);
+        const float Offset=!U.bReducedMotion && U.SeatedCartridge==J->InstanceUid?-14.f*(1.f-FMath::SmoothStep(0.f,.58f,U.SeatPhase())):0.f;
+        Housing(414,303+Offset,268,268,AlloyFor(Main.Rarity),!U.bStash,J->IsFused(),J->bIsCursed);
+        Box(430,330+Offset,236,222,Pearl,6);
+        Icon(*Main.TextureName,440,333+Offset,216);
         Slits(731,255,12);
         Bolt(383,245); Bolt(1535,833);
-        Text(J->bIsCursed?TEXT("저주 · 정산당 -$1"):J->IsFused()?TEXT("하이브리드"):U.bStash?TEXT("창고 보관 중"):TEXT("장착 중"),396,584,308,57,19,J->bIsCursed?Violet:Mint);
+        Text(J->bIsCursed?TEXT("저주 카트리지 · 정산당 -$1"):J->IsFused()?TEXT("융합 카트리지"):U.bStash?TEXT("보관 카트리지"):TEXT("장착 카트리지"),396,584,308,57,19,J->bIsCursed?Violet:Mint);
         Btn("close",0,TEXT("닫기"),1362,249,152,49);
         for(int i=0;i<J->Abilities.Num();i++)
         {
@@ -1378,22 +1545,22 @@ void FTable::Dialog()
             Btn("order",-1,"<",409,738,78,64);
             Btn("order",1,">",497,738,78,64);
         }
-        Btn("move",0,U.bStash?TEXT("부품 장착"):TEXT("창고로"),598,738,213,64,Mint,Ink);
+        Btn("move",0,U.bStash?TEXT("카트리지 장착"):TEXT("창고 보관"),598,738,213,64,Mint,Ink);
         Btn("swap",0,TEXT("교환"),831,738,160,64,Steel);
         bool Merge=G.Match(*J).IsValid();
-        Btn(Merge?FName("merge"):NAME_None,0,TEXT("동일합성"),1011,738,207,64,Merge?Violet:Well,Merge?Ink:Muted);
+        Btn(Merge?FName("merge"):NAME_None,0,TEXT("동일 합성"),1011,738,207,64,Merge?Violet:Well,Merge?Ink:Muted);
         Btn(J->bIsCursed?NAME_None:FName("sell"),0,J->bIsCursed?FString(TEXT("판매 불가")):TEXT("판매  ")+Dollars(G.SellPrice(*J)),1238,738,272,64,J->bIsCursed?Steel:Red,Ink,20);
         return;
     }
     bool Over=Id=="over", Win=Id=="won", Sell=Id=="sell", Exit=Id=="quit";
     Panel(477,298,966,479);
         Icon(Over?FName(*G.Joker("last_stand").TextureName):FName(Win?"T_Sym_crown":"T_UI_chip"),892,315,136);
-    FString Title=Over?TEXT("스핀을 모두 사용했습니다"):Win?TEXT("모든 블라인드 클리어!"):Sell?TEXT("조커를 판매할까요?"):Exit?TEXT("게임을 종료할까요?"):TEXT("새 게임을 시작할까요?");
+    FString Title=Over?TEXT("스핀을 모두 사용했습니다"):Win?TEXT("모든 블라인드 클리어!"):Sell?TEXT("카트리지를 판매할까요?"):Exit?TEXT("게임을 종료할까요?"):TEXT("새 게임을 시작할까요?");
     if(Id=="new") Title=TEXT("기존 저장 데이터를 덮어쓰고 새 게임을 시작할까요?");
     if(Id=="erase") Title=TEXT("진행 세이브를 삭제할까요?");
     Text(Title,536,463,847,67,30,Win?Gold:Pearl);
     FString Desc=(Over||Win)?FString(TEXT("앤티 "))+N(G.Ante)+TEXT("   /   클리어 ")+N(G.Cleared)+TEXT("   /   라운드 점수 ")+ShortScore(G.RoundScore):
-        Sell?TEXT("이 조커를 팔면 장착 부품과 창고에서 사라집니다."):TEXT("최고 기록은 유지되며 진행 중인 게임은 종료됩니다.");
+        Sell?TEXT("판매한 카트리지는 되돌릴 수 없습니다."):TEXT("최고 기록은 유지되며 진행 중인 게임은 종료됩니다.");
     if(Id=="erase" || Id=="new") Desc=TEXT("현재 진행은 사라지며 최고 기록과 설정은 유지됩니다.");
     if(Exit) Desc=G.bAtMenu?TEXT("SLATRO를 종료합니다."):TEXT("진행 상태를 저장한 뒤 종료합니다.");
     Text(Desc,524,547,871,48,19,Muted);

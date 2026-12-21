@@ -19,7 +19,7 @@ function openView(files,note=''){
 function add(group,title,action){
  const b=document.createElement('button');b.textContent=title;b.onclick=()=>{document.querySelectorAll('button').forEach(e=>e.classList.remove('active'));b.classList.add('active');action()};el(group).append(b);
 }
-for(const [n,s] of Object.entries({Table:'대기',Nudge:'너지',LemonPair:'레몬 페어',Shop:'상점',Events:'이벤트',Customize:'릴 커스텀',V8Hybrid:'융합 부품',Stats:'분석',Boss:'보스',Endless:'무한',Overload:'과부하',OverloadResult:'정산 결과'}))
+for(const [n,s] of Object.entries({Table:'대기',Nudge:'너지',LemonPair:'레몬 페어',Shop:'상점',Events:'이벤트',Customize:'릴 커스텀',V8Hybrid:'융합 카트리지',Stats:'분석',Boss:'보스',Endless:'무한',Overload:'과부하',OverloadResult:'정산 결과'}))
  add('scenes',s,()=>openView([['Before/'+n+'.png','변경 전 · '+s],[n+'.png','변경 후 · '+s]]));
 for(const size of ['1280x720','1920x1200','1920x810'])
  add('sizes',size,()=>openView(['','Shop','Help','Custom'].map((n,i)=>[size+'/Layout'+n+'.png',['대기','상점','도움말','커스텀'][i]])));

@@ -77,7 +77,7 @@ bool USlatroGameSubsystem::LoadCatalog()
     UE_LOG(LogTemp,Display,TEXT("SLATRO v8 DT_Jokers: %d/36 verified (rows=%d)"),Verified,JokerIds.Num());
     if (Verified!=36 || JokerIds.Num()!=36)
     {
-        UE_LOG(LogTemp,Error,TEXT("SLATRO v8 requires 36 matching joker textures. Run Scripts/Build.cmd v8."));
+        UE_LOG(LogTemp,Error,TEXT("SLATRO v8 requires 36 matching cartridge textures. Run Scripts/Build.cmd v8."));
         return false;
     }
     for (FName Id : Tickets->GetRowNames()) LoadIcon(Tickets->FindRow<FSlatroTicketRow>(Id,TEXT("Ticket"))->TextureName);
@@ -115,7 +115,7 @@ void USlatroGameSubsystem::Deinitialize()
 
 const FSlatroSymbolRow& USlatroGameSubsystem::Symbol(FName Id) const { return *Symbols->FindRow<FSlatroSymbolRow>(Id,TEXT("Symbol")); }
 const FSlatroComboRow& USlatroGameSubsystem::Combo(FName Id) const { return *Combos->FindRow<FSlatroComboRow>(Id,TEXT("Combo")); }
-const FSlatroJokerRow& USlatroGameSubsystem::Joker(FName Id) const { return *Jokers->FindRow<FSlatroJokerRow>(Id,TEXT("Joker")); }
+const FSlatroJokerRow& USlatroGameSubsystem::Joker(FName Id) const { return *Jokers->FindRow<FSlatroJokerRow>(Id,TEXT("Cartridge")); }
 const FSlatroEnhancementRow& USlatroGameSubsystem::Enhancement(FName Id) const { return *Enhancements->FindRow<FSlatroEnhancementRow>(Id.IsNone()?FName("plain"):Id,TEXT("Enhancement")); }
 
 const FReelCell& USlatroGameSubsystem::Cell(int32 Reel, int32 Offset) const

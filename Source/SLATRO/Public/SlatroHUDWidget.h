@@ -68,6 +68,7 @@ public:
     FName SessionMode;
     int SessionErrors=0;
     mutable bool bProofHovered=false;
+    mutable bool bLayoutWarning=false;
     mutable TArray<FSlatroHit> Hits;
     FVector2f Mouse={-100,-100};
     FGuid Selected, Second;
@@ -79,6 +80,10 @@ public:
     double LeverStartedAt=-1.;
     float LeverDuration=.84f;
     float LeverPhase() const;
+    FGuid SeatedCartridge;
+    double SeatStart=-1.;
+    float SeatPhase() const;
+    void SeatCartridge(FGuid Id);
     float Clock=0, Shake=0, Flame=0, Fusion=0, Spark=0;
     int32 JokerSoundIndex=0;
     ESlatroGamePhase LastPhase=ESlatroGamePhase::Ready;
