@@ -208,7 +208,7 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
         }
         S.Mult=Product(S.Mult,A.StoredMult);
     }
-    else if (Id=="neon_overdrive") S.Mult=Product(S.Mult,Round(FMath::Pow(1.0+V,double(ActiveBag.Num()))));
+    else if (Id=="neon_overdrive") S.Mult=Product(S.Mult,Round(FMath::Pow(1.0+V,double(ActiveBag.Num()-(DisabledCard(ActiveBag.Num()-1)?1:0)))));
     else if (Id=="all_in_jackpot" && (Hand=="four" || Hand=="jackpot"))
     {
         S.Mult=Product(S.Mult,2.0+V);
@@ -267,6 +267,8 @@ void USlatroGameSubsystem::BuildQueue()
     TSet<FName> Unique;
     for (int32 r=0;r<5;r++)
     {
+        // Noise leaves the hand classification intact, but suppresses this face and its hooks.
+        if (Noisy(r)) {Context.CenterLine[r].SymbolId=NAME_None;continue;}
         const auto& Face=Context.CenterLine[r]=Cell(r);
         Unique.Add(Face.SymbolId);
         if (!Face.EnhancementId.IsNone()) ++Context.Enhanced;
@@ -275,8 +277,10 @@ void USlatroGameSubsystem::BuildQueue()
     // Count physical cells once, including off-payline enhancements, before glass breaks.
     for (const auto& Strip:ReelStrips)
         for (const auto& F:Strip) if (!F.EnhancementId.IsNone()) ++Context.StripEnhancements;
-    for (const auto& Card:ActiveBag)
+    for (int32 i=0;i<ActiveBag.Num();++i)
     {
+        if (DisabledCard(i)) continue;
+        const auto& Card=ActiveBag[i];
         if (Card.IsFused()) ++Context.Fused;
         if (Card.bIsCursed) ++Context.Cursed;
     }
@@ -297,7 +301,7 @@ void USlatroGameSubsystem::BuildQueue()
     TSet<int32> CopyPath;
     TFunction<void(int32,int32)> Visit=[&](int32 Slot,int32 Source)
     {
-        if (!ActiveBag.IsValidIndex(Source) || Source<Slot || Source-Slot>5 || CopyPath.Contains(Source)) return;
+        if (!ActiveBag.IsValidIndex(Source) || DisabledCard(Source) || Source<Slot || Source-Slot>5 || CopyPath.Contains(Source)) return;
         CopyPath.Add(Source);
         for (auto& Ability:ActiveBag[Source].Abilities)
         {
@@ -347,6 +351,11 @@ void USlatroGameSubsystem::BuildQueue()
     for (int32 r=0;r<5;++r)
     {
         if (!ScoresReel(r)) continue;
+        if (Noisy(r))
+        {
+            Push(TEXT("노이즈 간섭 · 무효"),r);
+            continue;
+        }
         if (Boss==ESlatroBossGimmick::EdgeLock && ScoredSpinsThisRound==1 && (r==0 || r==4))
         {
             Push(TEXT("외곽 봉쇄"),r);
@@ -383,6 +392,12 @@ void USlatroGameSubsystem::BuildQueue()
         }
     }
     for (const auto& T:EndTriggers) Fire(T,-1,nullptr);
+    if (Boss==ESlatroBossGimmick::Overheat && ScoredSpinsThisRound>1)
+    {
+        const int32 Percent=FMath::Max(0,100-14*FMath::Min(8,ScoredSpinsThisRound-1));
+        S.Mult=FMath::Max(1.,S.Mult*(Percent/100.));
+        Push(FString::Printf(TEXT("과열 회로 · 배수 %d%%"),Percent));
+    }
     if (Boost>1)
     {
         S.Chips=double(Total(S.Chips,S.Mult)); S.Mult=Boost;

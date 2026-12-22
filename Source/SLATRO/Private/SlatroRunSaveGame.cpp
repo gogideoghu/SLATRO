@@ -8,7 +8,12 @@ using ERunPhase=ESlatroGamePhase;
 
 void USlatroRunSaveGame::Capture(const USlatroGameSubsystem& G)
 {
-    Version=3;
+    Version=4;
+    BossDeck=G.BossDeck;
+    BossCycle=G.BossCycle;
+    NoiseReel=G.NoiseReel;
+    PendingSpinPenalty=G.PendingSpinPenalty;
+    ResolvedChoices=G.ResolvedChoices;
     TargetScore=G.TargetScore;
     Seed=G.Dice.GetCurrentSeed();
     GamePhase=G.Phase;
@@ -73,7 +78,7 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
 {
     for(double Value:{TargetScore,RoundScore,LastGain,RunBest,Display.Chips,Display.Mult})
         if(!FMath::IsFinite(Value) || Value<0) return false;
-    if((Version<1 || Version>3) || Ante<1 || BlindIndex<0 || Ante!=BlindIndex/3+1 || TargetScore<=0 ||
+    if((Version<1 || Version>4) || Ante<1 || BlindIndex<0 || Ante!=BlindIndex/3+1 || TargetScore<=0 ||
        ReelStrips.Num()!=5 || ReelIndices.Num()!=5 || RoundScore<0 || SpinsLeft<0 || NudgesLeft<0 ||
        MaxBagSlots<1 || ActiveBag.Num()>MaxBagSlots || StorageStash.Num()>MaxStashSlots || OwnedTickets.Num()>2 ||
        (!Hand.IsNone() && !G.Combos->GetRowMap().Contains(Hand)) ||
@@ -86,6 +91,19 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
     const bool Event=GamePhase==ERunPhase::Event;
     const bool Workshop=GamePhase==ERunPhase::Workshop;
     const bool Reward=GamePhase==ERunPhase::Reward;
+    if (Boss>ESlatroBossGimmick::LockedReel || (Version<4 && Boss>ESlatroBossGimmick::EdgeLock)) return false;
+    if (Version>=4)
+    {
+        if (BossCycle!=(Ante-1)/G.BossCount || BossDeck.Num()!=G.BossCount ||
+            PendingSpinPenalty<0 || PendingSpinPenalty>2 || ResolvedChoices.Num()>2) return false;
+        for (int32 i=1;i<=G.BossCount;++i)
+            if (!BossDeck.Contains(ESlatroBossGimmick(i))) return false;
+        if (Playing && BlindIndex%3==2 && Boss!=BossDeck[(Ante-1)%G.BossCount]) return false;
+        if (NoiseReel!=INDEX_NONE && (Boss!=ESlatroBossGimmick::StaticNoise || NoiseReel<0 || NoiseReel>=5)) return false;
+        if (Boss==ESlatroBossGimmick::StaticNoise && GamePhase==ERunPhase::Nudging && NoiseReel==INDEX_NONE) return false;
+        for (FName Id:ResolvedChoices)
+            if (!G.IsChoice(Id) || !ActiveEventStations.Contains(Id)) return false;
+    }
     if (Version<3)
     {
         if (!Playing && !Hub && !Win) return false;
@@ -144,7 +162,7 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
     if ((Combined || Shop) && (Offers.Num()!=Cards+3 || ComboOffers.Num()!=2)) return false;
     if ((Combined || Event) && ActiveEventStations.Num()!=2) return false;
     if ((Combined || Workshop) && ModOffers.Num()!=2) return false;
-    if (Version==3 && !Combined && !Shop && (!Offers.IsEmpty() || PurchasedMask)) return false;
+    if (Version>=3 && !Combined && !Shop && (!Offers.IsEmpty() || PurchasedMask)) return false;
     for (int32 i=0;i<Offers.Num();++i)
         if (!Offers[i].IsNone() && !(i<Cards?G.Jokers:i<Cards+2?G.Tickets:G.Vouchers)->GetRowMap().Contains(Offers[i])) return false;
     for(FName Id:ActiveEventStations) if(!G.EventStations->GetRowMap().Contains(Id)) return false;
@@ -202,6 +220,12 @@ void USlatroRunSaveGame::Restore(USlatroGameSubsystem& G) const
     G.Boss=Boss;
     G.BlindName=BlindName;
     G.BossText=BossText;
+    G.BossDeck=BossDeck;
+    G.BossCycle=BossCycle;
+    G.NoiseReel=NoiseReel;
+    G.PendingSpinPenalty=PendingSpinPenalty;
+    G.ResolvedChoices=ResolvedChoices;
+    if (Version<4) G.PrepareBossDeck(Seed,true);
     G.Display=Display;
     G.ReelIndices=ReelIndices;
     G.OwnedTickets=OwnedTickets;
@@ -277,7 +301,7 @@ bool USlatroGameSubsystem::ResumeRun()
     Notice.Reset();
     bAtMenu=false;
     Phase=SavedRun->GamePhase;
-    if (SavedRun->Version<3) SaveRun();
+    if (SavedRun->Version<4) SaveRun();
     OnPhaseChanged.Broadcast(Phase);
     OnStateChanged.Broadcast();
     return true;

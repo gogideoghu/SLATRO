@@ -187,7 +187,7 @@ struct FTable
             while(Size.X>w && Font.Size>1) { Font.Size-=1; Size=Measure->Measure(S,Font); }
         }
         if(U.SessionStep>0 && !U.bLayoutWarning && (Size.X>w+.5f || Size.Y>h+3.5f || Font.Size<14.f) &&
-           (U.SessionMode=="BayProof" || U.SessionMode.ToString().StartsWith(TEXT("Map"))))
+           (U.SessionMode=="BayProof" || U.SessionMode.ToString().StartsWith(TEXT("Map")) || U.SessionMode.ToString().StartsWith(TEXT("Circuit"))))
         {
             U.bLayoutWarning=true;
             UE_LOG(LogTemp,Warning,TEXT("SLATRO text check %s %.1fx%.1f in %.1fx%.1f size=%.1f"),*S,Size.X,Size.Y,w,h,float(Font.Size));
@@ -542,7 +542,7 @@ void FTable::Score()
     if(Percent>0) Box(95,480,360*Percent,13,Mint,4);
     for(int i=1;i<12;i++) Box(94+i*30,480,3,13,Well);
     const bool Empty=G.Hand.IsNone();
-    const FString Hand=Empty?(Boss?G.BossText:FString(TEXT("점수 계산"))):G.Combo(G.Hand).DisplayName;
+    const FString Hand=Empty?(Boss?FString(TEXT("보스 블라인드")):FString(TEXT("점수 계산"))):G.Combo(G.Hand).DisplayName;
     Box(76,539,55,3,Edge,1);
     Box(418,539,55,3,Edge,1);
     Text(Hand,132,515,284,50,Empty?20:24,Empty?Muted:Pearl,ETypeFace::Bold);
@@ -672,6 +672,7 @@ void FTable::PartTip()
     else
     {
         if(!List.IsValidIndex(I) || List[I].Abilities.IsEmpty()) return;
+        if (U.Modal=="station" && G.IsChoice(U.StationId) && U.Selected==List[I].InstanceUid) return;
         Location=U.bStash?TEXT("보관 카트리지"):TEXT("장착 카트리지");
         if(List[I].IsFused()) Location+=TEXT("  ·  융합");
     }
@@ -689,6 +690,7 @@ void FTable::PartTip()
     FString Note;
     if(Shop) Note=Dollars(G.OfferPrice(I));
     else if(U.bStash) Note=TEXT("장착 시 발동");
+    else if(G.DisabledCard(I)) Note=TEXT("전력 차단");
     else if(Count>1) Note=TEXT("회로 ")+N(Count)+TEXT("개");
     Text(Note,X+401,Y+7,W-424,45,17,Pearl,ETypeFace::Body,1);
     for (int k=0;k<Count;++k)
@@ -792,6 +794,13 @@ void FTable::Card(const FJokerCardInstance& J,float x,float y,float w,int Idx)
         Text(Data.DisplayName.Mid(Break+1),x+10,y+112,w-20,22,16,Pearl,ETypeFace::Bold);
     }
     else Text(Data.DisplayName,x+10,y+94,w-20,37,18,Pearl,ETypeFace::Bold);
+    if (!U.bStash && G.DisabledCard(Idx))
+    {
+        Box(x+4,y+4,w-8,133,Ink,7,.62f);
+        Box(x+9,y+41,w-18,46,Ink,6);
+        Text(TEXT("전력 차단"),x+10,y+42,w-20,44,18,Red,ETypeFace::Bold);
+        Rim(x+4,y+4,w-8,134,Red,3);
+    }
     for(int Pin=0;Pin<6;Pin++)
         Box(x+w*.5f-28+10*Pin,y+134,6,8,T<1.f?Mint:Brass,1);
 }
@@ -854,6 +863,21 @@ void FTable::Tray(bool Service)
             }
         }
         Btn("page",(Page+1)%Pages,">",1460,205,40,50,Steel,Pearl,18);
+    }
+    if (!Service && G.Boss!=ESlatroBossGimmick::None && !G.IsService() && G.Phase!=Phase::MapSelect && G.Phase!=Phase::VictoryEndlessPrompt)
+    {
+        FString Hint=G.BossText;
+        if (G.Boss==ESlatroBossGimmick::Overheat)
+        {
+            const int Step=FMath::Max(0,G.ScoredSpinsThisRound-int(G.Phase==Phase::Scoring));
+            Hint=FString::Printf(TEXT("과열 회로   ·   이번 정산 배수 %d%%   ·   최소 1"),FMath::Max(0,100-14*Step));
+        }
+        if (G.Boss==ESlatroBossGimmick::HighVoltage && G.ActiveBag.Num()<2) Hint=TEXT("카트리지 1개 이하 · 전력 차단 없음");
+        Box(840,314,691,49,Ink,9);
+        Box(843,317,685,43,Brass,7);
+        Box(846,320,679,37,Well,6);
+        Bolt(860,338); Bolt(1511,338);
+        Text(Hint,880,318,611,40,19,Gold,ETypeFace::Bold);
     }
     Box(1513,157,3,151,Steel);
     for (int k=0;k<2;k++)
@@ -994,7 +1018,8 @@ void FTable::NudgeKey(int r,bool Up,bool Enabled)
         Box(x+i*52-12,Top+19,24,3,Mark,1,.45f);
         if(Chosen) Box(x+i*70-2,Top+10,4,21,Ink,2);
     }
-    Chevron(x,Top+20,0,Up?-1:1,Mark,16,6);
+    if (G.LockedForNudge(r)) Text(TEXT("잠금"),x-40,Top+1,80,38,18,Gold,ETypeFace::Bold);
+    else Chevron(x,Top+20,0,Up?-1:1,Mark,16,6);
 }
 
 void FTable::Machine()
@@ -1028,6 +1053,21 @@ void FTable::Machine()
         const bool Enabled=G.CanNudge(r);
         NudgeKey(r,true,Enabled);
         NudgeKey(r,false,Enabled);
+        if (G.Noisy(r) && (Nudge || Scoring || G.Phase==Phase::Spinning))
+        {
+            Box(x+7,Y,Pitch-14,Height,Ink,5,.63f);
+            const int32 Offset=U.bReducedMotion?0:int32(U.Clock*9)%13;
+            for (int j=0;j<37;++j)
+            {
+                const int32 Drift=(Offset+j*13+7*j*j)%81;
+                Box(x+14+Drift,Y+9+j*10,54+(j*19)%52,2+j%3,j%3?Violet:Blue,1,.45f);
+            }
+            Rim(x+7,RowY,Pitch-14,RowH,Violet,4);
+            Box(x+19,AxisY-44,Pitch-38,88,Ink,7);
+            Text(TEXT("노이즈"),x+22,AxisY-43,Pitch-44,45,22,Violet,ETypeFace::Bold);
+            Text(TEXT("심볼 무효"),x+22,AxisY+1,Pitch-44,37,18,Pearl);
+            continue;
+        }
         if (Nudge && G.ScoresReel(r)) Rim(x+5,RowY,Pitch-10,RowH,Mint,4);
         if ((Nudge || Scoring) && ((G.Boss==ESlatroBossGimmick::NoCherry && G.Cell(r).SymbolId=="cherry") ||
             (G.Boss==ESlatroBossGimmick::EdgeLock && (r==0 || r==4) && G.ScoredSpinsThisRound==(Scoring?1:0))))
@@ -1122,7 +1162,9 @@ void FTable::RouteStatus()
         Text(NodeName[i],106,Y,126,61,19,NodeColor[i],ETypeFace::Bold,-1);
         Text(Notes[i],225,Y,225,61,18,Pearl,ETypeFace::Body,1);
     }
-    Text(TEXT("창고  ")+N(G.StorageStash.Num())+TEXT(" / ")+N(G.MaxStashSlots),88,915,370,58,21,Muted);
+    if (G.PendingSpinPenalty)
+        Text(TEXT("다음 전투 스핀 -")+N(G.PendingSpinPenalty)+TEXT("회"),88,915,370,58,21,Gold,ETypeFace::Bold);
+    else Text(TEXT("창고  ")+N(G.StorageStash.Num())+TEXT(" / ")+N(G.MaxStashSlots),88,915,370,58,21,Muted);
 }
 
 void FTable::Board()
@@ -1131,7 +1173,9 @@ void FTable::Board()
     Panel(540,354,1324,664,0x142E33,Edge);
     Inset(563,376,1278,88);
     Text(TEXT("경로 선택"),588,380,318,78,29,Mint,ETypeFace::Bold,-1);
-    Text(G.BossPreview(),920,380,552,78,22,Red,ETypeFace::Bold,1);
+    const auto& Preview=G.BossRow(G.UpcomingBoss());
+    Text(Preview.DisplayName,874,378,623,42,22,Red,ETypeFace::Bold);
+    Text(Preview.BossRule,864,419,643,40,18,Pearl);
     Text(TEXT("목표  ")+ShortScore(G.ComputeTargetScore(G.Ante,2)),1488,380,330,78,21,Gold,ETypeFace::Body,1);
     // Copper traces run behind the sockets. Only live outgoing traces glow.
     for (int32 x=580;x<1830;x+=32) for (int32 y=524;y<942;y+=32) Box(x,y,3,3,0x365158,1);
@@ -1248,16 +1292,17 @@ void FTable::Hub()
             auto Id=G.ActiveEventStations[i];
             auto& Event=*G.EventStations->FindRow<FSlatroEventStationRow>(Id,TEXT("Event"));
             bool Forge=Id=="fusion_forge", Altar=Id=="upgrade_altar", Anvil=Id=="gambler_anvil";
-            uint32 Color=Forge?Gold:Altar?0x68C1FF:Anvil?Violet:Mint;
+            const bool Market=Id=="black_market", Bench=Id=="overclock_bench", Choice=G.IsChoice(Id);
+            uint32 Color=Forge?Gold:Altar?0x68C1FF:Anvil||Market?Violet:Bench?Blue:Choice?Gold:Mint;
             Box(x,476,617,401,Ink,13);
             Box(x+4,480,609,389,Color,11,.092f);
             for(int j=0;j<4;j++) Box(x+172+j*23,500+j*15,273-j*46,164-j*30,Color,60,.05f);
-            const FName EventIcon=Altar?FName("T_Ticket_poly_beam"):FName(*G.Joker(Forge?"fusion_reactor":Anvil?"compound_wizard":"chain_reactor").TextureName);
+            const FName EventIcon=Altar?FName("T_Ticket_poly_beam"):FName(*G.Joker(Forge?"fusion_reactor":Anvil?"compound_wizard":Market?"curse_eater":Bench?"neon_overdrive":Choice?"piggy_bank":"chain_reactor").TextureName);
             Icon(EventIcon,x+218,489,182);
             Text(Event.DisplayName,x+20,671,577,49,27,Color);
             Paragraph(Event.Description,x+24,719,569,62,19,Pearl,2,0);
-            FString Label=Id=="dismantle_bench"?FString(TEXT("분해하기")):TEXT("이용하기  ")+Dollars(G.StationCost(Id));
-            if (Id=="dismantle_bench" && G.bDismantled) Btn(NAME_None,0,TEXT("이용 완료"),x+85,787,447,56,Slate,Muted);
+            FString Label=Choice?FString(TEXT("선택지 보기")):Id=="dismantle_bench"?FString(TEXT("분해하기")):TEXT("이용하기  ")+Dollars(G.StationCost(Id));
+            if (G.ResolvedChoices.Contains(Id) || (Id=="dismantle_bench" && G.bDismantled)) Btn(NAME_None,0,TEXT("이용 완료"),x+85,787,447,56,Slate,Muted);
             else Btn("station",i,Label,x+85,787,447,56,Color,Ink,20);
         }
     }
@@ -1651,6 +1696,50 @@ void FTable::Dialog()
         Text(Service.DisplayName,602,402,843,63,28,Gold,ETypeFace::Body,-1);
         Btn("close",0,TEXT("닫기"),1629,404,181,53);
         Text(Service.Description,601,480,1191,54,20,Muted,ETypeFace::Body,-1);
+        if (G.IsChoice(U.StationId))
+        {
+            const bool Market=U.StationId=="black_market", Salvage=U.StationId=="scrap_salvage";
+            const auto* Card=G.FindCard(U.Selected);
+            Inset(597,553,516,313,12);
+            const auto* Pick=Salvage?nullptr:Card;
+            const FName IconId=Pick?Pick->Abilities[0].JokerId:Salvage?"piggy_bank":Market?"curse_eater":"neon_overdrive";
+            Box(789,580,132,125,Pearl,9);
+            Icon(*G.Joker(IconId).TextureName,796,583,117);
+            Text(Pick?G.Joker(IconId).DisplayName:Salvage?FString(TEXT("인양 성공률 50%")):FString(TEXT("상단 슬롯이나 창고에서 선택")),
+                 613,716,484,51,22,Pearl,ETypeFace::Bold);
+            FString Note;
+            if (Salvage) Note=TEXT("실패하면 보유 골드의 20%를 잃습니다");
+            else if (!Card) Note=Market?TEXT("선택하지 않으면 새 카트리지에 저주 부여"):TEXT("기존 강화는 유지됩니다");
+            else if (Market) Note=Card->bIsCursed?TEXT("저주 상태 · 정화 가능"):TEXT("이 카트리지에 저주 부여");
+            else
+            {
+                for (const auto& A:Card->Abilities)
+                {
+                    if (!Note.IsEmpty()) Note+=TEXT("  /  ");
+                    Note+=N(A.Level)+TEXT(" > ")+N(FMath::Min(10,A.Level+2));
+                }
+                Note=TEXT("Lv. ")+Note;
+            }
+            Text(Note,612,769,486,59,18,Gold);
+            auto Option=[&](int Index,const FString& Label,float Y,uint32 Color,bool Enabled)
+            {
+                Btn(Enabled?FName("choice"):NAME_None,Index,Label,1140,Y,661,80,Enabled?Color:Steel,Enabled?Ink:Muted,20);
+            };
+            if (Salvage)
+            {
+                Option(0,TEXT("위험 인양   50%  ·  +$10과 티켓 1장"),600,Gold,true);
+                Option(1,TEXT("안전 회수   +$4"),721,Mint,true);
+            }
+            else
+            {
+                Option(0,Market?TEXT("저주 1개  ·  희귀 또는 전설 1개 획득"):TEXT("회로 +2 Lv  ·  다음 블라인드 스핀 -1"),556,Gold,
+                    Market?(!Card || !Card->bIsCursed):Card!=nullptr);
+                Option(1,Market?TEXT("선택한 카트리지 정화   $6"):TEXT("무작위 릴 심볼 2칸 무료 강화"),663,Mint,
+                    !Market || (Card && Card->bIsCursed && G.Gold>=6));
+                Option(2,TEXT("거절"),770,Muted,true);
+            }
+            return;
+        }
         const bool Pair=U.StationId=="fusion_forge";
         for (int k=0;k<(Pair?2:1);k++)
         {

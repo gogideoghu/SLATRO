@@ -17,6 +17,11 @@ class SLATRO_API USlatroRunSaveGame : public USaveGame
     GENERATED_BODY()
 public:
     UPROPERTY(SaveGame) int32 Version=1;
+    UPROPERTY(SaveGame) TArray<ESlatroBossGimmick> BossDeck;
+    UPROPERTY(SaveGame) int32 BossCycle=INDEX_NONE;
+    UPROPERTY(SaveGame) int32 NoiseReel=INDEX_NONE;
+    UPROPERTY(SaveGame) int32 PendingSpinPenalty=0;
+    UPROPERTY(SaveGame) TArray<FName> ResolvedChoices;
     UPROPERTY(SaveGame) double TargetScore=0;
     UPROPERTY(SaveGame) int32 Seed=0;
     UPROPERTY(SaveGame) ESlatroGamePhase GamePhase=ESlatroGamePhase::Ready;

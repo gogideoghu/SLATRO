@@ -1,10 +1,19 @@
----,Ante,DisplayName,TargetScore,RewardGold,BossGimmickId
-Ante1_1,1,스몰 블라인드,650,4,None
-Ante1_2,1,빅 블라인드,1350,5,None
-Ante1_3,1,보스: 무거운 레버,2500,7,heavy_lever
-Ante2_1,2,스몰 블라인드,4800,5,None
-Ante2_2,2,빅 블라인드,9500,6,None
-Ante2_3,2,보스: 체리 금지령,18000,8,no_cherry
-Ante3_1,3,스몰 블라인드,32000,6,None
-Ante3_2,3,빅 블라인드,62000,7,None
-Ante3_3,3,보스: 급박한 승부,115000,10,less_spin
+---,Ante,DisplayName,TargetScore,RewardGold,BossGimmickId,BossRule
+Ante1_1,1,스몰 블라인드,650,4,None,
+Ante1_2,1,빅 블라인드,1350,5,None,
+Ante1_3,1,보스 블라인드,2500,7,None,
+Ante2_1,2,스몰 블라인드,4800,5,None,
+Ante2_2,2,빅 블라인드,9500,6,None,
+Ante2_3,2,보스 블라인드,18000,8,None,
+Ante3_1,3,스몰 블라인드,32000,6,None,
+Ante3_2,3,빅 블라인드,62000,7,None,
+Ante3_3,3,보스 블라인드,115000,10,None,
+heavy_lever,0,보스: 무거운 레버,0,0,heavy_lever,이번 블라인드 너지 -1회
+no_cherry,0,보스: 체리 금지령,0,0,no_cherry,체리의 칩과 심볼 효과 무효
+less_spin,0,보스: 급박한 승부,0,0,less_spin,이번 블라인드 스핀 -1회
+tax_man,0,보스: 징수관,0,0,tax_man,정산마다 골드 -$2
+edge_lock,0,보스: 가장자리 봉쇄,0,0,edge_lock,첫 정산에 1·5번 릴 무효
+overheat,0,보스: 과열 회로,0,0,overheat,두 번째 정산부터 배수 14%씩 감소 · 최소 1
+static_noise,0,보스: 노이즈 간섭,0,0,static_noise,스핀마다 무작위 릴 1개의 칩과 심볼 효과 무효
+high_voltage,0,보스: 고전압 슬롯,0,0,high_voltage,2개 이상 장착 시 맨 오른쪽 카트리지 정지
+locked_reel,0,보스: 고정 드럼,0,0,locked_reel,3번 릴 너지 잠금

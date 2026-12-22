@@ -24,8 +24,8 @@ void USlatroHUDWidget::TestSession()
     };
     auto Finish=[&]()
     {
-        if (SessionMode.ToString().StartsWith(TEXT("Map")))
-            Expect(!bLayoutWarning,TEXT("map session text bounds and minimum size"));
+        if (SessionMode.ToString().StartsWith(TEXT("Map")) || SessionMode.ToString().StartsWith(TEXT("Circuit")))
+            Expect(!bLayoutWarning,TEXT("session text bounds and minimum size"));
         UE_LOG(LogTemp,Display,TEXT("SLATRO SESSION %s errors=%d"),*SessionMode.ToString(),SessionErrors);
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(SessionMode.ToString()+(SessionErrors?TEXT("Fail.png"):TEXT("Pass.png"))),true,false);
         SessionMode="EndQA";
@@ -74,6 +74,210 @@ void USlatroHUDWidget::TestSession()
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(Name+TEXT(".png")),true,false);
         UE_LOG(LogTemp,Display,TEXT("SLATRO SNAP %s | phase %d, gold %d, score %.17g, hits %d"),*Name,int(Game->Phase),Game->Gold,Game->RoundScore,Hits.Num());
     };
+    if (SessionMode=="CircuitBoss")
+    {
+        // Enter each boss from the actual map and use the cabinet controls at 4x.
+        using Kind=ESlatroBossGimmick;
+        const int32 Frame=SessionStep++;
+        if (!Frame)
+        {
+            if (G.bHasSlot) G.DeleteRun();
+            G.Speed=4;
+            return;
+        }
+        if (Frame==1) { Click("play");return; }
+        const int32 Trial=(Frame-2)/7;
+        if (Trial>=G.BossCount) {Finish();return;}
+        const Kind Boss=Kind(1+Trial);
+        const auto& Row=G.BossRow(Boss);
+        const int32 End=G.Route.Nodes.Num()-1;
+        switch ((Frame-2)%7)
+        {
+        case 0:
+            StopParticles(); Flame=Spark=Fusion=0;
+            G.StartNewRun();
+            G.BossDeck.Swap(0,G.BossDeck.IndexOfByKey(Boss));
+            G.Route.TraceTo(G.Route.Nodes.Num()-2);
+            for (auto& Strip:G.ReelStrips) for (auto& Cell:Strip)
+                Cell.SymbolId=Boss==Kind::NoCherry?"cherry":"lemon";
+            if (Boss==Kind::HighVoltage)
+            {
+                G.AddCard("classic");
+                Expect(!G.DisabledCard(0),TEXT("single cartridge remains active"));
+                G.AddCard("lemon_battery");
+            }
+            G.SaveRun();break;
+        case 1:
+            Expect(G.SavedRun && G.SavedRun->BossDeck==G.BossDeck && G.UpcomingBoss()==Boss &&
+                   G.Route.CanEnter(End) && !Row.BossRule.IsEmpty(),TEXT("saved preview matches map"));
+            Shot(TEXT("Preview_")+Row.BossGimmickId);break;
+        case 2: Click("node",End);break;
+        case 3:
+            Expect(G.Phase==Phase::Ready && G.Boss==Boss && G.BlindName==Row.DisplayName &&
+                   G.BossText==Row.BossRule && G.SpinsLeft==(Boss==Kind::LessSpin?3:4) &&
+                   G.NudgesLeft==(Boss==Kind::HeavyLever?3:4),TEXT("boss entered with rule and budgets"));
+            G.TargetScore=1000000;
+            if (Boss==Kind::Overheat) G.ScoredSpinsThisRound=1;
+            Click("lever");break;
+        case 4:
+        {
+            Expect(G.Phase==Phase::Nudging && G.SavedRun && G.SavedRun->NoiseReel==G.NoiseReel &&
+                (Boss==Kind::StaticNoise?(G.NoiseReel>=0 && G.NoiseReel<5):G.NoiseReel==INDEX_NONE),
+                TEXT("spin and saved interference"));
+            const bool Center=Hits.ContainsByPredicate([](const auto& H){return (H.Action=="up" || H.Action=="down") && H.Index==2;});
+            Expect(Center==(Boss!=Kind::LockedReel) && G.CanNudge(1) && G.CanNudge(3),TEXT("central button hit regions"));
+            if (Boss==Kind::LockedReel)
+            {
+                Act("up",2);
+                Expect(!G.NudgeReel(2,-1) && G.NudgesLeft==4,TEXT("center lock blocks both directions"));
+            }
+            Shot(TEXT("Boss_")+Row.BossGimmickId);break;
+        }
+        case 5: Click("settle");break;
+        case 6:
+        {
+            const double Chips=Boss==Kind::NoCherry?180:Boss==Kind::EdgeLock?216:Boss==Kind::StaticNoise?228:240;
+            const double Mult=Boss==Kind::Overheat?10.32:Boss==Kind::HighVoltage?16:12;
+            Expect(G.Phase==Phase::Ready && G.Display.Chips==Chips && FMath::IsNearlyEqual(G.Display.Mult,Mult,.0001) &&
+                G.Gold==(Boss==Kind::TaxMan?4:6) && G.RunSpins==1,*Row.BossGimmickId);
+            break;
+        }
+        }
+        return;
+    }
+    if (SessionMode=="CircuitV3")
+    {
+        switch (SessionStep++)
+        {
+        case 0: Expect(G.SavedRun && G.SavedRun->Version==3,TEXT("real v3 file"));Click("resume");break;
+        case 1:
+            Expect(G.Phase==Phase::Shop && G.SavedRun && G.SavedRun->Version==4 && G.Sold(4) && !G.Buy(4) &&
+                   G.Route.Path.Num()==2 && G.UpcomingBoss()==ESlatroBossGimmick::HeavyLever &&
+                   G.Offers==G.SavedRun->Offers && G.Dice.GetCurrentSeed()==G.SavedRun->Seed,TEXT("v3 stock, path and preview"));
+            Shot(TEXT("V3Shop"));break;
+        case 2: Click("next");break;
+        case 3: Expect(G.Phase==Phase::MapSelect && G.Route.Valid(),TEXT("v3 migrated route"));break;
+        default: Finish();
+        }
+        return;
+    }
+    if (SessionMode=="CircuitEvents")
+    {
+        // Same two-panel event UI, with a repeatable fixture for each mutually exclusive choice.
+        auto Prepare=[&](FName Id)
+        {
+            ResetSelection();
+            G.Notice.Reset(); G.ResolvedChoices.Reset();
+            G.ActiveEventStations={Id,"fusion_forge"};
+            G.ChangePhase(Phase::Event);
+        };
+        auto SeedOutcome=[&](int32 Win)
+        {
+            for (int32 Seed=1;Seed<100;++Seed)
+            {
+                FRandomStream Stream(Seed);
+                if (Stream.RandRange(0,1)==Win) { G.Dice.Initialize(Seed);return; }
+            }
+        };
+        switch (SessionStep++)
+        {
+        case 0: if (G.bHasSlot) G.DeleteRun();break;
+        case 1: Click("play");break;
+        case 2:
+        {
+            int32 Id=INDEX_NONE;
+            for (int32 Seed=1;Seed<100 && Id==INDEX_NONE;++Seed)
+            {
+                G.Route.Generate(Seed);
+                Id=G.Route.Nodes.IndexOfByPredicate([](const auto& N){return N.Type==ESlatroMapNodeType::Event && N.Floor==5;});
+            }
+            if (Id==INDEX_NONE) {Expect(false,TEXT("event path"));Finish();return;}
+            G.Route.TraceTo(Id); G.Gold=20; G.AddCard("classic"); Prepare("black_market");break;
+        }
+        case 3: Shot(TEXT("ChoiceStations"));break;
+        case 4: Click("station");break;
+        case 5: Click("card");break;
+        case 6: Shot(TEXT("BlackMarket"));break;
+        case 7: Click("choice");break;
+        case 8:
+            Expect(G.ActiveBag.Num()==2 && G.ActiveBag[0].bIsCursed &&
+                G.Joker(G.ActiveBag.Last().Abilities[0].JokerId).Tier()>=ESlatroRarity::Rare &&
+                G.Gold==20 && !G.ChooseEvent("black_market",0,FGuid()),TEXT("gift, curse and single claim"));
+            Prepare("black_market");break;
+        case 9: Click("station");break;
+        case 10: Click("card");break;
+        case 11: Click("choice",1);break;
+        case 12:
+            Expect(!G.ActiveBag[0].bIsCursed && G.Gold==14,TEXT("purify"));
+            Prepare("black_market");break;
+        case 13: Click("station");break;
+        case 14: Click("choice",2);break;
+        case 15:
+            Expect(G.ResolvedChoices.Contains("black_market") && G.ActiveBag.Num()==2 && G.Gold==14,TEXT("reject dealer"));
+            Prepare("overclock_bench");break;
+        case 16: Click("station");break;
+        case 17: Click("choice",1);break;
+        case 18:
+        {
+            int32 Count=0;
+            for (const auto& Strip:G.ReelStrips) for (const auto& F:Strip) Count+=!F.EnhancementId.IsNone();
+            Expect(Count==2 && G.Gold==14 && G.PendingSpinPenalty==0,TEXT("two distinct enhancements"));
+            Prepare("overclock_bench");break;
+        }
+        case 19: Click("station");break;
+        case 20: Click("choice",2);break;
+        case 21:
+            Expect(G.ResolvedChoices.Contains("overclock_bench") && !G.PendingSpinPenalty,TEXT("reject overclock"));
+            Prepare("scrap_salvage");break;
+        case 22: Click("station");break;
+        case 23: Shot(TEXT("Salvage"));break;
+        case 24: Click("choice",1);break;
+        case 25:
+            Expect(G.Gold==18 && G.OwnedTickets.IsEmpty(),TEXT("safe recovery"));
+            Prepare("scrap_salvage");break;
+        case 26: Click("station");break;
+        case 27: SeedOutcome(1);Click("choice");break;
+        case 28:
+            Expect(G.Gold==28 && G.OwnedTickets.Num()==1,TEXT("risky win"));
+            G.Gold=30;Prepare("scrap_salvage");break;
+        case 29: Click("station");break;
+        case 30: SeedOutcome(0);Click("choice");break;
+        case 31:
+            Expect(G.Gold==24 && G.OwnedTickets.Num()==1,TEXT("risky loss"));
+            Prepare("overclock_bench");break;
+        case 32: Click("station");break;
+        case 33: Click("card");break;
+        case 34: Shot(TEXT("Overclock"));break;
+        case 35: Click("choice");break;
+        case 36:
+            Expect(G.SavedRun && G.SavedRun->PendingSpinPenalty==1 && G.ActiveBag[0].Abilities[0].Level==3 &&
+                   G.SavedRun->ResolvedChoices.Contains("overclock_bench"),TEXT("overclock saved"));
+            Shot(TEXT("ChoiceDone"));break;
+        default: Finish();
+        }
+        return;
+    }
+    if (SessionMode=="CircuitRestore")
+    {
+        switch (SessionStep++)
+        {
+        case 0: Click("resume");break;
+        case 1:
+            Expect(G.Phase==Phase::Event && G.PendingSpinPenalty==1 && G.Gold==24 && G.ActiveBag.Num()==2 &&
+                G.ActiveBag[0].Abilities[0].Level==3 && !G.ChooseEvent("overclock_bench",1,FGuid()) &&
+                !Hits.ContainsByPredicate([](const auto& H){return H.Action=="station" && H.Index==0;}),TEXT("resolved event stays closed"));
+            Click("next");break;
+        case 2: Shot(TEXT("PenaltyPreview"));break;
+        case 3: Click("node",G.Route.Nodes.Num()-1);break;
+        case 4:
+            Expect(G.Phase==Phase::Ready && !G.PendingSpinPenalty && G.SpinsLeft==G.MaxSpins-1-
+                int(G.Boss==ESlatroBossGimmick::LessSpin),TEXT("one-shot spin penalty"));
+            G.StartBlind(3);break;
+        case 5: Expect(G.SpinsLeft==G.MaxSpins,TEXT("penalty expired"));break;
+        default: Finish();
+        }
+        return;
+    }
     if (SessionMode.ToString().StartsWith(TEXT("Map")))
     {
         using Node=ESlatroMapNodeType;
@@ -103,7 +307,7 @@ void USlatroHUDWidget::TestSession()
         auto Snapshot=[&]()
         {
             const auto* R=G.SavedRun.Get();
-            return R && R->Version==3 && R->Route.SameAs(G.Route) && R->GamePhase==G.Phase &&
+            return R && R->Version==4 && R->BossDeck==G.BossDeck && R->Route.SameAs(G.Route) && R->GamePhase==G.Phase &&
                 R->Gold==G.Gold && R->Offers==G.Offers && R->PurchasedMask==G.PurchasedMask &&
                 R->RewardChoices==G.RewardChoices && R->Seed==G.Dice.GetCurrentSeed();
         };
@@ -255,6 +459,7 @@ void USlatroHUDWidget::TestSession()
             case 1: Click("play");break;
             case 2:
                 G.Route.TraceTo(G.Route.Nodes.Num()-1);
+                G.BossDeck.Swap(0,G.BossDeck.IndexOfByKey(ESlatroBossGimmick::HeavyLever));
                 G.StartBlind(2); G.Gold=90;
                 for(auto& Strip:G.ReelStrips) for(auto& F:Strip) F.SymbolId="seven";
                 G.AddCard("lucky_seven"); G.AddCard("chain_reactor");

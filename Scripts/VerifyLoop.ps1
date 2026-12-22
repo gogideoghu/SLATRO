@@ -31,7 +31,7 @@ foreach ($mode in 'CycleBoss','CycleEvents','CycleOver','CycleCheck') { Invoke-S
 foreach ($height in 720,1080) { Invoke-SlatroProof 'ScoreProof' $height }
 # Reopen the same run before buying, after buying and after leaving the shop.
 foreach ($height in 720,1080) {
-    foreach ($mode in 'MapStart','MapBuy','MapLeave','MapResume') {
+    foreach ($mode in 'MapStart','MapBuy','MapLeave','MapResume','CircuitBoss','CircuitEvents','CircuitRestore') {
         Invoke-SlatroProof $mode $height
     }
 }

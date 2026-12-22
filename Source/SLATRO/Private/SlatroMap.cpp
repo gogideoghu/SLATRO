@@ -120,20 +120,42 @@ bool USlatroGameSubsystem::AtService(ESlatroGamePhase Kind) const
     return Phase==Kind || Phase==State::HubShopAndEvents;
 }
 
-FString USlatroGameSubsystem::BossPreview() const
+// Shuffle independently of combat and shop draws. Never redraw a preview on entry.
+void USlatroGameSubsystem::PrepareBossDeck(int32 Seed,bool bLegacy)
 {
-    if (Ante<=3)
+    using Kind=ESlatroBossGimmick;
+    const int32 Cycle=(Ante-1)/BossCount;
+    if (!bLegacy && Cycle==BossCycle && BossDeck.Num()==BossCount) return;
+    const Kind Previous=BossDeck.IsEmpty()?Kind::None:BossDeck.Last();
+    FRandomStream Stream(Seed ^ int32(uint32(Cycle)*7919u));
+    BossCycle=Cycle;
+    BossDeck.Reset();
+    for (int32 i=1;i<=BossCount;++i) BossDeck.Add(Kind(i));
+    for (int32 i=BossCount-1;i>0;--i) BossDeck.Swap(i,Stream.RandRange(0,i));
+    if (BossDeck[0]==Previous) BossDeck.Swap(0,Stream.RandRange(1,BossCount-1));
+    if (bLegacy)
     {
-        const FName Key(*FString::Printf(TEXT("Ante%d_3"),Ante));
-        return Blinds->FindRow<FSlatroBlindRow>(Key,TEXT("Boss preview"))->DisplayName;
+        // Preserve the old first three appointments and any active endless boss.
+        const Kind Endless[]={Kind::TaxMan,Kind::EdgeLock,Kind::HeavyLever,Kind::NoCherry};
+        const int32 Index=(Ante-1)%BossCount;
+        const Kind Current=Boss!=Kind::None?Boss:Ante<=3?Kind(Ante):Endless[(Ante-4)%4];
+        BossDeck.Swap(Index,BossDeck.IndexOfByKey(Current));
+        if (!Cycle)
+            for (int32 i=0;i<FMath::Min(Index,3);++i)
+                if (Kind(i+1)!=Current) BossDeck.Swap(i,BossDeck.IndexOfByKey(Kind(i+1)));
     }
-    const TCHAR* Names[]={TEXT("징수관"),TEXT("가장자리 봉쇄"),TEXT("무거운 레버"),TEXT("체리 금지령")};
-    return Names[(Ante-4)%4];
+}
+
+ESlatroBossGimmick USlatroGameSubsystem::UpcomingBoss() const
+{
+    return BossDeck[(Ante-1)%BossCount];
 }
 
 void USlatroGameSubsystem::OpenMap(int32 NewAnte)
 {
     Ante=NewAnte;
+    PrepareBossDeck(Dice.GetCurrentSeed());
+    NoiseReel=INDEX_NONE; ResolvedChoices.Reset();
     BlindIndex=(Ante-1)*3;
     Route.Generate(Dice.RandRange(1,MAX_int32/2));
     Offers.Reset(); ComboOffers.Reset(); ModOffers.Reset(); ActiveEventStations.Reset();
@@ -211,7 +233,7 @@ void USlatroGameSubsystem::ContinueRun()
         return;
     }
     Offers.Reset(); ComboOffers.Reset(); ActiveEventStations.Reset(); ModOffers.Reset();
-    PurchasedMask=0; Notice.Reset();
+    PurchasedMask=0; Notice.Reset(); ResolvedChoices.Reset();
     if (Route.Current!=INDEX_NONE && Route.Nodes[Route.Current].Type==Node::Boss) OpenMap(Ante+1);
     else ChangePhase(State::MapSelect);
 }

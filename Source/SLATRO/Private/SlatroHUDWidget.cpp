@@ -561,6 +561,7 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
     {
         ResetSelection();
         if (!G.AtService(EPlay::Event) || !G.ActiveEventStations.IsValidIndex(Index)) return;
+        if (G.ResolvedChoices.Contains(G.ActiveEventStations[Index])) return;
         StationId=G.ActiveEventStations[Index];
         Modal="station";
         return;
@@ -585,6 +586,17 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
             else Selected=Id;
         }
         else { Selected=Id; Modal="card"; }
+        return;
+    }
+    if (Action=="choice" && Modal=="station")
+    {
+        const int32 Before=G.ActiveBag.Num();
+        if (G.ChooseEvent(StationId,Index,Selected))
+        {
+            if (G.ActiveBag.Num()>Before) SeatCartridge(G.ActiveBag.Last().InstanceUid);
+            FX->Play(Index==2?Sfx::UIClick:StationId=="overclock_bench"?Sfx::UpgradeAltar:Sfx::CashIn);
+            ResetSelection();
+        }
         return;
     }
     auto* Card=G.FindCard(Selected);

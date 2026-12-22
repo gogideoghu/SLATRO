@@ -69,10 +69,40 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         UE_LOG(LogTemp,Display,TEXT("SLATRO LUCK meter=%d mean=%.4f target=%.4f"),Meter,Mean,G.ExpectedSamples(Meter));
         Test(FMath::Abs(Mean-G.ExpectedSamples(Meter))<.04,TEXT("seeded candidate mean"));
     }
-    G.StartBlind(2); Test(G.NudgesLeft==3,TEXT("heavy lever"));
-    G.StartBlind(8); Test(G.SpinsLeft==3,TEXT("short round"));
-    G.StartBlind(11); Test(G.Boss==ESlatroBossGimmick::TaxMan,TEXT("tax round"));
-    G.StartBlind(14); Test(G.Boss==ESlatroBossGimmick::EdgeLock,TEXT("edge round"));
+    using Kind=ESlatroBossGimmick;
+    auto SetBoss=[&](Kind Id)
+    {
+        G.StartNewRun();
+        G.BossDeck.Swap(0,G.BossDeck.IndexOfByKey(Id));
+        G.Route.TraceTo(G.Route.Nodes.Num()-1);
+        G.StartBlind(2);
+    };
+    Test(G.EventStations->GetRowNames().Num()==7,TEXT("seven stations"));
+    for (int32 Seed=1;Seed<=128;++Seed)
+    {
+        G.Dice.Initialize(Seed);
+        G.StartNewRun();
+        Kind Previous=Kind::None;
+        TSet<Kind> SeenBosses;
+        bool Valid=true;
+        for (int32 A=1;A<=27;++A)
+        {
+            if ((A-1)%9==0) SeenBosses.Reset();
+            G.OpenMap(A);
+            const Kind Next=G.UpcomingBoss();
+            Valid&=Next!=Previous && !SeenBosses.Contains(Next);
+            SeenBosses.Add(Next);
+            G.StartBlind(A*3-1);
+            Valid&=G.Boss==Next && G.BlindName==G.BossRow(Next).DisplayName &&
+                G.BossText==G.BossRow(Next).BossRule && G.TargetScore==G.ComputeTargetScore(A,2);
+            Previous=Next;
+        }
+        Test(Valid,TEXT("three complete boss rotations"));
+    }
+    SetBoss(Kind::HeavyLever); Test(G.NudgesLeft==3,TEXT("heavy lever"));
+    SetBoss(Kind::LessSpin); Test(G.SpinsLeft==3,TEXT("short round"));
+    SetBoss(Kind::TaxMan); Test(G.Boss==Kind::TaxMan,TEXT("tax round"));
+    SetBoss(Kind::EdgeLock); Test(G.Boss==Kind::EdgeLock,TEXT("edge round"));
     auto Line=[&](TArray<FName> Symbols)
     {
         G.ReelIndices.Init(0,5);
@@ -606,6 +636,9 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
             G.RewardChoices==Saved->RewardChoices && G.OwnedTickets==Saved->OwnedTickets &&
             G.ReserveTickets==Saved->ReserveTickets && G.ComboOffers==Saved->ComboOffers &&
             G.ActiveEventStations==Saved->ActiveEventStations && G.ModOffers==Saved->ModOffers &&
+            G.BossDeck==Saved->BossDeck && G.BossCycle==Saved->BossCycle && G.Boss==Saved->Boss &&
+            G.NoiseReel==Saved->NoiseReel && G.PendingSpinPenalty==Saved->PendingSpinPenalty &&
+            G.ResolvedChoices==Saved->ResolvedChoices &&
             G.Dice.GetCurrentSeed()==Saved->Seed;
         Trips+=Ok;
         return Ok;
@@ -684,6 +717,128 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
             G.Gold==53 && G.Offers[5]==Old->Offers[4] && G.Dice.GetCurrentSeed()==Old->Seed,TEXT("deterministic legacy hub"));
     }
     UE_LOG(LogTemp,Display,TEXT("SLATRO MAP graphs=%d shops=%d trips=%d types=%d"),Graphs,StockOK,Trips,Seen);
+    const int32 BeforeCircuits=Count;
+    for (int32 i=1;i<=G.BossCount;++i)
+    {
+        SetBoss(Kind(i));
+        Test(RoundTrip() && G.UpcomingBoss()==Kind(i) && G.Boss==Kind(i),TEXT("boss save"));
+    }
+    SetBoss(Kind::Overheat); Same("lemon");
+    for (int32 n=1;n<=9;++n)
+    {
+        G.BuildQueue();
+        const double HeatExpected=FMath::Max(1.,12.*(1.-.14*(n-1)));
+        Test(FMath::IsNearlyEqual(G.Queue.Last().Mult,HeatExpected,.00001),TEXT("linear heat, floor one"));
+    }
+    SetBoss(Kind::Overheat); Same("lemon"); G.ScoredSpinsThisRound=1;
+    G.AddCard("classic"); G.Boost=2; G.BuildQueue();
+    Test(G.Queue.Last().Chips==3302 && G.Queue.Last().Mult==2,TEXT("heat after cartridge, before lever"));
+    SetBoss(Kind::StaticNoise); Same("lemon"); G.Phase=P::Nudging;
+    G.AddCard("lemon_battery"); G.AddCard("chain_reactor");
+    G.AddCard("mid_core"); G.AddCard("vampire_reel");
+    G.NoiseReel=2; G.ReelStrips[2][0].EnhancementId="gold";
+    Test(RoundTrip() && G.NoiseReel==2,TEXT("noise persists while nudging"));
+    G.BuildQueue();
+    Test(G.Queue.Last().Chips==276 && G.Queue.Last().Mult==52 && G.Queue.Last().Money==6 &&
+         G.ActiveBag.Last().Abilities[0].StoredMult==1.,TEXT("noise suppresses chips, enhancement, cartridge and repeat"));
+    TSet<int32> Noise;
+    for (int32 i=0;i<100;++i) { G.RollNoise(); Noise.Add(G.NoiseReel); }
+    Test(Noise.Num()==5 && !Noise.Contains(INDEX_NONE),TEXT("noise covers all five reels"));
+    SetBoss(Kind::HighVoltage); Same("lemon");
+    G.AddCard("classic"); G.BuildQueue();
+    Test(G.Queue.Last().Mult==16 && !G.DisabledCard(0),TEXT("one card exception"));
+    G.AddCard("blueprint"); G.AddCard("compound_wizard");
+    G.ActiveBag.Last().Abilities.Append(G.CreateJokerInstance("chain_reactor").Abilities);
+    G.ActiveBag.Last().Abilities.Append(G.CreateJokerInstance("piggy_bank").Abilities);
+    G.ActiveBag.Last().bIsCursed=true;
+    G.BuildQueue();
+    Test(G.DisabledCard(2) && G.Queue.Last().Mult==16 && G.Queue.Last().Chips==240 &&
+        G.Queue.Last().Money==6 && !G.Queue.ContainsByPredicate([](const auto& Step){return Step.JokerIndex==2;}) &&
+        G.ActiveBag.Last().Abilities[0].StoredMult==G.Joker("compound_wizard").InitialStoredMult,
+        TEXT("voltage blocks fused hooks, curse, copy and growth"));
+    Test(G.ReorderActiveBag(2,0) && G.DisabledCard(2) && !G.DisabledCard(0),TEXT("voltage follows rightmost"));
+    G.BuildQueue();
+    Test(G.Queue.Last().Chips==300 && G.Queue.Last().Money==5 && G.Queue.Last().Caption==G.Joker("piggy_bank").DisplayName,TEXT("reordered card works"));
+    SetBoss(Kind::LockedReel); G.Phase=P::Nudging;
+    Test(!G.NudgeReel(2,1) && !G.NudgeReel(2,-1) && G.NudgesLeft==4 && G.NudgeReel(3,1),
+        TEXT("locked center only"));
+    SetBoss(Kind::TaxMan); Same("lemon"); G.Gold=1; G.BuildQueue();
+    Test(G.Queue.Last().Money==0,TEXT("tax never creates negative balance"));
+
+    TSet<FName> Events;
+    G.StartNewRun(); G.Phase=P::Event;
+    for (int i=0;i<512;++i)
+    {
+        G.GenerateHubOffers();
+        if (G.ActiveEventStations.Num()==2 && G.ActiveEventStations[0]!=G.ActiveEventStations[1])
+            for (FName Id:G.ActiveEventStations) Events.Add(Id);
+        else Test(false,TEXT("invalid station pair"));
+    }
+    Test(Events.Num()==7,TEXT("all seven stations offered"));
+    auto EventFixture=[&](FName Id)
+    {
+        G.StartNewRun();
+        for (int32 Seed=1;Seed<200;++Seed)
+        {
+            G.Route.Generate(Seed);
+            const int32 At=G.Route.Nodes.IndexOfByPredicate([](const auto& N){return N.Type==Node::Event;});
+            if (At==INDEX_NONE) continue;
+            G.Route.TraceTo(At);
+            break;
+        }
+        G.Phase=P::Event; G.Gold=30;
+        G.ActiveEventStations={Id,"fusion_forge"};
+    };
+    EventFixture("black_market");
+    Test(!G.ChooseEvent("scrap_salvage",1,{}) && !G.ChooseEvent("black_market",3,{}),TEXT("reject absent event or branch"));
+    Test(G.ChooseEvent("black_market",0,{}) && G.ActiveBag.Num()==1 && G.ActiveBag[0].bIsCursed &&
+        G.Joker(G.ActiveBag[0].Abilities[0].JokerId).Tier()>=ESlatroRarity::Rare && G.Gold==30 &&
+        RoundTrip() && !G.ChooseEvent("black_market",0,{}),TEXT("dealer empty bay, once"));
+    EventFixture("black_market");
+    G.StorageStash.Add(G.CreateJokerInstance("classic"));
+    const FGuid Stored=G.StorageStash[0].InstanceUid;
+    G.StorageStash[0].bIsCursed=true; G.Gold=5;
+    Test(!G.ChooseEvent("black_market",1,Stored) && G.ResolvedChoices.IsEmpty(),TEXT("insufficient fee"));
+    G.Gold=6;
+    Test(G.ChooseEvent("black_market",1,Stored) && G.Gold==0 && !G.StorageStash[0].bIsCursed,TEXT("purify storage"));
+    EventFixture("black_market");
+    for (int32 i=0;i<G.MaxBagSlots+G.MaxStashSlots;++i) G.AddCard("classic");
+    Test(!G.ChooseEvent("black_market",0,G.ActiveBag[0].InstanceUid) && !G.ActiveBag[0].bIsCursed &&
+        G.ResolvedChoices.IsEmpty(),TEXT("full dealer trade is atomic"));
+    EventFixture("overclock_bench");
+    const auto Fuse=G.AddCard("compound_wizard");
+    G.ActiveBag[0].Abilities.Append(G.CreateJokerInstance("classic").Abilities);
+    G.ActiveBag[0].Abilities[1].Level=9;
+    Test(G.ChooseEvent("overclock_bench",0,Fuse) && RoundTrip() &&
+        G.ActiveBag[0].Abilities[0].Level==3 && G.ActiveBag[0].Abilities[1].Level==10 &&
+        G.ActiveBag[0].Abilities[0].StoredMult==G.Joker("compound_wizard").InitialStoredMult,
+        TEXT("overclock fused independent levels and cap"));
+    G.ContinueRun(); G.BossDeck.Swap(0,G.BossDeck.IndexOfByKey(Kind::LessSpin));
+    G.StartBlind(2);
+    Test(G.SpinsLeft==2 && !G.PendingSpinPenalty,TEXT("penalty stacks with boss once"));
+    G.StartBlind(3); Test(G.SpinsLeft==4,TEXT("following blind restored"));
+    EventFixture("overclock_bench");
+    for (auto& S:G.ReelStrips) for (auto& F:S) F.EnhancementId="holo";
+    G.ReelStrips[0][0].EnhancementId=NAME_None;
+    Test(!G.ChooseEvent("overclock_bench",1,{}) && G.ResolvedChoices.IsEmpty(),TEXT("no overwritten enhancements"));
+    G.ReelStrips[4].Last().EnhancementId=NAME_None;
+    Test(G.ChooseEvent("overclock_bench",1,{}) && RoundTrip() && !G.ReelStrips[0][0].EnhancementId.IsNone() &&
+        !G.ReelStrips[4].Last().EnhancementId.IsNone() && G.ReelStrips[4][0].EnhancementId=="holo",
+        TEXT("two free cells restored"));
+    int32 Wins=0;
+    bool SalvageOK=true;
+    EventFixture("scrap_salvage");
+    for (int32 Seed=1;Seed<=2048;++Seed)
+    {
+        G.OwnedTickets={"golden_lever","nudge_battery"}; G.ReserveTickets.Reset();
+        G.Gold=30; G.ResolvedChoices.Reset(); G.Dice.Initialize(Seed);
+        SalvageOK&=G.ChooseEvent("scrap_salvage",0,{}) && !G.ChooseEvent("scrap_salvage",1,{});
+        if (G.Gold==40 && G.ReserveTickets.Num()==1) ++Wins;
+        else SalvageOK&=G.Gold==24 && G.ReserveTickets.IsEmpty();
+    }
+    Test(SalvageOK && Wins>=960 && Wins<=1088,TEXT("salvage 50 percent and full ticket queue"));
+    UE_LOG(LogTemp,Display,TEXT("SLATRO CIRCUIT bosses=9 rotations=384 events=%d salvage=%d/2048 checks=%d"),
+        Events.Num(),Wins,Count-BeforeCircuits);
     auto* Legacy=NewObject<USlatroSaveGame>();
     Legacy->Records.BestSingleSpin=MAX_int64;
     auto Data=Legacy->ReadRecords();

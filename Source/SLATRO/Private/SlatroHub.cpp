@@ -71,6 +71,7 @@ void USlatroGameSubsystem::GenerateHubOffers()
     PurchasedMask=0;
     if (AtService(ESlatroGamePhase::Event))
     {
+        ResolvedChoices.Reset();
         AltarUseCount=GambleUses=0;
         bDismantled=false;
         FName Primary=Dice.FRand()<.6f?"fusion_forge":"upgrade_altar";
@@ -325,7 +326,7 @@ bool USlatroGameSubsystem::Sell(FGuid Id)
 {
     auto* Card=FindCard(Id);
     if(!CanManage() || !Card) return false;
-    if(Card->bIsCursed) return Tell(TEXT("저주 카트리지는 분해 작업대에서 제거하세요"));
+    if(Card->bIsCursed) return Tell(TEXT("저주 카트리지는 암시장에서 정화하거나 작업대에서 분해하세요"));
     Gold+=SellPrice(*Card);
     RemoveCard(Id);
     return Tell(TEXT("판매 완료"),true);
@@ -394,7 +395,7 @@ bool USlatroGameSubsystem::FuseTwoJokers(FGuid Primary, FGuid Secondary)
 
 int32 USlatroGameSubsystem::StationCost(FName Id) const
 {
-    if(Id=="dismantle_bench") return 0;
+    if(Id=="dismantle_bench" || IsChoice(Id)) return 0;
     return Price(Id=="upgrade_altar"?4+3*AltarUseCount:Id=="gambler_anvil"?2+2*GambleUses:3);
 }
 
@@ -442,7 +443,7 @@ bool USlatroGameSubsystem::UseGamblersAnvil(FGuid Id)
 bool USlatroGameSubsystem::UseDismantleBench(FGuid Id, bool bCash)
 {
     if (!FindCard(Id) || !Station("dismantle_bench",0)) return false;
-    if(bDismantled) return Tell(TEXT("이미 이번 허브에서 분해했습니다"));
+    if(bDismantled) return Tell(TEXT("이미 이번 방문에 분해했습니다"));
     bDismantled=true;
     RemoveCard(Id);
     if(!bCash)
@@ -455,4 +456,85 @@ bool USlatroGameSubsystem::UseDismantleBench(FGuid Id, bool bCash)
     const auto Items=Tickets->GetRowNames();
     OwnedTickets.Add(Items[Dice.RandRange(0,Items.Num()-1)]);
     return Tell(TEXT("카트리지 분해 · +$8 · 티켓 획득"),true);
+}
+
+bool USlatroGameSubsystem::IsChoice(FName Id)
+{
+    return Id=="black_market" || Id=="overclock_bench" || Id=="scrap_salvage";
+}
+
+bool USlatroGameSubsystem::ChooseEvent(FName Id,int32 Choice,FGuid Target)
+{
+    if (!IsChoice(Id) || !Station(Id,0) || ResolvedChoices.Contains(Id) ||
+        Choice<0 || Choice>(Id=="scrap_salvage"?1:2)) return false;
+    // Commit the choice and its effects in the same snapshot. Rejected inputs never spend a visit.
+    auto Resolve=[&](const FString& Result)
+    {
+        ResolvedChoices.Add(Id);
+        return Tell(Result,true);
+    };
+    if (Choice==2) return Resolve(TEXT("제안을 거절했습니다"));
+    auto* Card=FindCard(Target);
+    if (Id=="black_market")
+    {
+        if (Choice==1)
+        {
+            if (!Card || !Card->bIsCursed) return Tell(TEXT("정화할 저주 카트리지를 선택하세요"));
+            if (Gold<6) return Tell(TEXT("정화하려면 $6이 필요합니다"));
+            Gold-=6;
+            Card->bIsCursed=false;
+            return Resolve(TEXT("정화 완료 · 저주 해제  -$6"));
+        }
+        if (Target.IsValid() && (!Card || Card->bIsCursed)) return Tell(TEXT("저주가 없는 카트리지를 선택하세요"));
+        if (ActiveBag.Num()>=MaxBagSlots && StorageStash.Num()>=MaxStashSlots)
+            return Tell(TEXT("장착 슬롯이나 창고를 한 칸 비워 주세요"));
+        const auto Draw=DrawPool(1,false,2);
+        if (Draw.IsEmpty()) return Tell(TEXT("획득 가능한 희귀·전설 카트리지가 없습니다"));
+        const FGuid Gift=AddCard(Draw[0]);
+        if (!Gift.IsValid()) return false;
+        // Adding the reward can reallocate either list. Resolve the target by UID again.
+        FindCard(Target.IsValid()?Target:Gift)->bIsCursed=true;
+        return Resolve(Joker(Draw[0]).DisplayName+TEXT(" 획득 · 저주 1개 부여"));
+    }
+    if (Id=="overclock_bench")
+    {
+        if (Choice==0)
+        {
+            if (!Card) return Tell(TEXT("강화할 카트리지를 선택하세요"));
+            if (!Card->Abilities.ContainsByPredicate([](const auto& A){return A.Level<10;}))
+                return Tell(TEXT("이미 모든 회로가 최고 레벨입니다"));
+            for (auto& A:Card->Abilities) A.Level=FMath::Min(10,A.Level+2);
+            ++PendingSpinPenalty;
+            return Resolve(TEXT("회로 +2 Lv · 다음 블라인드 스핀 -1회"));
+        }
+        TArray<FReelCell*> Free;
+        for (auto& Strip:ReelStrips)
+            for (auto& Cell:Strip) if (Cell.EnhancementId.IsNone()) Free.Add(&Cell);
+        if (Free.Num()<2) return Tell(TEXT("강화되지 않은 심볼이 두 칸 필요합니다"));
+        const FName Types[]={"foil","holo","poly","gold","glass","mult"};
+        for (int32 i=0;i<2;++i)
+        {
+            const int32 Pick=Dice.RandRange(0,Free.Num()-1);
+            Free[Pick]->EnhancementId=Types[Dice.RandRange(0,UE_ARRAY_COUNT(Types)-1)];
+            Free.RemoveAtSwap(Pick);
+        }
+        return Resolve(TEXT("릴 심볼 두 칸을 무료로 강화했습니다"));
+    }
+    if (Choice==1)
+    {
+        Gold+=4;
+        return Resolve(TEXT("안전 회수 · +$4"));
+    }
+    if (Dice.RandRange(0,1)==1)
+    {
+        Gold+=10;
+        const auto Items=Tickets->GetRowNames();
+        const FName Gift=Items[Dice.RandRange(0,Items.Num()-1)];
+        (OwnedTickets.Num()<2?OwnedTickets:ReserveTickets).Add(Gift);
+        return Resolve(TEXT("인양 성공 · +$10 · ")+Tickets->FindRow<FSlatroTicketRow>(Gift,TEXT("Salvage"))->DisplayName+
+            (ReserveTickets.IsEmpty()?TEXT(" 획득"):TEXT(" 대기열에 보관")));
+    }
+    const int32 Loss=FMath::Min(Gold,FMath::Max(1,FMath::RoundToInt(Gold*.2)));
+    Gold-=Loss;
+    return Resolve(FString::Printf(TEXT("인양 실패 · -$%d"),Loss));
 }

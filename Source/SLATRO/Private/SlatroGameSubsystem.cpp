@@ -14,6 +14,9 @@ namespace
 {
 
 
+    const FName BossKeys[]={NAME_None,"heavy_lever","no_cherry","less_spin","tax_man","edge_lock","overheat","static_noise","high_voltage","locked_reel"};
+    static_assert(UE_ARRAY_COUNT(BossKeys)==USlatroGameSubsystem::BossCount+1);
+
     template<class T> T* CatalogItem(const FString& Part, const FString& Name)
     {
         const FString Path = TEXT("/Game/SLATRO/") + Part + TEXT("/") + Name + TEXT(".") + Name;
@@ -32,6 +35,14 @@ bool USlatroGameSubsystem::LoadCatalog()
     Blinds = CatalogItem<UDataTable>("Data","DT_Blinds");
     EventStations = CatalogItem<UDataTable>("Data","DT_EventStations");
     if (!Symbols || !Combos || !Enhancements || !Jokers || !Tickets || !Vouchers || !Blinds || !EventStations) return false;
+    for (int32 i=1;i<=BossCount;++i)
+    {
+        const auto* Row=Blinds->FindRow<FSlatroBlindRow>(BossKeys[i],TEXT("Boss pool"));
+        if (!Row || FName(*Row->BossGimmickId)!=BossKeys[i] || Row->BossRule.IsEmpty() || Row->DisplayName.IsEmpty()) return false;
+    }
+    for (FName Id:{FName("fusion_forge"),FName("upgrade_altar"),FName("gambler_anvil"),FName("dismantle_bench"),
+         FName("black_market"),FName("overclock_bench"),FName("scrap_salvage")})
+        if (!EventStations->GetRowMap().Contains(Id)) return false;
     Textures.Reset();
     CartridgeBounds.Reset();
     auto LoadIcon = [this](const FString& Name)
@@ -261,7 +272,34 @@ void USlatroGameSubsystem::StartNewRun()
         }
     }
     ReserveTickets.Reset();
+    BossDeck.Reset(); BossCycle=INDEX_NONE;
+    PendingSpinPenalty=0;
     OpenMap(1);
+}
+
+const FSlatroBlindRow& USlatroGameSubsystem::BossRow(Gimmick Kind) const
+{
+    return *Blinds->FindRow<FSlatroBlindRow>(BossKeys[int32(Kind)],TEXT("Boss"));
+}
+
+bool USlatroGameSubsystem::DisabledCard(int32 Slot) const
+{
+    return Boss==Gimmick::HighVoltage && ActiveBag.Num()>1 && Slot==ActiveBag.Num()-1;
+}
+
+bool USlatroGameSubsystem::LockedForNudge(int32 Reel) const
+{
+    return Boss==Gimmick::LockedReel && Reel==2;
+}
+
+bool USlatroGameSubsystem::Noisy(int32 Reel) const
+{
+    return Boss==Gimmick::StaticNoise && NoiseReel!=INDEX_NONE && Reel==NoiseReel;
+}
+
+void USlatroGameSubsystem::RollNoise()
+{
+    NoiseReel=Boss==Gimmick::StaticNoise?Dice.RandRange(0,4):INDEX_NONE;
 }
 
 void USlatroGameSubsystem::StartBlind(int32 Index)
@@ -280,25 +318,17 @@ void USlatroGameSubsystem::StartBlind(int32 Index)
     BlindName=Data.DisplayName;
     Boss=Gimmick::None;
     BossText.Reset();
+    PrepareBossDeck(Dice.GetCurrentSeed());
+    NoiseReel=INDEX_NONE;
     if (B==2)
     {
-        if (Index<9)
-        {
-            if (Data.BossGimmickId=="heavy_lever") Boss=Gimmick::HeavyLever;
-            if (Data.BossGimmickId=="no_cherry") Boss=Gimmick::NoCherry;
-            if (Data.BossGimmickId=="less_spin") Boss=Gimmick::LessSpin;
-        }
-        else
-        {
-            const Gimmick Cycle[]={Gimmick::TaxMan,Gimmick::EdgeLock,Gimmick::HeavyLever,Gimmick::NoCherry};
-            Boss=Cycle[(Ante-4)%4];
-            const TCHAR* Names[]={TEXT("무거운 레버"),TEXT("체리 금지령"),TEXT("급박한 승부"),TEXT("징수관"),TEXT("가장자리 봉쇄")};
-            BlindName=FString(TEXT("보스: "))+Names[int(Boss)-1];
-        }
-        const TCHAR* Hints[]={TEXT(""),TEXT("이번 라운드 너지 -1회"),TEXT("체리의 칩과 효과 무효"),TEXT("스핀 1회 감소"),TEXT("정산마다 $2 차감"),TEXT("첫 정산 양 끝 심볼 무효")};
-        BossText=Hints[int(Boss)];
+        Boss=UpcomingBoss();
+        const auto& Row=BossRow(Boss);
+        BlindName=Row.DisplayName;
+        BossText=Row.BossRule;
     }
-    SpinsLeft=MaxSpins-(Boss==Gimmick::LessSpin?1:0);
+    SpinsLeft=FMath::Max(1,MaxSpins-(Boss==Gimmick::LessSpin?1:0)-PendingSpinPenalty);
+    PendingSpinPenalty=0;
     NudgesLeft=MaxNudges-(Boss==Gimmick::HeavyLever?1:0);
     UsedNudges=ScoredSpinsThisRound=0;
     NextNudge=0;
@@ -337,6 +367,7 @@ bool USlatroGameSubsystem::Spin()
     --SpinsLeft;
     ++RunSpins;
     ChooseStops();
+    RollNoise();
     Copies.Reset(); ResetPlayback(); Notice.Reset(); Hand=NAME_None; Display=FScoringStep();
     LastGain=0;
     ChangePhase(PhaseType::Spinning);
@@ -352,7 +383,7 @@ void USlatroGameSubsystem::FinishSpin()
 
 bool USlatroGameSubsystem::CanNudge(int32 Reel) const
 {
-    return Phase==PhaseType::Nudging && Reel>=0 && Reel<5 && NudgesLeft>0;
+    return Phase==PhaseType::Nudging && Reel>=0 && Reel<5 && !LockedForNudge(Reel) && NudgesLeft>0;
 }
 
 bool USlatroGameSubsystem::NudgeReel(int32 Reel, int32 Direction)

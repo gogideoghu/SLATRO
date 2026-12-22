@@ -74,11 +74,8 @@ UENUM(BlueprintType)
 enum class ESlatroBossGimmick : uint8
 {
     None,
-    HeavyLever,   // 너지 횟수 1회 제한
-    NoCherry,     // 체리 심볼 점수/발동 무효
-    LessSpin,     // 스핀 횟수 -1
-    TaxMan,       // 스핀마다 $1 세금 차감
-    EdgeLock      // 1번·5번 릴 너지 잠금
+    HeavyLever, NoCherry, LessSpin, TaxMan, EdgeLock,
+    Overheat, StaticNoise, HighVoltage, LockedReel
 };
 
 // ============================================================================
@@ -188,6 +185,7 @@ struct SLATRO_API FSlatroBlindRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite) int64 TargetScore = 650;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 RewardGold = 4;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FString BossGimmickId;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FString BossRule;
 };
 
 USTRUCT(BlueprintType)
