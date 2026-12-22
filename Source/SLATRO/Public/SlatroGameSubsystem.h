@@ -108,7 +108,7 @@ public:
     UPROPERTY(BlueprintReadOnly) int32 ScoredSpinsThisRound = 0;
     int32 BlindReward = 0, Payout = 0, Cleared = 0, UsedNudges = 0;
     int32 ExtraChips = 0, ExtraMult = 0, Boost = 1;
-    int32 Rerolls = 0, AltarUseCount = 0, Cursor = 0;
+    int32 AltarUseCount = 0, Cursor = 0;
     int32 LuckMeter=20, SampleCount=0, GambleUses=0, Interest=0, RunSpins=0;
     double RunBest=0;
     bool bDismantled=false;
@@ -181,13 +181,26 @@ public:
     bool CanManage() const;
     bool Tell(const FString& Message, bool Result=false);
     void ShowPreview();
-    void GenerateHubOffers(bool bNewHub);
+    UPROPERTY(BlueprintReadOnly) FSlatroRoute Route;
+    UPROPERTY(BlueprintReadOnly) TArray<FName> RewardChoices;
+    TArray<FName> ReserveTickets;
+    int32 PurchasedMask = 0;
+    bool Sold(int32 Slot) const {return Slot>=0 && Slot<8 && (PurchasedMask & (1<<Slot))!=0;}
+    void OpenMap(int32 NewAnte);
+    void MigrateRoute(int32 Seed);
+    UFUNCTION(BlueprintCallable) bool EnterNode(int32 Id);
+    UFUNCTION(BlueprintCallable) bool ClaimReward(int32 Index);
+    void CompleteNode();
+    void GenerateHubOffers();
+    FString BossPreview() const;
+    bool IsService() const;
+    bool AtService(ESlatroGamePhase Kind) const;
+    TArray<FName> DrawPool(int32 Count, bool bEliteReward, int32 MinimumFirst);
     UFUNCTION(BlueprintCallable) TArray<FName> DrawCartridges(int32 Count, bool bEliteReward);
     int32 Price(int32 Cost) const;
     int32 OfferPrice(int32 Slot) const;
     int32 LevelPrice(FName Id) const;
     UFUNCTION(BlueprintCallable) bool Buy(int32 Slot);
-    UFUNCTION(BlueprintCallable) bool Reroll();
     UFUNCTION(BlueprintCallable) bool UpgradeCombo(FName Id);
     UFUNCTION(BlueprintCallable) bool EnhanceReel(int32 Reel, FName Id);
 

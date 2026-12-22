@@ -8,7 +8,7 @@ using ERunPhase=ESlatroGamePhase;
 
 void USlatroRunSaveGame::Capture(const USlatroGameSubsystem& G)
 {
-    Version=2;
+    Version=3;
     TargetScore=G.TargetScore;
     Seed=G.Dice.GetCurrentSeed();
     GamePhase=G.Phase;
@@ -31,7 +31,10 @@ void USlatroRunSaveGame::Capture(const USlatroGameSubsystem& G)
     ExtraChips=G.ExtraChips;
     ExtraMult=G.ExtraMult;
     Boost=G.Boost;
-    Rerolls=G.Rerolls;
+    Route=G.Route;
+    ReserveTickets=G.ReserveTickets;
+    RewardChoices=G.RewardChoices;
+    PurchasedMask=G.PurchasedMask;
     AltarUseCount=G.AltarUseCount;
     LuckMeter=G.LuckMeter;
     SampleCount=G.SampleCount;
@@ -70,13 +73,48 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
 {
     for(double Value:{TargetScore,RoundScore,LastGain,RunBest,Display.Chips,Display.Mult})
         if(!FMath::IsFinite(Value) || Value<0) return false;
-    if((Version!=1 && Version!=2) || Ante<1 || BlindIndex<0 || Ante!=BlindIndex/3+1 || TargetScore<=0 ||
+    if((Version<1 || Version>3) || Ante<1 || BlindIndex<0 || Ante!=BlindIndex/3+1 || TargetScore<=0 ||
        ReelStrips.Num()!=5 || ReelIndices.Num()!=5 || RoundScore<0 || SpinsLeft<0 || NudgesLeft<0 ||
        MaxBagSlots<1 || ActiveBag.Num()>MaxBagSlots || StorageStash.Num()>MaxStashSlots || OwnedTickets.Num()>2 ||
        (!Hand.IsNone() && !G.Combos->GetRowMap().Contains(Hand)) ||
        (!BossTicket.IsNone() && !G.Tickets->GetRowMap().Contains(BossTicket))) return false;
-    const bool Hub=GamePhase==ERunPhase::HubShopAndEvents || GamePhase==ERunPhase::VictoryEndlessPrompt;
-    if(!Hub && GamePhase!=ERunPhase::Ready && GamePhase!=ERunPhase::Nudging) return false;
+    using Node=ESlatroMapNodeType;
+    const bool Hub=GamePhase==ERunPhase::HubShopAndEvents;
+    const bool Win=GamePhase==ERunPhase::VictoryEndlessPrompt;
+    const bool Playing=GamePhase==ERunPhase::Ready || GamePhase==ERunPhase::Nudging;
+    const bool Shop=GamePhase==ERunPhase::Shop;
+    const bool Event=GamePhase==ERunPhase::Event;
+    const bool Workshop=GamePhase==ERunPhase::Workshop;
+    const bool Reward=GamePhase==ERunPhase::Reward;
+    if (Version<3)
+    {
+        if (!Playing && !Hub && !Win) return false;
+    }
+    else
+    {
+        if (!Route.Valid() || PurchasedMask<0 || PurchasedMask>255) return false;
+        if (GamePhase!=ERunPhase::MapSelect)
+        {
+            if (!Route.Nodes.IsValidIndex(Route.Current)) return false;
+            const Node Type=Route.Nodes[Route.Current].Type;
+            if (Playing || Reward)
+            {
+                const Node Required[]={Node::Battle,Node::Elite,Node::Boss};
+                if (Type!=Required[BlindIndex%3] || (Reward && Type==Node::Boss)) return false;
+            }
+            else if (!Hub && !(Win && Type==Node::Boss) && !(Shop && Type==Node::Shop) &&
+                     !(Workshop && Type==Node::Workshop) && !(Event && Type==Node::Event)) return false;
+        }
+        else if (Route.Path.Num()==6) return false;
+        if (RewardChoices.Num()!=(Reward?3:0)) return false;
+        for (int32 i=0;i<RewardChoices.Num();++i)
+        {
+            const FName Id=RewardChoices[i];
+            if (!G.Jokers->GetRowMap().Contains(Id) || RewardChoices.IndexOfByKey(Id)!=i ||
+                (BlindIndex%3==1 && G.Joker(Id).Tier()==ESlatroRarity::Common)) return false;
+        }
+        for (FName Id:ReserveTickets) if (!G.Tickets->GetRowMap().Contains(Id)) return false;
+    }
     auto Valid=[&](const FReelCell& Cell)
     {
         return G.Symbols->GetRowMap().Contains(Cell.SymbolId) &&
@@ -101,9 +139,14 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
     for(FName Id:G.ComboOrder) if(ComboLevels.FindRef(Id)<1) return false;
     for(FName Id:OwnedTickets) if(!G.Tickets->GetRowMap().Contains(Id)) return false;
     for(FName Id:OwnedVouchers) if(!G.Vouchers->GetRowMap().Contains(Id)) return false;
-    if(Hub && (Offers.Num()!=7 || ActiveEventStations.Num()!=2 || ComboOffers.Num()!=2 || ModOffers.Num()!=2)) return false;
-    for(int i=0;i<Offers.Num();++i)
-        if(!Offers[i].IsNone() && !(i<4?G.Jokers:i<6?G.Tickets:G.Vouchers)->GetRowMap().Contains(Offers[i])) return false;
+    const bool Combined=Hub || (Win && (Version<3 || !Offers.IsEmpty()));
+    const int32 Cards=Version<3?4:5;
+    if ((Combined || Shop) && (Offers.Num()!=Cards+3 || ComboOffers.Num()!=2)) return false;
+    if ((Combined || Event) && ActiveEventStations.Num()!=2) return false;
+    if ((Combined || Workshop) && ModOffers.Num()!=2) return false;
+    if (Version==3 && !Combined && !Shop && (!Offers.IsEmpty() || PurchasedMask)) return false;
+    for (int32 i=0;i<Offers.Num();++i)
+        if (!Offers[i].IsNone() && !(i<Cards?G.Jokers:i<Cards+2?G.Tickets:G.Vouchers)->GetRowMap().Contains(Offers[i])) return false;
     for(FName Id:ActiveEventStations) if(!G.EventStations->GetRowMap().Contains(Id)) return false;
     for(FName Id:ComboOffers) if(!Id.IsNone() && !G.Combos->GetRowMap().Contains(Id)) return false;
     for(FName Id:ModOffers) if(!Id.IsNone() && Id!="inject" && Id!="compress" && Id!="diamond_pack" &&
@@ -136,7 +179,10 @@ void USlatroRunSaveGame::Restore(USlatroGameSubsystem& G) const
     G.ExtraChips=ExtraChips;
     G.ExtraMult=ExtraMult;
     G.Boost=Boost;
-    G.Rerolls=Rerolls;
+    G.Route=Route;
+    G.PurchasedMask=PurchasedMask;
+    G.RewardChoices=RewardChoices;
+    G.ReserveTickets=ReserveTickets;
     G.AltarUseCount=AltarUseCount;
     G.LuckMeter=LuckMeter;
     G.SampleCount=SampleCount;
@@ -169,6 +215,14 @@ void USlatroRunSaveGame::Restore(USlatroGameSubsystem& G) const
     G.Copies=Copies;
     G.ActiveBag=ActiveBag;
     G.StorageStash=StorageStash;
+    if (Version<3)
+    {
+        if (GamePhase==ERunPhase::Ready || GamePhase==ERunPhase::Nudging)
+        {
+            G.Offers.Reset(); G.ComboOffers.Reset(); G.ModOffers.Reset(); G.ActiveEventStations.Reset();
+        }
+        G.MigrateRoute(Seed);
+    }
 }
 
 FString USlatroGameSubsystem::Slot(const TCHAR* Name) const
@@ -223,6 +277,7 @@ bool USlatroGameSubsystem::ResumeRun()
     Notice.Reset();
     bAtMenu=false;
     Phase=SavedRun->GamePhase;
+    if (SavedRun->Version<3) SaveRun();
     OnPhaseChanged.Broadcast(Phase);
     OnStateChanged.Broadcast();
     return true;

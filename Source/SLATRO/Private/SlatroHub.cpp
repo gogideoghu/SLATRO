@@ -10,10 +10,16 @@ namespace
 }
 bool USlatroGameSubsystem::CanManage() const
 {
-    return Phase==ESlatroGamePhase::Ready || Phase==ESlatroGamePhase::Nudging || Phase==ESlatroGamePhase::HubShopAndEvents;
+    return Phase==ESlatroGamePhase::Ready || Phase==ESlatroGamePhase::Nudging || IsService() ||
+        Phase==ESlatroGamePhase::MapSelect || Phase==ESlatroGamePhase::Reward;
 }
 
 TArray<FName> USlatroGameSubsystem::DrawCartridges(int32 Count, bool bEliteReward)
+{
+    return DrawPool(Count,bEliteReward,0);
+}
+
+TArray<FName> USlatroGameSubsystem::DrawPool(int32 Count, bool bEliteReward, int32 MinimumFirst)
 {
     // Stage 1 is independent of pool sizes and upgrade eligibility.
     static constexpr int32 Odds[][4]={{56,28,12,4},{36,30,22,12},{22,26,30,22},{0,35,40,25}};
@@ -31,11 +37,12 @@ TArray<FName> USlatroGameSubsystem::DrawCartridges(int32 Count, bool bEliteRewar
     auto Weight=[&](FName Id){return Mergeable.Contains(Id)?19:10;};
     while (Picks.Num()<Count)
     {
+        const int32 First=Picks.IsEmpty()?MinimumFirst:0;
         int32 Total=0;
-        for (int32 i=0;i<4;++i) if (!Pools[i].IsEmpty()) Total+=Weights[i];
+        for (int32 i=First;i<4;++i) if (!Pools[i].IsEmpty()) Total+=Weights[i];
         if (!Total) break;
         int32 Roll=Dice.RandRange(1,Total);
-        int32 Tier=0;
+        int32 Tier=First;
         while (Tier<3 && (Pools[Tier].IsEmpty() || (Roll-=Weights[Tier])>0)) ++Tier;
         auto& Cards=Pools[Tier];
 
@@ -51,7 +58,7 @@ TArray<FName> USlatroGameSubsystem::DrawCartridges(int32 Count, bool bEliteRewar
     return Picks;
 }
 
-void USlatroGameSubsystem::GenerateHubOffers(bool bNewHub)
+void USlatroGameSubsystem::GenerateHubOffers()
 {
     auto Draw=[&](TArray<FName>& Pool) -> FName
     {
@@ -61,25 +68,32 @@ void USlatroGameSubsystem::GenerateHubOffers(bool bNewHub)
         Pool.RemoveAtSwap(I);
         return Id;
     };
-    if (bNewHub)
+    PurchasedMask=0;
+    if (AtService(ESlatroGamePhase::Event))
     {
-        AltarUseCount=GambleUses=Rerolls=0;
+        AltarUseCount=GambleUses=0;
         bDismantled=false;
         FName Primary=Dice.FRand()<.6f?"fusion_forge":"upgrade_altar";
         auto Pool=EventStations->GetRowNames();
         Pool.Remove(Primary);
         ActiveEventStations={Primary,Draw(Pool)};
     }
-    Offers=DrawCartridges(4,false);
-    Offers.SetNum(4);
-    auto Items=Tickets->GetRowNames();
-    auto Perks=Vouchers->GetRowNames();
-    Perks.RemoveAll([this](FName Id){return OwnedVouchers.Contains(Id);});
-    Offers.Add(Draw(Items)); Offers.Add(Draw(Items)); Offers.Add(Draw(Perks));
-    auto Hands=ComboOrder;
-    ComboOffers={Draw(Hands),Draw(Hands)};
-    TArray<FName> Mods={"foil","holo","poly","gold","glass","mult","inject","diamond_pack","compress"};
-    ModOffers={Draw(Mods),Draw(Mods)};
+    if (AtService(ESlatroGamePhase::Shop))
+    {
+        Offers=DrawPool(5,false,Ante==1?1:2);
+        Offers.SetNum(5);
+        auto Items=Tickets->GetRowNames();
+        auto Perks=Vouchers->GetRowNames();
+        Perks.RemoveAll([this](FName Id){return OwnedVouchers.Contains(Id);});
+        Offers.Add(Draw(Items)); Offers.Add(Draw(Items)); Offers.Add(Draw(Perks));
+        auto Hands=ComboOrder;
+        ComboOffers={Draw(Hands),Draw(Hands)};
+    }
+    if (AtService(ESlatroGamePhase::Workshop))
+    {
+        TArray<FName> Mods={"foil","holo","poly","gold","glass","mult","inject","diamond_pack","compress"};
+        ModOffers={Draw(Mods),Draw(Mods)};
+    }
 }
 
 int32 USlatroGameSubsystem::UpgradeLevel(FName Id) const
@@ -95,10 +109,10 @@ int32 USlatroGameSubsystem::Price(int32 Cost) const
 
 int32 USlatroGameSubsystem::OfferPrice(int32 Slot) const
 {
-    if (!Offers.IsValidIndex(Slot) || Offers[Slot].IsNone()) return 0;
+    if (!Offers.IsValidIndex(Slot) || Sold(Slot) || Offers[Slot].IsNone()) return 0;
     const FName Id=Offers[Slot];
-    if (Slot<4) return Price(FMath::RoundToInt(Joker(Id).BaseCost*FMath::Pow(1.65,double(UpgradeLevel(Id)))));
-    return Price(Slot<6 ? Tickets->FindRow<FSlatroTicketRow>(Id,TEXT("Price"))->BaseCost :
+    if (Slot<5) return Price(FMath::RoundToInt(Joker(Id).BaseCost*FMath::Pow(1.65,double(UpgradeLevel(Id)))));
+    return Price(Slot<7 ? Tickets->FindRow<FSlatroTicketRow>(Id,TEXT("Price"))->BaseCost :
         Vouchers->FindRow<FSlatroVoucherRow>(Id,TEXT("Price"))->BaseCost);
 }
 
@@ -107,20 +121,9 @@ int32 USlatroGameSubsystem::LevelPrice(FName Id) const
     return Price(3+(Combo(Id).BaseMult>=6?1:0)+2*(ComboLevels.FindRef(Id)-1));
 }
 
-bool USlatroGameSubsystem::Reroll()
-{
-    if (Phase!=ESlatroGamePhase::HubShopAndEvents) return false;
-    const int Cost=Price(2+Rerolls);
-    if (Gold<Cost) return Tell(TEXT("골드가 부족합니다"));
-    Gold-=Cost;
-    ++Rerolls;
-    GenerateHubOffers(false);
-    return Tell(TEXT("새 상품이 도착했습니다"),true);
-}
-
 bool USlatroGameSubsystem::UpgradeCombo(FName Id)
 {
-    if (Phase!=ESlatroGamePhase::HubShopAndEvents || !ComboLevels.Contains(Id) || !ComboOffers.Contains(Id)) return false;
+    if (!AtService(ESlatroGamePhase::Shop) || !ComboLevels.Contains(Id) || !ComboOffers.Contains(Id)) return false;
     const int Cost=LevelPrice(Id);
     if (Gold<Cost) return Tell(TEXT("골드가 부족합니다"));
     Gold-=Cost;
@@ -136,7 +139,7 @@ int32 USlatroGameSubsystem::ModPrice(FName Type) const
 
 bool USlatroGameSubsystem::BuyMod(int32 Slot)
 {
-    if(Phase!=ESlatroGamePhase::HubShopAndEvents || !ModOffers.IsValidIndex(Slot) || ModOffers[Slot].IsNone()) return false;
+    if(!AtService(ESlatroGamePhase::Workshop) || !ModOffers.IsValidIndex(Slot) || ModOffers[Slot].IsNone()) return false;
     const FName Id=ModOffers[Slot];
     const int32 Cost=ModPrice(Id);
     if(Gold<Cost) return Tell(TEXT("골드가 부족합니다"));
@@ -170,7 +173,7 @@ int32 USlatroGameSubsystem::EditCost(FName Mode,FName Id) const
 
 bool USlatroGameSubsystem::EditReel(int32 Reel,int32 Index,FName Mode,FName Id)
 {
-    if(Phase!=ESlatroGamePhase::HubShopAndEvents || !ReelStrips.IsValidIndex(Reel) ||
+    if(!AtService(ESlatroGamePhase::Workshop) || !ReelStrips.IsValidIndex(Reel) ||
         !ReelStrips[Reel].IsValidIndex(Index)) return false;
     auto& Strip=ReelStrips[Reel];
     int32& Center=ReelIndices[Reel];
@@ -250,12 +253,12 @@ FGuid USlatroGameSubsystem::AddCard(FName Id)
 
 bool USlatroGameSubsystem::Buy(int32 Slot)
 {
-    if (Phase!=ESlatroGamePhase::HubShopAndEvents || !Offers.IsValidIndex(Slot) || Offers[Slot].IsNone()) return false;
+    if (!AtService(ESlatroGamePhase::Shop) || !Offers.IsValidIndex(Slot) || Sold(Slot) || Offers[Slot].IsNone()) return false;
     const int Cost=OfferPrice(Slot);
     if (Gold<Cost) return Tell(TEXT("골드가 부족합니다"));
     FName Id=Offers[Slot];
     FString Msg=TEXT("구매 완료");
-    if (Slot<4)
+    if (Slot<5)
     {
         auto* Dupe=ActiveBag.FindByPredicate([&](const auto& Card){return Single(Card,Id);});
         if (Dupe)
@@ -271,7 +274,7 @@ bool USlatroGameSubsystem::Buy(int32 Slot)
             Msg=Store?TEXT("카트리지를 창고에 자동 보관했습니다"):TEXT("카트리지를 장착했습니다");
         }
     }
-    else if (Slot<6)
+    else if (Slot<7)
     {
         if (OwnedTickets.Num()>=2) return Tell(TEXT("티켓은 두 장까지 소지할 수 있습니다"));
         OwnedTickets.Add(Id);
@@ -283,7 +286,7 @@ bool USlatroGameSubsystem::Buy(int32 Slot)
         if (Id=="extra_spin") ++MaxSpins;
         if (Id=="extra_nudge") ++MaxNudges;
     }
-    Offers[Slot]=NAME_None;
+    PurchasedMask|=1<<Slot;
     Gold-=Cost;
     return Tell(Msg,true);
 }
@@ -397,7 +400,7 @@ int32 USlatroGameSubsystem::StationCost(FName Id) const
 
 bool USlatroGameSubsystem::Station(FName Id, int32 Cost)
 {
-    if (Phase!=ESlatroGamePhase::HubShopAndEvents || !ActiveEventStations.Contains(Id)) return false;
+    if (!AtService(ESlatroGamePhase::Event) || !ActiveEventStations.Contains(Id)) return false;
     return Gold>=Cost || Tell(TEXT("골드가 부족합니다"));
 }
 

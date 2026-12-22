@@ -25,7 +25,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
             UE_LOG(LogTemp,Error,TEXT("FAILED: %s"),*Name);
         }
     };
-    G.StartNewRun();
+    G.StartNewRun(); G.EnterNode(0);
     Test(G.Textures.Num()==74 && G.Jokers->GetRowNames().Num()==60,TEXT("asset inventory"));
     for (const auto& Tex:G.Textures)
         Test(IsValid(Tex.Value) && Tex.Value->Source.GetSizeX()==512 && Tex.Value->Source.GetSizeY()==512,Tex.Key.ToString());
@@ -88,7 +88,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     auto High=[&](){Line({"cherry","bell","diamond","clover","seven"});};
     auto Begin=[&](FName Id,int Level=1)
     {
-        G.StartNewRun();
+        G.StartNewRun(); G.EnterNode(0);
         Same("lemon");
         G.AddCard(Id);
         G.ActiveBag[0].Abilities[0].Level=Level;
@@ -104,7 +104,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
             FString::Printf(TEXT("%s %s got %.3f x %.3f $%d expected %.3f x %.3f $%d"),*G.Hand.ToString(),
                 *S.Caption,S.Chips,S.Mult,S.Money,Chips,Mult,Money));
     };
-    G.StartNewRun();
+    G.StartNewRun(); G.EnterNode(0);
     High(); Expect(50,1);
     Pair(); Expect(44,2);
     Line({"lemon","lemon","seven","seven","diamond"}); Expect(139,3);
@@ -218,7 +218,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     Begin("cherry_pop"); Same("cherry"); G.Boss=ESlatroBossGimmick::NoCherry; Expect(180,12);
     Begin("lemon_battery"); G.Boss=ESlatroBossGimmick::EdgeLock; Expect(216,27); Expect(240,37);
     G.Boss=ESlatroBossGimmick::TaxMan; Expect(240,37,4);
-    G.StartNewRun();
+    G.StartNewRun(); G.EnterNode(0);
     Test(!G.EditReel(0,0,"replace","lemon"),TEXT("editing outside shop"));
     G.Phase=P::HubShopAndEvents;
     G.Gold=1000;
@@ -246,7 +246,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     Test(G.EditReel(2,4,"cut",NAME_None) && G.ReelIndices[2]==6 && G.Cell(2).SymbolId==Original,TEXT("remove same slot"));
     G.ModOffers={"compress","diamond_pack"};
     Test(G.BuyMod(0) && G.BuyMod(1) && !G.BuyMod(0),TEXT("single purchase"));
-    G.GenerateHubOffers(true);
+    G.GenerateHubOffers();
     Test(G.FreeCuts==5 && G.FreeAdds==2,TEXT("unused credits carry over"));
     int Paid=G.Gold;
     for(int i=0;i<5;++i) Test(G.EditReel(1,0,"cut",NAME_None),TEXT("free cut"));
@@ -277,19 +277,20 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     for(auto& Face:G.ReelStrips[4]) Face.SymbolId="cherry";
     G.ChooseStops();
     Test(G.LuckMeter==30 && G.EvaluatePayline()=="fullhouse",TEXT("luck drops after strong hand"));
-    G.StartNewRun(); Test(G.ReelStrips[4].Num()==12 && G.Cell(0).SymbolId=="cherry",TEXT("new run reset"));
+    G.StartNewRun(); G.EnterNode(0); Test(G.ReelStrips[4].Num()==12 && G.Cell(0).SymbolId=="cherry",TEXT("new run reset"));
     G.OwnedTickets={"nudge_battery","golden_lever"};
     Test(G.UseTicket(0) && G.UseTicket(0) && G.NudgesLeft==7 && G.Boost==2,TEXT("early ticket"));
     Pair(); Expect(88,2);
-    G.StartNewRun(); G.RoundScore=G.TargetScore; G.SpinsLeft=2; G.Gold=32; G.FinishScore();
+    G.StartNewRun(); G.EnterNode(0); G.RoundScore=G.TargetScore; G.SpinsLeft=2; G.Gold=32; G.FinishScore();
     Test(G.Gold==45 && G.Payout==13 && G.Interest==5 && G.Records.Wins.FindRef(0)==1,TEXT("prize breakdown"));
-    Test(G.Offers.Num()==7 && G.ComboOffers.Num()==2 && G.ModOffers.Num()==2 &&
-        (G.ActiveEventStations.Contains("fusion_forge") || G.ActiveEventStations.Contains("upgrade_altar")),TEXT("shop stock"));
-    Test(G.Reroll() && G.Reroll() && G.Gold==40,TEXT("increasing reroll"));
+    Test(G.Phase==P::Reward && G.RewardChoices.Num()==3 && G.ClaimReward(-1) && G.Gold==48 &&
+        !G.ClaimReward(-1),TEXT("skip once"));
+    G.Phase=P::Shop; G.GenerateHubOffers();
+    Test(G.Offers.Num()==8 && G.ComboOffers.Num()==2 && !G.EditReel(0,0,"cut",NAME_None),TEXT("shop stock and isolation"));
     G.Offers[0]="classic"; G.Offers[1]="classic";
     Test(G.Buy(0) && G.OfferPrice(1)==7 && G.Buy(1) && G.UpgradeLevel("classic")==2,TEXT("dupe price"));
     G.OwnedVouchers.Add("vip_discount"); Test(G.Price(8)==6 && G.EditCost("replace","bell")==2,TEXT("discount"));
-    G.StartNewRun(); G.Phase=P::HubShopAndEvents; G.Gold=60;
+    G.StartNewRun(); G.EnterNode(0); G.Phase=P::HubShopAndEvents; G.Gold=60;
     G.ActiveEventStations={"fusion_forge","upgrade_altar","gambler_anvil","dismantle_bench"};
     G.AddCard("blueprint");
     FGuid Wizard=G.AddCard("compound_wizard"), Vampire=G.AddCard("vampire_reel");
@@ -305,10 +306,10 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     G.FindCard(Wizard)->bIsCursed=true;
     Test(!G.Sell(Wizard) && G.UseDismantleBench(Wizard,false) && G.ComboLevels["high"]==2 &&
         !G.UseDismantleBench(G.ActiveBag[0].InstanceUid,true),TEXT("curse disposal"));
-    G.StartNewRun(); G.StartBlind(8); G.RoundScore=G.TargetScore; G.FinishScore();
+    G.StartNewRun(); G.EnterNode(0); G.StartBlind(8); G.Route.TraceTo(G.Route.Nodes.Num()-1); G.RoundScore=G.TargetScore; G.FinishScore();
     Test(G.OwnedTickets.Num()==1 && G.MaxBagSlots==5 && G.Phase==P::VictoryEndlessPrompt,TEXT("boss prize"));
     G.ContinueRun(); G.ContinueRun(); Test(G.Ante==4 && G.TargetScore==210000,TEXT("endless entry"));
-    G.StartNewRun(); G.SpinsLeft=0; G.FinishScore();
+    G.StartNewRun(); G.EnterNode(0); G.SpinsLeft=0; G.FinishScore();
     Test(G.Phase==P::GameOver && G.Records.Attempts.FindRef(0)==2 && G.Records.Wins.FindRef(0)==1,TEXT("blind statistics"));
     // Compare actual playback with a full replay of every precomputed step.
     auto CheckPlayback=[&](int32 CountExpected,int64 ScoreExpected)
@@ -351,7 +352,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     struct FBoundary {int32 A,B,C,Count;};
     for (const auto& TestCase:TArray<FBoundary>{{5,8,2,99},{1,5,9,100},{5,4,4,101},{10,10,10,1111}})
     {
-        G.StartNewRun();
+        G.StartNewRun(); G.EnterNode(0);
         Same("lemon");
         for (int L:{TestCase.A,TestCase.B,TestCase.C})
         {
@@ -362,7 +363,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         CheckPlayback(TestCase.Count,240LL*(12+4*TestCase.Count));
     }
     // Same equipped parts, consecutive settlements. Only the scoring line changes.
-    G.StartNewRun(); Same("lemon");
+    G.StartNewRun(); G.EnterNode(0); Same("lemon");
     for (int i=0;i<2;++i)
     {
         G.AddCard("blueprint");
@@ -376,7 +377,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     High(); CheckPlayback(6,290);
     Same("lemon"); CheckPlayback(3915,600LL*(12+35*111*5));
     // Money, broken glass on a real cell and on a copied cell, then a final lever.
-    G.StartNewRun(); Same("diamond");
+    G.StartNewRun(); G.EnterNode(0); Same("diamond");
     for (int i=0;i<2;++i)
     {
         G.AddCard("blueprint");
@@ -407,9 +408,9 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         UE_LOG(LogTemp,Display,TEXT("SLATRO SCORE chips=%.17g mult=%.17g gain=%.17g round=%.17g"),
             G.Display.Chips,G.Display.Mult,G.LastGain,G.RoundScore);
     };
-    G.StartNewRun(); Same("lemon"); ResolveScore();
+    G.StartNewRun(); G.EnterNode(0); Same("lemon"); ResolveScore();
     Test(G.LastGain==2880 && G.RoundScore==2880,TEXT("ordinary gain is exact"));
-    G.StartNewRun(); Same("lemon"); G.RoundScore=1.e16; ResolveScore();
+    G.StartNewRun(); G.EnterNode(0); Same("lemon"); G.RoundScore=1.e16; ResolveScore();
     Test(G.LastGain==2880 && G.RoundScore==1.e16+2880,TEXT("large round adds gain"));
     Begin("lucky_seven",10); Same("seven"); G.AddCard("chain_reactor");
     G.ActiveBag.Last().Abilities[0].Level=10;
@@ -461,7 +462,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         const FGuid First=G.ActiveBag[0].InstanceUid, Second=G.AddCard(Other);
         G.FindCard(Second)->Abilities[0].StoredMult=2.75;
         G.Phase=P::HubShopAndEvents;
-        G.GenerateHubOffers(true);
+        G.GenerateHubOffers();
         G.ActiveEventStations={"fusion_forge","upgrade_altar"};
         G.Offers[0]=Id;
         const bool Fused=G.UseFusionForge(First,Second) && G.ActiveBag.Num()==1 && G.ActiveBag[0].IsFused();
@@ -475,7 +476,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         TArray<uint8> Bytes;
         auto* Loaded=UGameplayStatics::SaveGameToMemory(Snapshot,Bytes)
             ? Cast<USlatroRunSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes)) : nullptr;
-        G.StartNewRun();
+        G.StartNewRun(); G.EnterNode(0);
         G.SavedRun=Loaded;
         G.bAtMenu=true;
         const bool Resumed=G.ResumeRun();
@@ -493,15 +494,16 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
             // Simulate version 1 with only the old inventory and shop IDs. Also
             // exercise the saturated target migration via the real resume path.
             Snapshot->Version=1;
+            Snapshot->Offers.RemoveAt(4); Snapshot->Route=FSlatroRoute();
             Snapshot->TargetScore=double(MAX_int64);
             Snapshot->Offers[1]="classic"; Snapshot->Offers[2]="lemon_battery"; Snapshot->Offers[3]="blueprint";
             Bytes.Reset();
-            G.StartNewRun();
+            G.StartNewRun(); G.EnterNode(0);
             G.SavedRun=UGameplayStatics::SaveGameToMemory(Snapshot,Bytes)
                 ? Cast<USlatroRunSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes)):nullptr;
             G.bAtMenu=true;
             const bool OldOK=G.ResumeRun() && G.Phase==P::HubShopAndEvents &&
-                G.TargetScore==G.ComputeTargetScore(1,0) && G.Offers==Snapshot->Offers && G.FindCard(First) &&
+                G.TargetScore==G.ComputeTargetScore(1,0) && G.Offers.Num()==8 && G.Offers[0]==Id && G.Offers[5]==Snapshot->Offers[4] && G.FindCard(First) &&
                 G.FindCard(First)->IsFused() && G.FindCard(First)->Abilities[0].JokerId==Id &&
                 G.FindCard(First)->Abilities[0].Level==3 && G.FindCard(First)->Abilities[1].StoredMult==2.75;
             Test(OldOK,TEXT("v1 legacy resume ")+Id.ToString());
@@ -517,7 +519,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     Test(Tiers[0]==34 && Tiers[1]==8 && Tiers[2]==5 && Tiers[3]==13,TEXT("tier inventory"));
     for (int32 A=1;A<=4;++A)
     {
-        G.StartNewRun();
+        G.StartNewRun(); G.EnterNode(0);
         G.StartBlind((A-1)*3);
         G.Dice.Initialize(602400+A);
         G.AddCard("cherry_chip"); G.AddCard("odd_reels"); G.AddCard("minimalist"); G.AddCard("midas_touch");
@@ -527,8 +529,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         constexpr int32 Shops=10000;
         for (int32 Trial=0;Trial<Shops;++Trial)
         {
-            if (A==4) G.Offers=G.DrawCartridges(4,true);
-            else G.GenerateHubOffers(Trial%4==0);
+            G.Offers=G.DrawCartridges(4,A==4);
             for (int32 i=0;i<4;++i)
             {
                 const FName Id=G.Offers[i];
@@ -543,7 +544,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         UE_LOG(LogTemp,Display,TEXT("SLATRO 60 pool=%s seed=%d slots=%d tiers=%d/%d/%d/%d invalid=%d"),
             A==4?TEXT("elite"):*FString::FromInt(A),602400+A,4*Shops,Counts[0],Counts[1],Counts[2],Counts[3],Invalid);
     }
-    G.StartNewRun();
+    G.StartNewRun(); G.EnterNode(0);
     G.AddCard("minimalist");
     G.Dice.Initialize(602405);
     int32 OwnedHits=0,OtherHits=0;
@@ -557,6 +558,132 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     const double Ratio=OwnedHits*4./FMath::Max(1,OtherHits);
     Test(FMath::Abs(Ratio-1.9)<.10,TEXT("1.9x mergeable within rare tier"));
     UE_LOG(LogTemp,Display,TEXT("SLATRO 60 rare merge ratio %.4f (%d vs %d other)"),Ratio,OwnedHits,OtherHits);
+    // Check reachability in both directions independently of save validation.
+    using Node=ESlatroMapNodeType;
+    int32 Graphs=0,StockOK=0,Trips=0;
+    for (int32 Seed=1;Seed<=2048;++Seed)
+    {
+        FSlatroRoute Map,Repeat;
+        Map.Generate(Seed); Repeat.Generate(Seed);
+        TSet<int32> Reach,ReturnPath;
+        for (int32 i=0;i<Map.Nodes.Num();++i)
+        {
+            if (Map.Nodes[i].Floor==1) Reach.Add(i);
+            if (Reach.Contains(i)) for (int32 Next:Map.Nodes[i].Next) Reach.Add(Next);
+        }
+        ReturnPath.Add(Map.Nodes.Num()-1);
+        for (int32 i=Map.Nodes.Num()-1;i>=0;--i)
+            for (int32 To:Map.Nodes[i].Next) if (ReturnPath.Contains(To)) ReturnPath.Add(i);
+        const bool Ok=Map.Valid() && Map.SameAs(Repeat) && Reach.Num()==Map.Nodes.Num() && ReturnPath.Num()==Map.Nodes.Num();
+        Graphs+=Ok;
+        Test(Ok,FString::Printf(TEXT("DAG seed %d"),Seed));
+    }
+    for (int32 A=1;A<=4;++A)
+    {
+        G.StartNewRun(); G.OpenMap(A); G.Phase=P::Shop;
+        G.Dice.Initialize(A+602410);
+        for (int32 n=0;n<1000;++n)
+        {
+            G.GenerateHubOffers();
+            bool Ok=G.Offers.Num()==8 && G.ComboOffers.Num()==2 && G.ComboOffers[0]!=G.ComboOffers[1] &&
+                int32(G.Joker(G.Offers[0]).Tier())>=(A>1?2:1);
+            for (int32 i=0;i<8;++i)
+                Ok &= !G.Offers[i].IsNone() && G.Offers.IndexOfByKey(G.Offers[i])==i && G.OfferPrice(i)>0;
+            Test(Ok,TEXT("guaranteed shop inventory"));
+            StockOK+=Ok;
+        }
+    }
+    auto RoundTrip=[&]()
+    {
+        auto* Saved=NewObject<USlatroRunSaveGame>();
+        Saved->Capture(G);
+        TArray<uint8> Bytes;
+        if (!UGameplayStatics::SaveGameToMemory(Saved,Bytes)) return false;
+        G.StartNewRun(); G.bAtMenu=true;
+        G.SavedRun=Cast<USlatroRunSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes));
+        const bool Ok=G.ResumeRun() && G.Route.SameAs(Saved->Route) && G.Phase==Saved->GamePhase &&
+            G.Offers==Saved->Offers && G.PurchasedMask==Saved->PurchasedMask && G.Gold==Saved->Gold &&
+            G.RewardChoices==Saved->RewardChoices && G.OwnedTickets==Saved->OwnedTickets &&
+            G.ReserveTickets==Saved->ReserveTickets && G.ComboOffers==Saved->ComboOffers &&
+            G.ActiveEventStations==Saved->ActiveEventStations && G.ModOffers==Saved->ModOffers &&
+            G.Dice.GetCurrentSeed()==Saved->Seed;
+        Trips+=Ok;
+        return Ok;
+    };
+    int32 Seen=0;
+    for (int32 Run=0;Run<20;++Run)
+    {
+        G.Dice.Initialize(88600+Run);
+        G.StartNewRun();
+        G.OwnedTickets={"golden_lever","nudge_battery"}; G.Gold=500;
+        Test(!G.EnterNode(G.Route.Nodes.Num()-1) && RoundTrip(),TEXT("start gate"));
+        for (int32 F=1;F<=6;++F)
+        {
+            int32 Id=INDEX_NONE;
+            for (int32 i=0;i<G.Route.Nodes.Num();++i)
+                if (G.Route.CanEnter(i) && (Id==INDEX_NONE || Run%2)) Id=i;
+            if (!G.Route.Nodes.IsValidIndex(Id)) {Test(false,TEXT("no outgoing route")); break;}
+            const Node Type=G.Route.Nodes[Id].Type;
+            Seen|=1<<int32(Type);
+            Test(G.EnterNode(Id) && !G.EnterNode(Id) && RoundTrip(),TEXT("enter once and resume"));
+            if (Type==Node::Shop)
+            {
+                const auto Stock=G.Offers;
+                const int32 Cost=G.OfferPrice(4),Cash=G.Gold;
+                Test(G.Buy(4) && RoundTrip() && G.Gold==Cash-Cost && G.Offers==Stock && G.Sold(4) && !G.Buy(4),TEXT("resume bought 5th"));
+                Test(!G.EditReel(0,0,"cut",NAME_None),TEXT("shop cannot modify reel"));
+                G.ContinueRun();
+            }
+            else if (Type==Node::Event || Type==Node::Workshop)
+            {
+                Test(!G.Buy(0),TEXT("no cross-node purchase"));
+                if (Type==Node::Workshop)
+                {
+                    Test(G.EditReel(0,F,"enhance","foil") && RoundTrip() &&
+                         G.ReelStrips[0][F].EnhancementId=="foil",TEXT("workshop resume"));
+                    Test(!G.EditReel(0,F,"enhance","foil"),TEXT("reject duplicate upgrade"));
+                }
+                G.ContinueRun();
+            }
+            else
+            {
+                const int32 TicketsBefore=G.ReserveTickets.Num();
+                G.RoundScore=G.TargetScore; G.FinishScore();
+                if (Type==Node::Boss)
+                {
+                    Test(G.MaxBagSlots==5 && G.Ante==2 && G.Route.Current==INDEX_NONE,TEXT("next map once"));
+                }
+                else
+                {
+                    const int32 Before=G.Gold;
+                    bool Ok=G.RewardChoices.Num()==3;
+                    if (Type==Node::Elite)
+                    {
+                        for (FName Idx:G.RewardChoices) Ok&=G.Joker(Idx).Tier()!=ESlatroRarity::Common;
+                        Ok&=G.ReserveTickets.Num()==TicketsBefore+1;
+                    }
+                    Test(Ok && RoundTrip() && G.ClaimReward(F==1?0:INDEX_NONE) && !G.ClaimReward(0) &&
+                         G.Gold==Before+(F==1?0:3),TEXT("reward resume and claim once"));
+                }
+            }
+            Test(G.Phase==P::MapSelect && RoundTrip() && !G.ClaimReward(-1),TEXT("map return resume"));
+        }
+    }
+    Test(Seen==63,TEXT("all node types visited"));
+    for (int32 B=0;B<3;++B)
+    {
+        G.StartNewRun(); G.StartBlind(B); G.Gold=53;
+        G.Phase=P::HubShopAndEvents; G.GenerateHubOffers();
+        auto* Old=NewObject<USlatroRunSaveGame>();
+        Old->Capture(G); Old->Version=2; Old->Route=FSlatroRoute(); Old->Offers.RemoveAt(4); Old->Offers[1]=NAME_None;
+        Old->PurchasedMask=0;
+        Old->Restore(G);
+        const auto First=G.Route; const auto Stock=G.Offers;
+        Old->Restore(G);
+        Test(Old->CanRestore(G) && First.Valid() && First.SameAs(G.Route) && Stock==G.Offers && G.Sold(1) &&
+            G.Gold==53 && G.Offers[5]==Old->Offers[4] && G.Dice.GetCurrentSeed()==Old->Seed,TEXT("deterministic legacy hub"));
+    }
+    UE_LOG(LogTemp,Display,TEXT("SLATRO MAP graphs=%d shops=%d trips=%d types=%d"),Graphs,StockOK,Trips,Seen);
     auto* Legacy=NewObject<USlatroSaveGame>();
     Legacy->Records.BestSingleSpin=MAX_int64;
     auto Data=Legacy->ReadRecords();

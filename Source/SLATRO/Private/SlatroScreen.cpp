@@ -186,7 +186,8 @@ struct FTable
             Size=Measure->Measure(S,Font);
             while(Size.X>w && Font.Size>1) { Font.Size-=1; Size=Measure->Measure(S,Font); }
         }
-        if(U.SessionMode=="BayProof" && (Size.X>w+.5f || Size.Y>h+3.5f || Font.Size<14.f) && U.SessionStep>0 && !U.bLayoutWarning)
+        if(U.SessionStep>0 && !U.bLayoutWarning && (Size.X>w+.5f || Size.Y>h+3.5f || Font.Size<14.f) &&
+           (U.SessionMode=="BayProof" || U.SessionMode.ToString().StartsWith(TEXT("Map"))))
         {
             U.bLayoutWarning=true;
             UE_LOG(LogTemp,Warning,TEXT("SLATRO text check %s %.1fx%.1f in %.1fx%.1f size=%.1f"),*S,Size.X,Size.Y,w,h,float(Font.Size));
@@ -417,6 +418,9 @@ struct FTable
     void Tray(bool Service=false);
     void Machine();
     void Hub();
+    void Board();
+    void RouteStatus();
+    void Rewards();
     void MainMenu();
     void SettingsModal();
     void Scanlines();
@@ -641,7 +645,7 @@ void FTable::PartTip()
     if(G.bOverloading) return;
     const FSlatroHit* Hot=U.Hits.FindByPredicate([this](const FSlatroHit& H)
     {
-        return (H.Action=="card" || (H.Action=="buy" && H.Index<4)) && H.Rect.ContainsPoint(U.Mouse);
+        return (H.Action=="card" || (H.Action=="buy" && H.Index<5)) && H.Rect.ContainsPoint(U.Mouse);
     });
     if(!Hot) return;
     const bool Shop=Hot->Action=="buy";
@@ -651,7 +655,7 @@ void FTable::PartTip()
     FString Location;
     if(Shop)
     {
-        if(!G.Offers.IsValidIndex(I) || G.Offers[I].IsNone()) return;
+        if(!G.Offers.IsValidIndex(I) || G.Sold(I) || G.Offers[I].IsNone()) return;
         Offer.JokerId=G.Offers[I];
         const auto& Row=G.Joker(Offer.JokerId);
         Offer.Level=1;
@@ -1092,20 +1096,151 @@ void FTable::Machine()
     }
 }
 
+namespace
+{
+    const TCHAR* NodeName[]={TEXT("전투"),TEXT("엘리트"),TEXT("상점"),TEXT("작업장"),TEXT("? 이벤트"),TEXT("보스")};
+    constexpr uint32 NodeColor[]={Blue,Gold,Mint,0x8CDDE5,Violet,Red};
+}
+
+void FTable::RouteStatus()
+{
+    Panel(55,141,439,874);
+    Panel(77,164,395,122,Ink,Gold,10);
+    Text(TEXT("ANTE  ")+N(G.Ante),98,173,346,56,29,Gold,ETypeFace::Bold,-1);
+    const int32 Floor=G.Route.Path.Num();
+    Text(G.Phase==Phase::MapSelect?TEXT("다음 경로  ")+N(Floor+1)+TEXT("층"):TEXT("현재 위치  ")+N(Floor)+TEXT("층"),98,229,345,42,22,Pearl,ETypeFace::Body,-1);
+    for (int i=0;i<6;i++) Box(83+65*i,309,57,10,i<Floor?Mint:Steel,2);
+    Inset(78,344,392,100);
+    Text(TEXT("보유 골드"),102,348,183,91,21,Muted,ETypeFace::Body,-1);
+    Text(Dollars(G.Gold),250,348,197,91,29,Gold,ETypeFace::Bold,1);
+    const TCHAR* Notes[]={TEXT("카트리지 3택 1"),TEXT("고급 이상 + 티켓"),TEXT("구매 · 족보 강화"),TEXT("릴 편집 · 개조"),TEXT("이벤트 시설 2곳"),TEXT("통과 시 슬롯 +1")};
+    for (int32 i=0;i<6;++i)
+    {
+        const float Y=468+i*71;
+        Box(79,Y,389,61,Well,7);
+        Box(86,Y+9,6,43,NodeColor[i],2);
+        Text(NodeName[i],106,Y,126,61,19,NodeColor[i],ETypeFace::Bold,-1);
+        Text(Notes[i],225,Y,225,61,18,Pearl,ETypeFace::Body,1);
+    }
+    Text(TEXT("창고  ")+N(G.StorageStash.Num())+TEXT(" / ")+N(G.MaxStashSlots),88,915,370,58,21,Muted);
+}
+
+void FTable::Board()
+{
+    const auto& Route=G.Route;
+    Panel(540,354,1324,664,0x142E33,Edge);
+    Inset(563,376,1278,88);
+    Text(TEXT("경로 선택"),588,380,318,78,29,Mint,ETypeFace::Bold,-1);
+    Text(G.BossPreview(),920,380,552,78,22,Red,ETypeFace::Bold,1);
+    Text(TEXT("목표  ")+ShortScore(G.ComputeTargetScore(G.Ante,2)),1488,380,330,78,21,Gold,ETypeFace::Body,1);
+    // Copper traces run behind the sockets. Only live outgoing traces glow.
+    for (int32 x=580;x<1830;x+=32) for (int32 y=524;y<942;y+=32) Box(x,y,3,3,0x365158,1);
+    TArray<FVector2f> Pos;
+    for (int32 F=1;F<=6;++F)
+    {
+        const float X=667+(F-1)*213;
+        Text(N(F)+TEXT("층"),X-82,470,164,43,19,F==Route.Path.Num()+1?Mint:Muted);
+        int32 Count=0;
+        for (const auto& N:Route.Nodes) Count+=N.Floor==F;
+        for (int32 i=0;i<Count;++i) Pos.Add(FVector2f(X,720+(i-(Count-1)*.5f)*143));
+    }
+    for (int32 Pass=0;Pass<2;++Pass) for (int32 i=0;i<Route.Nodes.Num();++i)
+    {
+        for (int32 j:Route.Nodes[i].Next)
+        {
+            const bool Live=i==Route.Current;
+            const bool Used=Route.Path.Contains(i) && Route.Path.Contains(j);
+            if ((Live || Used)!=(Pass==1)) continue;
+            const float Mid=(Pos[i].X+Pos[j].X)*.5f;
+            TArray<FVector2f> Path={Pos[i],{Mid-17,Pos[i].Y},{Mid+17,Pos[j].Y},Pos[j]};
+            FSlateDrawElement::MakeLines(Out,Z++,Canvas.ToPaintGeometry(),Path,ESlateDrawEffect::None,RGB(Ink),true,9);
+            FSlateDrawElement::MakeLines(Out,Z++,Canvas.ToPaintGeometry(),Path,ESlateDrawEffect::None,RGB(Live?Mint:Used?Gold:0x60818A),true,Live?5:3);
+        }
+    }
+    for (int32 i=0;i<Route.Nodes.Num();++i)
+    {
+        const int32 K=int32(Route.Nodes[i].Type);
+        const float X=Pos[i].X-82, Y=Pos[i].Y-56;
+        const bool Active=Route.CanEnter(i), Past=Route.Path.Contains(i);
+        const bool Hot=Active && Hit("node",i,X,Y,164,112);
+        const uint32 Color=NodeColor[K];
+        if (Active) Box(X-6,Y-6,176,124,Mint,14,Hot?.65f:.19f);
+        Panel(X,Y,164,112,Active?0x24464B:Well,Hot?Pearl:Active?Mint:Past?Gold:Steel,9);
+        for(float Port:{X,X+164}) { Box(Port-5,Y+50,11,12,Ink,4);Box(Port-3,Y+53,7,6,Active?Mint:Past?Gold:Edge,2); }
+        for(int pin=0;pin<4;pin++) Box(X+54+16*pin,Y+3,10,6,Active?Gold:Brass,1);
+        Text(NodeName[K],X+7,Y+14,150,46,21,Active||Past?Color:Muted,ETypeFace::Bold);
+        const FString Label=Active?TEXT("> 선택"):Past?(i==Route.Current?TEXT("현재 위치"):TEXT("통과")):
+            (K<2 || K==5)?ShortScore(G.ComputeTargetScore(G.Ante,K==5?2:K)):FString(TEXT("대기"));
+        Box(X+18,Y+62,128,36,Active?Mint:Deck,5);
+        Text(Label,X+19,Y+61,126,37,17,Active?Ink:Past?Gold:Muted,ETypeFace::Bold);
+    }
+    Box(568,935,1268,2,Steel);
+    Text(TEXT("밝은 회로를 따라  > 선택  표시가 있는 노드를 누르세요"),575,940,1254,64,20,Pearl);
+}
+
+void FTable::Rewards()
+{
+    Panel(540,354,1324,664);
+    const bool Elite=G.BlindIndex%3==1;
+    Text(Elite?TEXT("엘리트 통과"):TEXT("전투 통과"),579,369,414,69,29,Gold,ETypeFace::Bold,-1);
+    FString Bonus=TEXT("통과 보상  +")+Dollars(G.Payout);
+    if (Elite && !G.BossTicket.IsNone())
+        Bonus+=TEXT("    ·    ")+G.Tickets->FindRow<FSlatroTicketRow>(G.BossTicket,TEXT("Reward"))->DisplayName+
+            (G.ReserveTickets.IsEmpty()?TEXT(" 획득"):TEXT(" 대기열에 보관"));
+    Text(Bonus,933,369,879,69,20,Mint,ETypeFace::Body,1);
+    for (int32 i=0;i<G.RewardChoices.Num();++i)
+    {
+        const auto Id=G.RewardChoices[i];
+        const auto& D=G.Joker(Id);
+        const float X=590+416*i;
+        const uint32 Color=AlloyFor(D.Tier());
+        const bool Hot=Hit("reward",i,X,457,388,409);
+        Housing(X,457,388,409,D.Tier(),Hot);
+        Box(X+22,486,344,138,Pearl,6);
+        Icon(*D.TextureName,X+130,491,128,184);
+        Text(D.Rarity+TEXT(" 카트리지"),X+20,627,348,39,19,Color);
+        Text(D.DisplayName,X+18,665,352,52,26,Pearl,ETypeFace::Bold);
+        Paragraph(G.Describe(Id,1),X+24,713,340,71,19,Muted,2,0);
+        Btn("reward",i,TEXT("선택"),X+23,790,342,54,Hot?Pearl:Color,Ink,21);
+    }
+    Text(TEXT("카트리지를 하나 고르거나 골드를 받으세요"),587,894,815,87,21,Muted,ETypeFace::Body,-1);
+    Btn("skip",0,TEXT("건너뛰기  +$3"),1410,899,404,78,Steel,Gold,23);
+}
+
 void FTable::Hub()
 {
     Panel(540,354,1324,664);
-    Btn("shop",0,TEXT("상점"),564,374,181,56,U.bEvents?Steel:Gold,U.bEvents?Pearl:Ink,21);
-    Btn("events",0,TEXT("이벤트 스테이션"),763,374,280,56,U.bEvents?Violet:Steel,U.bEvents?Ink:Pearl,20);
-    FString Bonus=TEXT("총 ")+Dollars(G.Payout)+TEXT("   기본 ")+N(G.BlindReward)+TEXT(" · 스핀 ")+N(G.SpinsLeft)+TEXT(" · 이자 ")+N(G.Interest);
-    if(G.bOverkill) Bonus+=TEXT(" · 오버킬 2");
-    const int32 ClearReward=G.Payout-G.BlindReward-G.SpinsLeft-G.Interest-(G.bOverkill?2:0);
-    if(ClearReward>0) Bonus+=TEXT(" · 저금통 ")+N(ClearReward);
-    if(G.BlindIndex%3==2) Bonus+=TEXT(" · 카트리지 슬롯 +1");
-    if(!G.BossTicket.IsNone()) Bonus+=TEXT(" · ")+G.Tickets->FindRow<FSlatroTicketRow>(G.BossTicket,TEXT("bonus"))->DisplayName;
-    Paragraph(Bonus,1064,367,761,68,17,Gold,2,1);
-    Box(560,453,1283,3,Steel);
-    if (U.bEvents)
+    const bool Legacy=G.Phase==Phase::HubShopAndEvents;
+    const bool Workshop=G.Phase==Phase::Workshop;
+    const bool ShowEvent=G.Phase==Phase::Event || (Legacy && U.bEvents);
+    if (Legacy)
+    {
+        Btn("shop",0,TEXT("상점"),564,374,181,56,ShowEvent?Steel:Gold,ShowEvent?Pearl:Ink,21);
+        Btn("events",0,TEXT("이벤트 스테이션"),763,374,280,56,ShowEvent?Violet:Steel,ShowEvent?Ink:Pearl,20);
+        Btn("reels",0,TEXT("릴 커스텀"),1064,374,220,56,Mint,Ink,19);
+        Text(TEXT("이전 진행 복원"),1324,374,478,56,20,Muted,ETypeFace::Body,1);
+    }
+    else
+    {
+        Text(Workshop?TEXT("릴 작업장"):ShowEvent?TEXT("이벤트 스테이션"):TEXT("카트리지 상점"),573,368,550,68,30,Workshop?Mint:ShowEvent?Violet:Gold,ETypeFace::Bold,-1);
+        Text(Workshop?TEXT("원하는 릴과 칸을 직접 편집합니다"):ShowEvent?TEXT("두 시설을 자유롭게 이용하세요"):
+            G.Ante==1?TEXT("첫 칸  ·  고급 이상 보장"):TEXT("첫 칸  ·  희귀 이상 보장"),1125,372,694,62,21,Muted,ETypeFace::Body,1);
+    }
+    Box(560,448,1283,3,Steel);
+    if (Workshop)
+    {
+        Inset(584,481,1234,374);
+        for (int i=0;i<5;++i)
+        {
+            float x=612+i*238;
+            Panel(x,512,220,205,Deck,Steel,9);
+            Text(TEXT("릴 ")+N(i+1),x,521,220,39,20,Mint);
+            Icon(*G.Symbol(G.Cell(i).SymbolId).TextureName,x+60,558,100);
+            Text(N(G.ReelStrips[i].Num())+TEXT(" / 20칸"),x,657,220,47,19,Pearl);
+        }
+        Btn("reels",0,TEXT("릴 커스텀 열기"),846,749,708,78,Mint,Ink,24);
+    }
+    else if (ShowEvent)
     {
         for (int i=0;i<2;i++)
         {
@@ -1129,81 +1264,71 @@ void FTable::Hub()
     else
     {
         FString Detail;
-        for (int i=0;i<7;i++)
+        for (int i=0;i<8;i++)
         {
-            const float x=562+184*i;
             const auto Id=G.Offers[i];
-            bool Hot=!Id.IsNone() && Hit("buy",i,x,455,174,284);
+            const bool Sold=G.Sold(i) || Id.IsNone();
+            const bool Can=!Sold && G.Gold>=G.OfferPrice(i);
+            const FString Price=Sold?FString(TEXT("판매 완료")):(Can?FString(TEXT("구매 ")):FString(TEXT("부족 ")))+Dollars(G.OfferPrice(i));
+            if (i>=5)
+            {
+                const float X=1486, Y=455+(i-5)*96;
+                const bool Hot=!Sold && Hit("buy",i,X,Y,352,89);
+                Inset(X,Y,352,87,7);
+                if (Sold) {Text(Id.IsNone() && i==7?TEXT("모두 보유"):TEXT("판매 완료"),X,Y,352,87,19,Muted);continue;}
+                const auto* T=i<7?G.Tickets->FindRow<FSlatroTicketRow>(Id,TEXT("Offer")):nullptr;
+                const auto* V=i==7?G.Vouchers->FindRow<FSlatroVoucherRow>(Id,TEXT("Offer")):nullptr;
+                Box(X+8,Y+12,64,63,Pearl,7);
+                Icon(T?FName(*T->TextureName):FName("T_UI_logo"),X+10,Y+14,60);
+                Text(T?TEXT("티켓"):TEXT("바우처"),X+82,Y+6,133,30,16,T?Blue:Gold,ETypeFace::Body,-1);
+                Text(T?T->DisplayName:V->DisplayName,X+82,Y+33,142,43,19,Pearl,ETypeFace::Bold,-1);
+                Btn("buy",i,Price,X+231,Y+18,111,51,Can?Gold:Steel,Can?Ink:Pearl,17);
+                if(Hot) Detail=T?T->Description:V->Description;
+                continue;
+            }
+            const float x=562+184*i;
+            bool Hot=!Sold && Hit("buy",i,x,455,174,284);
             float y=Hot && !U.bReducedMotion?451:455;
             Box(x,y,174,284,Ink,11);
-            if(Id.IsNone()) {Text(i==6 && G.OwnedVouchers.Num()>=3?TEXT("모두 보유"):TEXT("판매 완료"),x+3,y+92,168,54,16,Muted);continue;}
-            FString Label,Info,Kind;
-            FName Pic;
-            uint32 Color=Pearl;
-            if(i<4)
-            {
-                const auto& J=G.Joker(Id);
-                Label=J.DisplayName; Pic=*J.TextureName;
-                const int32 Lv=G.UpgradeLevel(Id);
-                Kind=Lv?J.Rarity+TEXT(" 강화 Lv.")+N(Lv+1):J.Rarity+TEXT(" 카트리지");
-                Info=G.Describe(Id,Lv+1);
-                Color=AlloyFor(J.Tier());
-            }
-            else if(i<6)
-            {
-                const auto& T=*G.Tickets->FindRow<FSlatroTicketRow>(Id,TEXT("Held"));
-                Pic=*T.TextureName; Label=T.DisplayName; Kind=TEXT("티켓"); Info=T.Description; Color=0x78cfff;
-            }
-            else
-            {
-                const auto& V=*G.Vouchers->FindRow<FSlatroVoucherRow>(Id,TEXT("Perk"));
-                Pic="T_UI_logo"; Label=V.DisplayName; Kind=TEXT("바우처"); Info=V.Description; Color=Gold;
-            }
-            if(i<4)
-            {
-                if(Hot) Box(x-3,y-3,180,289,Pearl,9);
-                Housing(x,y,174,280,G.Joker(Id).Tier(),false);
-                Box(x+14,y+10,34,6,Steel,2);
-                Box(x+12,y+22,150,54,Pearl,4);
-                Icon(Pic,x+63,y+25,48,70);
-            }
-            else
-            {
-                Box(x+3,y+3,168,277,Hot?Pearl:Steel,8);
-                Box(x+6,y+6,162,271,Deck,6);
-                Box(x+9,y+9,156,65,Pearl,5);
-                Icon(Pic,x+52,y+6,70);
-                Box(x+9,y+70,156,5,Color,2);
-            }
-            Text(Kind,x+7,y+77,160,28,17,Color);
-            Text(Label,x+6,y+103,162,34,20,Pearl,ETypeFace::Bold);
-            ShopEffect(Id,Info,x+9,y+135);
-            bool Can=G.Gold>=G.OfferPrice(i);
-            Btn("buy",i,(Can?TEXT("구매 "):TEXT("부족 "))+Dollars(G.OfferPrice(i)),x+12,y+222,150,44,Can?Gold:Steel,Can?Ink:Pearl,19);
-            if(Hot && i>=4) Detail=Label+TEXT("   ·   ")+Info;
+            if(Id.IsNone()) {Text(TEXT("판매 완료"),x+3,y+92,168,54,16,Muted);continue;}
+            const auto& J=G.Joker(Id);
+            const int32 Lv=G.UpgradeLevel(Id);
+            const FString Kind=Lv && !Sold?J.Rarity+TEXT(" 강화 Lv.")+N(Lv+1):J.Rarity+TEXT(" 카트리지");
+            if(Hot) Box(x-3,y-3,180,289,Pearl,9);
+            Housing(x,y,174,280,J.Tier(),false);
+            Box(x+14,y+10,34,6,Steel,2);
+            Box(x+12,y+22,150,54,Pearl,4);
+            Icon(*J.TextureName,x+63,y+25,48,70);
+            Text(Kind,x+7,y+77,160,28,17,AlloyFor(J.Tier()));
+            Text(J.DisplayName,x+6,y+103,162,34,20,Pearl,ETypeFace::Bold);
+            if (!Sold) ShopEffect(Id,G.Describe(Id,Lv+1),x+9,y+135);
+            else Box(x+4,y+4,166,212,Ink,7,.5f);
+            Btn(Sold?NAME_None:FName("buy"),i,Price,x+12,y+222,150,44,Can?Gold:Steel,Can?Ink:Pearl,19);
         }
         Text(Detail.IsEmpty()?TEXT("구매하면 빈 카트리지 슬롯에 바로 장착됩니다. 슬롯이 가득 차면 창고에 보관합니다."):Detail,566,743,1275,42,19,Detail.IsEmpty()?Muted:Mint);
         for(int i=0;i<2;++i)
         {
-            FName H=G.ComboOffers[i], M=G.ModOffers[i];
-            float x=564+i*320;
-            FString Label=H.IsNone()?TEXT("강화 완료"):G.Combo(H).DisplayName+TEXT(" +1   ")+Dollars(G.LevelPrice(H));
-            Btn(H.IsNone()?NAME_None:FName("upgrade"),i,Label,x,791,309,64,H.IsNone()?Well:0x205954,Mint,16);
+            const FName H=G.ComboOffers[i];
+            const FString Label=H.IsNone()?FString(TEXT("강화 완료")):G.Combo(H).DisplayName+TEXT(" +1   ")+Dollars(G.LevelPrice(H));
+            Btn(H.IsNone()?NAME_None:FName("upgrade"),i,Label,564+i*454,791,442,64,H.IsNone()?Well:0x205954,Mint,20);
+        }
+        Text(TEXT("족보 업그레이드"),1486,791,352,64,20,Muted);
+    }
+    if (Workshop || (Legacy && !ShowEvent))
+    {
+        for (int i=0;i<2;i++)
+        {
+            const FName M=G.ModOffers[i];
             FString Mod;
             if(M=="compress") Mod=TEXT("원하는 칸 삭제 5회");
-            else if(M=="inject" || M=="diamond_pack") Mod=M=="inject"?TEXT("세븐 팩 · 자유 추가 2회"):TEXT("다이아 팩 · 자유 추가 2회");
+            else if(M=="inject" || M=="diamond_pack") Mod=TEXT("자유 추가 2회");
             else if(!M.IsNone()) Mod=G.Enhancement(M).Label+((M=="foil" || M=="gold")?TEXT(" 무작위 2칸"):TEXT(" 무작위 1칸"));
             if(!M.IsNone()) Mod+=TEXT("   ")+Dollars(G.ModPrice(M));
-            Btn(M.IsNone()?NAME_None:FName("mod"),i,M.IsNone()?TEXT("개조 완료"):Mod,x+640,791,309,64,M.IsNone()?Well:0x243F62,0x91D7FF,16);
+            Btn(M.IsNone()?NAME_None:FName("mod"),i,M.IsNone()?TEXT("개조 완료"):Mod,566+i*420,893,402,82,M.IsNone()?Well:0x243F62,0x91D7FF,18);
         }
     }
-    if (!U.bEvents)
-    {
-        Btn("roll",0,TEXT("리롤  ")+Dollars(G.Price(2+G.Rerolls)),565,893,214,82,Steel,Pearl,20);
-        Btn("reels",0,TEXT("릴 커스텀"),797,893,294,82,Gold,Ink,22);
-    }
-    Text(TEXT("다음 목표  ")+ShortScore(G.ComputeTargetScore((G.BlindIndex+1)/3+1,(G.BlindIndex+1)%3)),1104,894,332,82,16,Muted);
-    Btn("next",0,TEXT("다음 블라인드"),1451,893,381,82,Mint,Ink,21);
+    else Text(TEXT("떠나면 이 노드로 돌아올 수 없습니다"),578,893,821,82,19,Muted,ETypeFace::Body,-1);
+    Btn("next",0,TEXT("경로로 복귀"),1451,893,381,82,Mint,Ink,21);
 }
 
 void FTable::MainMenu()
@@ -1226,7 +1351,21 @@ void FTable::MainMenu()
     const bool Valid=R && G.bHasSlot;
     Inset(456,521,1008,179);
     Btn(Valid?FName("resume"):NAME_None,0,TEXT("이어하기"),467,531,986,94,Valid?Mint:Steel,Valid?Ink:Muted,30);
-    const FString Info=Valid?FString(TEXT("ANTE "))+N(R->Ante)+TEXT("  ·  ")+R->BlindName+TEXT("  ·  ")+Dollars(R->Gold)+TEXT("  ·  카트리지 ")+N(R->ActiveBag.Num())+TEXT("개"):
+    FString Location;
+    if (Valid)
+    {
+        switch (R->GamePhase)
+        {
+        case ESlatroGamePhase::MapSelect: Location=TEXT("경로 선택"); break;
+        case ESlatroGamePhase::Reward: Location=TEXT("전투 보상"); break;
+        case ESlatroGamePhase::Shop: Location=TEXT("상점"); break;
+        case ESlatroGamePhase::Workshop: Location=TEXT("릴 작업장"); break;
+        case ESlatroGamePhase::Event: Location=TEXT("이벤트"); break;
+        case ESlatroGamePhase::HubShopAndEvents: Location=TEXT("정비소"); break;
+        default: Location=R->BlindName; break;
+        }
+    }
+    const FString Info=Valid?FString(TEXT("ANTE "))+N(R->Ante)+TEXT("  ·  ")+Location+TEXT("  ·  ")+Dollars(R->Gold)+TEXT("  ·  카트리지 ")+N(R->ActiveBag.Num())+TEXT("개"):
         G.bHasSlot?TEXT("저장된 게임을 읽을 수 없습니다"):TEXT("저장된 게임 없음");
     Text(Info,488,632,944,57,21,Valid?Mint:Muted);
     Btn("play",0,TEXT("새 게임"),456,719,1008,95,Gold,Ink,28);
@@ -1337,7 +1476,7 @@ void FTable::Dialog()
         Box(260,109,1400,91,Deck,8);
         Box(270,123,7,61,Gold,3);
         Bolt(278,951); Bolt(1640,951);
-        Text(Id=="hands"?TEXT("족보표"):Id=="reels"?(G.Phase==Phase::HubShopAndEvents?TEXT("릴 커스텀"):TEXT("릴 구성")):TEXT("조작법"),313,131,631,67,31,Gold,ETypeFace::Body,-1);
+        Text(Id=="hands"?TEXT("족보표"):Id=="reels"?(G.AtService(Phase::Workshop)?TEXT("릴 커스텀"):TEXT("릴 구성")):TEXT("조작법"),313,131,631,67,31,Gold,ETypeFace::Body,-1);
         Btn("close",0,TEXT("닫기  X"),1450,131,166,52);
         Box(300,211,1320,3,Steel);
         if (Id=="hands")
@@ -1361,12 +1500,12 @@ void FTable::Dialog()
         }
         else if (Id=="reels")
         {
-            const bool Edit=G.Phase==Phase::HubShopAndEvents;
+            const bool Edit=G.AtService(Phase::Workshop);
             int MaxLen=0;
             for(const auto& Strip:G.ReelStrips) MaxLen=FMath::Max(MaxLen,Strip.Num());
             const float Step=1212.f/FMath::Max(12,MaxLen);
             const float Cell=Step-6, FaceSize=FMath::Min(Cell-2,70.f);
-            Text(Edit?TEXT("바꿀 칸을 선택하세요   ·   릴당 5~20칸   ·   금색 점은 중앙 칸"):TEXT("금색 점은 중앙 칸   ·   정비소에서 편집 가능"),550,141,848,49,16,Muted);
+            Text(Edit?TEXT("바꿀 칸을 선택하세요   ·   릴당 5~20칸   ·   금색 점은 중앙 칸"):TEXT("금색 점은 중앙 칸   ·   작업장에서 편집 가능"),550,141,848,49,16,Muted);
             for(int r=0;r<5;r++)
             {
                 const auto& Strip=G.ReelStrips[r];
@@ -1491,7 +1630,7 @@ void FTable::Dialog()
                 TEXT("릴이 멈춘 뒤 Enter 또는 점수 정산 버튼으로 확정하세요. I로 전체 점수를 봅니다."),
                 TEXT("장착해야 발동합니다. 같은 카트리지는 합성하고 대장간에서 회로를 융합하세요. 등급 표시등은 일반 1칸, 고급 2칸, 희귀 3칸, 전설 4칸입니다."),
                 TEXT("스핀 후 정산 전에 티켓을 눌러 사용하세요. 보유 한도는 두 장입니다."),
-                TEXT("릴 커스텀에서 칸을 고른 뒤 심볼 교체·추가·삭제·강화 중 하나를 선택하고 적용하세요."),
+                TEXT("경로에서 상점을 선택해 구매하세요. 작업장에서는 릴을 편집하고 ?에서는 이벤트를 이용합니다."),
                 TEXT("TAB 속도 변경   /   M 소리   /   H 도움말   /   ESC 닫기 또는 게임 종료")
             };
             for (int i=0;i<7;i++)
@@ -1691,8 +1830,11 @@ int32 USlatroHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& Geo,
     // The procedural felt fills the viewport independently of cabinet aspect.
     D.Canvas=Child;
     D.Header();
-    D.Score();
-    if (Game->Phase==Phase::HubShopAndEvents) D.Hub(); else D.Machine();
+    if (Game->Phase==Phase::MapSelect || Game->IsService()) D.RouteStatus(); else D.Score();
+    if (Game->Phase==Phase::MapSelect) D.Board();
+    else if (Game->Phase==Phase::Reward) D.Rewards();
+    else if (Game->IsService()) D.Hub();
+    else D.Machine();
     D.Tray();
     if(bSettings || Modal=="reels") {Hits.Reset();return D.Z;}
     D.Dialog();
@@ -1708,7 +1850,7 @@ int32 USlatroHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& Geo,
         D.Text(Sample,334,381,1252,80,33,Gold,FTable::ETypeFace::Bold);
         D.Text(TEXT("가나다라마바사   ㄱㄴㄷ   ᄀᄂᄃ   한글   +25 칩   ×1.5 배수   $10   100%"),334,480,1252,68,24,Mint);
         D.Inset(344,576,1232,198);
-        D.Paragraph(TEXT("릴 커스텀에서 칸을 고른 뒤 심볼 교체·추가·삭제·강화 중 하나를 선택하고 적용하세요."),381,597,764,145,24,Pearl,3);
+        D.Paragraph(TEXT("경로에서 상점을 선택해 구매하세요. 작업장에서는 릴을 편집하고 ?에서는 이벤트를 이용합니다."),381,597,764,145,24,Pearl,3);
         D.Paragraph(Sample,1193,597,338,145,19,Muted,4);
     }
     return D.Z;

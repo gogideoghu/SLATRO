@@ -117,6 +117,7 @@ void USlatroGameSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     LoadProfile();
     // Initialize the drum window without touching progress on the title screen.
     StartNewRun();
+    if (bNoSave) EnterNode(0); // Existing isolated screen probes start inside a battle.
     bAtMenu=!bNoSave;
 }
 
@@ -229,7 +230,7 @@ void USlatroGameSubsystem::StartNewRun()
     MaxBagSlots=MaxStashSlots=4;
     MaxSpins=MaxNudges=4;
     Cleared=ExtraChips=ExtraMult=0;
-    AltarUseCount=Rerolls=Payout=Cursor=0;
+    AltarUseCount=Payout=Cursor=0;
     bDismantled=bOverkill=false;
     OwnedTickets.Reset(); OwnedVouchers.Reset(); ActiveBag.Reset(); StorageStash.Reset();
     ComboLevels.Reset(); JokerUpgradePurchases.Reset();
@@ -259,7 +260,8 @@ void USlatroGameSubsystem::StartNewRun()
             Pool.RemoveAtSwap(Pick);
         }
     }
-    StartBlind(0);
+    ReserveTickets.Reset();
+    OpenMap(1);
 }
 
 void USlatroGameSubsystem::StartBlind(int32 Index)
@@ -389,14 +391,13 @@ bool USlatroGameSubsystem::UseTicket(int32 Index)
         if (Id=="midas_ticket") Gold+=4;
     }
     OwnedTickets.RemoveAt(Index);
+    if (!ReserveTickets.IsEmpty())
+    {
+        OwnedTickets.Add(ReserveTickets[0]);
+        ReserveTickets.RemoveAt(0);
+    }
     if (!Early) ShowPreview();
     return Tell(Tickets->FindRow<FSlatroTicketRow>(Id,TEXT("Use"))->DisplayName+TEXT(" 사용"),true);
-}
-
-void USlatroGameSubsystem::ContinueRun()
-{
-    if (Phase==PhaseType::VictoryEndlessPrompt) ChangePhase(PhaseType::HubShopAndEvents);
-    else if (Phase==PhaseType::HubShopAndEvents) StartBlind(BlindIndex+1);
 }
 
 void USlatroGameSubsystem::UpdateRecords()

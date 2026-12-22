@@ -30,9 +30,44 @@ enum class ESlatroGamePhase : uint8
     Spinning,
     Nudging,
     Scoring,
-    HubShopAndEvents,
+    HubShopAndEvents UMETA(Hidden), // v1/v2 saves only
     GameOver,
-    VictoryEndlessPrompt
+    VictoryEndlessPrompt,
+    MapSelect,
+    Reward,
+    Shop,
+    Workshop,
+    Event
+};
+
+UENUM(BlueprintType)
+enum class ESlatroMapNodeType : uint8
+{
+    Battle, Elite, Shop, Workshop, Event, Boss
+};
+
+USTRUCT(BlueprintType)
+struct SLATRO_API FSlatroMapNode
+{
+    GENERATED_BODY()
+    UPROPERTY(SaveGame, BlueprintReadOnly) int32 Floor = 1;
+    UPROPERTY(SaveGame, BlueprintReadOnly) ESlatroMapNodeType Type = ESlatroMapNodeType::Battle;
+    UPROPERTY(SaveGame, BlueprintReadOnly) TArray<int32> Next;
+};
+
+USTRUCT(BlueprintType)
+struct SLATRO_API FSlatroRoute
+{
+    GENERATED_BODY()
+    // Array indices are stable node IDs. The path includes the current node.
+    UPROPERTY(SaveGame, BlueprintReadOnly) TArray<FSlatroMapNode> Nodes;
+    UPROPERTY(SaveGame, BlueprintReadOnly) int32 Current = INDEX_NONE;
+    UPROPERTY(SaveGame, BlueprintReadOnly) TArray<int32> Path;
+    void Generate(int32 Seed);
+    bool Valid() const;
+    bool CanEnter(int32 Id) const;
+    void TraceTo(int32 Id);
+    bool SameAs(const FSlatroRoute& Other) const;
 };
 
 UENUM(BlueprintType)

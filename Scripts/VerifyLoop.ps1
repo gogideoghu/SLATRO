@@ -29,3 +29,9 @@ function Invoke-SlatroProof([string]$mode, [int]$height) {
 # The four sessions share only this run's QA slots. Each opens a new game process.
 foreach ($mode in 'CycleBoss','CycleEvents','CycleOver','CycleCheck') { Invoke-SlatroProof $mode 720 }
 foreach ($height in 720,1080) { Invoke-SlatroProof 'ScoreProof' $height }
+# Reopen the same run before buying, after buying and after leaving the shop.
+foreach ($height in 720,1080) {
+    foreach ($mode in 'MapStart','MapBuy','MapLeave','MapResume') {
+        Invoke-SlatroProof $mode $height
+    }
+}

@@ -467,6 +467,7 @@ void USlatroGameSubsystem::AdvanceScore()
 
 void USlatroGameSubsystem::FinishScore()
 {
+    if (Phase!=ESlatroGamePhase::Scoring && Phase!=ESlatroGamePhase::Ready && Phase!=ESlatroGamePhase::Nudging) return;
     if (RoundScore>=TargetScore)
     {
         bOverkill=SpinsLeft>=2;
@@ -485,8 +486,7 @@ void USlatroGameSubsystem::FinishScore()
         ++Cleared;
         if (BlindIndex%3==2) ++MaxBagSlots;
         UpdateRecords();
-        GenerateHubOffers(true);
-        ChangePhase(BlindIndex==8 ? ESlatroGamePhase::VictoryEndlessPrompt : ESlatroGamePhase::HubShopAndEvents);
+        CompleteNode();
     }
     else if(SpinsLeft<=0) { RecordResult(false); ChangePhase(ESlatroGamePhase::GameOver); }
     else ChangePhase(ESlatroGamePhase::Ready);

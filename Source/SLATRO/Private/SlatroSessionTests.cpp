@@ -24,6 +24,8 @@ void USlatroHUDWidget::TestSession()
     };
     auto Finish=[&]()
     {
+        if (SessionMode.ToString().StartsWith(TEXT("Map")))
+            Expect(!bLayoutWarning,TEXT("map session text bounds and minimum size"));
         UE_LOG(LogTemp,Display,TEXT("SLATRO SESSION %s errors=%d"),*SessionMode.ToString(),SessionErrors);
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(SessionMode.ToString()+(SessionErrors?TEXT("Fail.png"):TEXT("Pass.png"))),true,false);
         SessionMode="EndQA";
@@ -72,6 +74,158 @@ void USlatroHUDWidget::TestSession()
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(Name+TEXT(".png")),true,false);
         UE_LOG(LogTemp,Display,TEXT("SLATRO SNAP %s | phase %d, gold %d, score %.17g, hits %d"),*Name,int(Game->Phase),Game->Gold,Game->RoundScore,Hits.Num());
     };
+    if (SessionMode.ToString().StartsWith(TEXT("Map")))
+    {
+        using Node=ESlatroMapNodeType;
+        const Node Types[]={Node::Battle,Node::Shop,Node::Elite,Node::Workshop,Node::Event,Node::Boss};
+        auto FindPath=[&](const FSlatroRoute& Route)
+        {
+            TArray<int32> Path;
+            TFunction<bool(int32)> Walk=[&](int32 Id)
+            {
+                const auto& N=Route.Nodes[Id];
+                if (N.Type!=Types[Path.Num()]) return false;
+                Path.Add(Id);
+                if (N.Floor==6) return true;
+                for (int32 To:N.Next) if (Walk(To)) return true;
+                Path.Pop();
+                return false;
+            };
+            for (int32 i=0;i<Route.Nodes.Num() && Route.Nodes[i].Floor==1;++i) if (Walk(i)) break;
+            return Path;
+        };
+        auto Enter=[&](int32 Floor)
+        {
+            const auto Path=FindPath(G.Route);
+            if (Path.Num()!=6) {Expect(false,TEXT("missing test path"));return;}
+            Click("node",Path[Floor-1]);
+        };
+        auto Snapshot=[&]()
+        {
+            const auto* R=G.SavedRun.Get();
+            return R && R->Version==3 && R->Route.SameAs(G.Route) && R->GamePhase==G.Phase &&
+                R->Gold==G.Gold && R->Offers==G.Offers && R->PurchasedMask==G.PurchasedMask &&
+                R->RewardChoices==G.RewardChoices && R->Seed==G.Dice.GetCurrentSeed();
+        };
+        if (SessionMode=="MapStart")
+        {
+            switch(SessionStep++)
+            {
+            case 0:
+                if (G.bHasSlot) G.DeleteRun();
+                for (int32 Seed=1;Seed<=512;++Seed)
+                {
+                    FSlatroRoute A,B;
+                    A.Generate(Seed); B.Generate(Seed);
+                    if (!A.Valid() || !A.SameAs(B)) {Expect(false,TEXT("invalid map seed"));break;}
+                }
+                break;
+            case 1: Click("play"); break;
+            case 2:
+                Expect(G.Phase==Phase::MapSelect && Snapshot(),TEXT("new run opens saved map"));
+                for (int32 Seed=1;Seed<=10000;++Seed)
+                {
+                    G.Route.Generate(Seed);
+                    if (FindPath(G.Route).Num()==6) break;
+                }
+                G.Gold=70;
+                G.SaveRun(); break;
+            case 3: Shot(TEXT("MapFirst"));break;
+            case 4: Enter(1);break;
+            case 5:
+                Expect(G.Phase==Phase::Ready && Snapshot(),TEXT("entered first battle"));
+                G.RoundScore=G.TargetScore; G.FinishScore(); break;
+            case 6:
+                Expect(G.Phase==Phase::Reward && G.RewardChoices.Num()==3 && Snapshot(),TEXT("saved 3 choices"));
+                Shot(TEXT("MapReward"));break;
+            case 7: Click("reward",1);break;
+            case 8:
+                Expect(G.ActiveBag.Num()==1 && G.Phase==Phase::MapSelect && Snapshot() && !G.ClaimReward(1),TEXT("one claim"));
+                Shot(TEXT("MapBranch")); break;
+            case 9: Enter(2);break;
+            case 10:
+                Expect(G.Phase==Phase::Shop && Snapshot() && G.Offers.Num()==8 && G.PurchasedMask==0 &&
+                    G.ComboOffers.Num()==2 && !G.EditReel(0,0,"cut",NAME_None),TEXT("five cartridge shop"));
+                Shot(TEXT("MapShop"));break;
+            default: Finish();
+            }
+        }
+        else if (SessionMode=="MapBuy" || SessionMode=="MapLeave")
+        {
+            const bool Purchase=SessionMode=="MapBuy";
+            switch (SessionStep++)
+            {
+            case 0: Click("resume");break;
+            case 1:
+                Expect(G.Phase==Phase::Shop && Snapshot() && G.Offers.Num()==8 && G.Sold(4)!=Purchase,TEXT("cold stock and wallet"));
+                if (Purchase) Click("buy",4);
+                else Shot(TEXT("MapSold"));
+                break;
+            case 2:
+                Expect(G.Phase==Phase::Shop && G.Sold(4) && !G.Buy(4) && Snapshot(),TEXT("fifth slot locked after purchase"));
+                if (!Purchase) Click("next");
+                break;
+            case 3:
+                if (!Purchase) Expect(G.Phase==Phase::MapSelect && Snapshot() && G.Route.Path.Num()==2,TEXT("map exit saved"));
+                break;
+            default: Finish();
+            }
+        }
+        else if (SessionMode=="MapResume")
+        {
+            switch (SessionStep++)
+            {
+            case 0: Click("resume");break;
+            case 1:
+                Expect(G.Phase==Phase::MapSelect && G.Route.Path.Num()==2 && Snapshot(),TEXT("cold branch resume"));
+                Enter(3);break;
+            case 2:
+                Expect(G.Phase==Phase::Ready && G.BlindIndex==1,TEXT("elite ready"));
+                G.RoundScore=G.TargetScore; G.FinishScore();break;
+            case 3:
+                Expect(Snapshot() && G.OwnedTickets.Num()==1 && G.RewardChoices.Num()==3 &&
+                    !G.RewardChoices.ContainsByPredicate([&](FName Id){return G.Joker(Id).Tier()==ESlatroRarity::Common;}),TEXT("elite reward"));
+                Shot(TEXT("MapElite"));break;
+            case 4: Click("skip");break;
+            case 5: Expect(!G.ClaimReward(-1) && Snapshot(),TEXT("no double skip"));Enter(4);break;
+            case 6: Shot(TEXT("MapWorkshop"));break;
+            case 7: Click("reels");break;
+            case 8: Expect(Modal=="reels" && G.Phase==Phase::Workshop,TEXT("workshop editor"));Click("close");break;
+            case 9: Click("next");break;
+            case 10: Enter(5);break;
+            case 11:
+                Expect(G.Phase==Phase::Event && G.ActiveEventStations.Num()==2 && Snapshot(),TEXT("event"));
+                Shot(TEXT("MapEvent"));break;
+            case 12: Click("next");break;
+            case 13: Shot(TEXT("MapBoss"));break;
+            case 14: Enter(6);break;
+            case 15:
+                Expect(G.Phase==Phase::Ready && G.BlindIndex==2,TEXT("boss ready"));
+                G.RoundScore=G.TargetScore; G.FinishScore();break;
+            case 16:
+                Expect(G.Ante==2 && G.Phase==Phase::MapSelect && G.Route.Valid() && G.Route.Path.IsEmpty() &&
+                    G.MaxBagSlots==5 && Snapshot() && !bLayoutWarning,TEXT("all nodes, bounds, next ante"));
+                Shot(TEXT("MapAnte2"));break;
+            default: Finish();
+            }
+        }
+        else if (SessionMode=="MapLegacy")
+        {
+            switch (SessionStep++)
+            {
+            case 0: Expect(G.SavedRun && G.SavedRun->Version==2,TEXT("real stage one file"));Click("resume");break;
+            case 1:
+                Expect(Snapshot() && G.Route.Valid() && G.Route.Path.Num()==6 && G.MaxBagSlots==5 &&
+                    G.Phase==Phase::HubShopAndEvents && G.Offers.Num()==8 && G.AltarUseCount==1 &&
+                    G.ActiveBag.Num()==2 && G.ActiveBag[0].IsFused(),TEXT("real legacy service retained"));
+                Shot(TEXT("MapMigration"));break;
+            case 2: Click("next");break;
+            case 3: Expect(Snapshot() && G.Phase==Phase::MapSelect && G.Ante==2 && G.MaxBagSlots==5,TEXT("legacy boss paid once"));break;
+            default: Finish();
+            }
+        }
+        return;
+    }
     if(SessionMode.ToString().StartsWith(TEXT("Cycle")))
     {
         auto Press=[&](FKey Key,bool Repeat=false)
@@ -100,6 +254,7 @@ void USlatroHUDWidget::TestSession()
                 G.SaveSettings();Mixer->Apply(Settings);break;
             case 1: Click("play");break;
             case 2:
+                G.Route.TraceTo(G.Route.Nodes.Num()-1);
                 G.StartBlind(2); G.Gold=90;
                 for(auto& Strip:G.ReelStrips) for(auto& F:Strip) F.SymbolId="seven";
                 G.AddCard("lucky_seven"); G.AddCard("chain_reactor");
@@ -133,12 +288,20 @@ void USlatroHUDWidget::TestSession()
                 break;
             case 8:
                 Expect(FX->AuditMask && FX->AuditMask->Load()==28,TEXT("audio thread retained latest three"));
-                Expect(G.Phase==Phase::HubShopAndEvents && G.MaxBagSlots==5 && G.RunSpins==1 &&
+                Expect(G.Phase==Phase::MapSelect && G.Ante==2 && G.Route.Valid() && G.MaxBagSlots==5 && G.RunSpins==1 &&
                    G.ScoredSpinsThisRound==1 && G.LastGain>double(MAX_int64) && G.Records.BestSpinScore>=G.LastGain,
                    TEXT("boss clear grants one slot and uncapped high score"));
                 Shot(TEXT("LargeScore"));break;
             case 9:
             {
+                int32 Id=INDEX_NONE;
+                for (int Seed=1;Seed<=100 && Id==INDEX_NONE;++Seed)
+                {
+                    G.Route.Generate(Seed);
+                    Id=G.Route.Nodes.IndexOfByPredicate([](const auto& N){return N.Type==ESlatroMapNodeType::Event;});
+                }
+                G.Route.TraceTo(Id);
+                G.Phase=Phase::Event;
                 G.ActiveEventStations={"fusion_forge","upgrade_altar"};
                 Expect(G.ActiveBag.Num()==2 && G.UseFusionForge(G.ActiveBag[0].InstanceUid,G.ActiveBag[1].InstanceUid),TEXT("fusion"));
                 const FGuid Card=G.AddCard("classic");
@@ -166,9 +329,9 @@ void USlatroHUDWidget::TestSession()
             case 1: Click("resume");break;
             case 2:
             {
-                const bool Restored=!G.bAtMenu && G.MaxBagSlots==5 && G.Phase==Phase::HubShopAndEvents &&
+                const bool Restored=!G.bAtMenu && G.MaxBagSlots==5 && G.AtService(Phase::Event) &&
                     G.ActiveBag.Num()==2 && G.ActiveBag[0].IsFused() && G.ActiveBag[0].Abilities[0].Level==10 &&
-                    G.ActiveBag[1].Abilities[0].Level==2 && G.AltarUseCount==1 && G.RoundScore>double(MAX_int64) &&
+                    G.ActiveBag[1].Abilities[0].Level==2 && G.AltarUseCount==1 && G.RunBest>double(MAX_int64) &&
                     G.ActiveEventStations.Contains("fusion_forge") && G.ActiveEventStations.Contains("upgrade_altar");
                 Expect(Restored,TEXT("cold restore boss, score, fusion, altar"));
                 if(!Restored) {Finish(); break;}
@@ -204,7 +367,7 @@ void USlatroHUDWidget::TestSession()
                 Expect(Restored,TEXT("cold restore curse, dismantle, station locks and combo reward"));
                 if(!Restored) {Finish();break;}
                 Expect(!G.UseDismantleBench(G.ActiveBag[0].InstanceUid,false),TEXT("no second dismantle after reload"));
-                G.StartBlind(3); G.SpinsLeft=1; G.TargetScore=1.e30;
+                G.Route.TraceTo(0); G.ActiveEventStations.Reset(); G.StartBlind(3); G.SpinsLeft=1; G.TargetScore=1.e30;
                 for(auto& Strip:G.ReelStrips) for(auto& Cell:Strip) Cell.SymbolId="lemon";
                 break;
             }
@@ -271,7 +434,7 @@ void USlatroHUDWidget::TestSession()
                 };
                 for (const auto& C:Cases)
                 {
-                    G.StartNewRun();
+                    G.StartNewRun(); G.EnterNode(0);
                     G.ReelIndices.Init(0,5);
                     G.UsedNudges=G.SpinsLeft=2;
                     for (int32 r=0;r<5;++r)
@@ -298,7 +461,7 @@ void USlatroHUDWidget::TestSession()
                     }
                     Expect(Ok,*FString(TEXT("cartridge ")).Append(C.Id.ToString()));
                 }
-                G.StartNewRun(); G.Dice.Initialize(51);break;
+                G.StartNewRun(); G.EnterNode(0); G.Dice.Initialize(51);break;
             }
             case 1: Shot(TEXT("BayEmpty"));break;
             case 2:
@@ -332,8 +495,8 @@ void USlatroHUDWidget::TestSession()
                 Expect(SeatPhase()==1.f,TEXT("cartridge latched")); Shot(TEXT("BayFull"));break;
             case 14:
                 G.Gold=60;
-                G.GenerateHubOffers(true);
-                G.Offers[0]="fusion_reactor"; G.Offers[1]="minimalist"; G.Offers[2]="neon_overdrive"; G.Offers[3]="stash_hoarder";
+                G.Phase=Phase::HubShopAndEvents; G.GenerateHubOffers();
+                G.Offers[0]="fusion_reactor"; G.Offers[1]="minimalist"; G.Offers[2]="neon_overdrive"; G.Offers[3]="stash_hoarder"; G.Offers[4]="lemon_zest";
                 G.ActiveEventStations={"fusion_forge","upgrade_altar"};
                 G.ChangePhase(Phase::HubShopAndEvents);break;
             case 15: Shot(TEXT("BayShopTip"));break;
@@ -361,11 +524,12 @@ void USlatroHUDWidget::TestSession()
                 Shot(TEXT("BayReduced"));break;
             case 33:
                 G.Notice.Reset();
+                G.PurchasedMask=0;
                 G.ActiveBag.Reset();
                 for (FName Id:{FName("piggy_bank"),FName("neighbor_match"),FName("minimalist"),FName("glass_alchemist"),FName("foil_collector")})
                     G.AddCard(Id);
                 Page=0;
-                G.Offers[0]="clover_coin"; G.Offers[1]="odd_reels"; G.Offers[2]="debt_collector"; G.Offers[3]="midas_touch";
+                G.Offers[0]="clover_coin"; G.Offers[1]="odd_reels"; G.Offers[2]="debt_collector"; G.Offers[3]="midas_touch"; G.Offers[4]="left_anchor";
                 Shot(TEXT("BayTiers"));break;
             case 34:
                 G.ActiveBag.Reset();
@@ -382,23 +546,23 @@ void USlatroHUDWidget::TestSession()
             {
                 const int Batch=SessionStep-39;
                 const auto Items=G.Jokers->GetRowNames();
-                const bool bTray=Batch>=15;
-                const int32 First=(Batch%15)*4;
-                if(Batch>=30 || Items.Num()!=60)
+                const bool bTray=Batch>=12;
+                const int32 First=(Batch%12)*5;
+                if(Batch>=24 || Items.Num()!=60)
                 {
                     Expect(Items.Num()==60 && !bLayoutWarning,TEXT("60 shop and tray entries, text bounds and minimum size"));
                     Finish();break;
                 }
                 G.Notice.Reset();
                 Page=0;
-                G.MaxBagSlots=4;
+                G.MaxBagSlots=5;
                 G.ActiveBag.Reset();
-                for(int i=0;i<4;i++)
+                for(int i=0;i<5;i++)
                 {
                     G.Offers[i]=Items[First+i];
                     if (bTray) G.AddCard(G.Offers[i]);
                 }
-                Shot(FString(bTray?TEXT("BayTray"):TEXT("BayOffers"))+FString::Printf(TEXT("%02d"),Batch%15+1));break;
+                Shot(FString(bTray?TEXT("BayTray"):TEXT("BayOffers"))+FString::Printf(TEXT("%02d"),Batch%12+1));break;
             }
             }
             return;
@@ -414,7 +578,7 @@ void USlatroHUDWidget::TestSession()
             {
                 FApp::SetFixedDeltaTime(1./30.);
                 FApp::SetUseFixedTimeStep(true);
-                G.StartNewRun();
+                G.StartNewRun(); G.EnterNode(0);
                 G.Speed=Mode==0?1.f:Mode==1?4.f:2.f;
                 bReducedMotion=Mode==2;
                 G.Settings->bInstantSpin=Mode!=2;
@@ -445,7 +609,7 @@ void USlatroHUDWidget::TestSession()
         switch(SessionStep++)
         {
         case 0:
-            G.StartNewRun();
+            G.StartNewRun(); G.EnterNode(0);
             G.Dice.Initialize(51);
             G.Records.BestSpinScore=1.23e22;
             G.Records.BestAnte=8;
@@ -510,7 +674,7 @@ void USlatroHUDWidget::TestSession()
         case 16:
             if(G.Phase==Phase::Scoring) {--SessionStep;break;}
             Expect(G.RoundScore>0 && G.RoundScore==G.LastGain && G.ScoredSpinsThisRound==1,TEXT("result updated once"));
-            G.StartNewRun();G.BlindName=TEXT("보스 블라인드 · 가장자리 봉쇄");
+            G.StartNewRun(); G.EnterNode(0);G.BlindName=TEXT("보스 블라인드 · 가장자리 봉쇄");
             G.RoundScore=1234567; G.TargetScore=7654321; G.Records.BestSpinScore=7654321;
             break;
         case 17: Shot(TEXT("ScoreNormal"));break;
@@ -534,7 +698,7 @@ void USlatroHUDWidget::TestSession()
         case 25:
             Shot(TEXT("ScoreResized"));break;
         case 26:
-            G.StartNewRun();G.TargetScore=999999;
+            G.StartNewRun(); G.EnterNode(0);G.TargetScore=999999;
             // A known five-lemon jackpot must award exactly 240 x 12, once.
             for(auto& Strip:G.ReelStrips) for(auto& Cell:Strip) Cell.SymbolId="lemon";
             G.Speed=2.f;
@@ -596,7 +760,8 @@ void USlatroHUDWidget::TestSession()
         case 6: Mixer->AuditMix(); Expect(S.bMuted,TEXT("mute"));Click("sound");break;
         case 7: Click("done"); break;
         case 8: Click("play");break;
-        case 9: Expect(!G.bAtMenu && G.Gold==6 && G.SavedRun,TEXT("new run")); Click("lever");break;
+        case 9: Expect(!G.bAtMenu && G.Gold==6 && G.SavedRun,TEXT("new run")); Click("node",0);SessionStep=100;break;
+        case 100: Click("lever"); SessionStep=10;break;
         case 10: Expect(G.Phase==Phase::Nudging && G.SavedRun && G.SavedRun->SpinsLeft==3,TEXT("spin")); Click("menu");break;
         case 11: Expect(G.bAtMenu && G.SavedRun && G.SavedRun->GamePhase==Phase::Nudging,TEXT("menu after save"));Click("resume");break;
         case 12:
@@ -604,8 +769,8 @@ void USlatroHUDWidget::TestSession()
             G.RoundScore=G.TargetScore-1;
             Click("settle"); break;
         case 13:
-            Expect(G.RoundScore>=G.TargetScore && G.SavedRun && G.SavedRun->RoundScore==G.RoundScore && G.SavedRun->GamePhase==Phase::HubShopAndEvents && G.SavedRun->Offers.Num()==7,TEXT("settle and clear autosave"));
-            G.StartBlind(4); G.Gold=100;
+            Expect(G.RoundScore>=G.TargetScore && G.SavedRun && G.SavedRun->RoundScore==G.RoundScore && G.SavedRun->GamePhase==Phase::Reward && G.SavedRun->RewardChoices.Num()==3,TEXT("settle and clear autosave"));
+            G.ClaimReward(-1); G.StartBlind(4); G.MigrateRoute(443); G.Gold=100;
             G.AddCard("compound_wizard");
             if(!G.ActiveBag.IsEmpty())
             {
@@ -615,12 +780,12 @@ void USlatroHUDWidget::TestSession()
             }
             G.StorageStash.Add(G.CreateJokerInstance("lemon_battery"));
             G.OwnedTickets={"golden_lever"}; G.ComboLevels.Add("pair",3);
-            G.GenerateHubOffers(true); G.ChangePhase(Phase::HubShopAndEvents);
+            G.Phase=Phase::HubShopAndEvents; G.GenerateHubOffers(); G.ChangePhase(Phase::HubShopAndEvents);
             break;
-        case 14: Click("roll");break;
-        case 15: Expect(G.Gold==98 && G.SavedRun && G.SavedRun->Rerolls==1,TEXT("reroll autosave"));Click("buy");break;
+        case 14: Expect(G.Offers.Num()==8 && G.SavedRun && G.SavedRun->Offers==G.Offers,TEXT("stock autosave"));break;
+        case 15: Click("buy");break;
         case 16:
-            Expect(G.Gold<98 && G.SavedRun && G.SavedRun->Gold==G.Gold,TEXT("buy autosave"));
+            Expect(G.Gold<100 && G.SavedRun && G.SavedRun->Gold==G.Gold,TEXT("buy autosave"));
             while(G.ReelStrips[4].Num()<20) G.ReelStrips[4].Add(FReelCell(G.ReelStrips[4][1]));
             G.ReelStrips[4][19].EnhancementId="gold";
             G.ReelStrips[4][19].SymbolId="seven";
@@ -663,7 +828,7 @@ void USlatroHUDWidget::TestSession()
     case 3: Click("close");break;
     case 4: Click("resume");break;
     case 5:
-        Expect(!G.bAtMenu && G.SavedRun && G.Phase==Phase::HubShopAndEvents && G.Gold==224 && G.LuckMeter==55 && G.GambleUses==1 && G.Rerolls==1 &&
+        Expect(!G.bAtMenu && G.SavedRun && G.Phase==Phase::HubShopAndEvents && G.Gold==224 && G.LuckMeter==55 && G.GambleUses==1 && G.Sold(0) &&
             G.Offers==G.SavedRun->Offers && G.ActiveEventStations==G.SavedRun->ActiveEventStations && G.Dice.GetCurrentSeed()==G.SavedRun->Seed,TEXT("hub and RNG"));
         Expect(G.AltarUseCount==1 && G.ComboLevels.FindRef("pair")==3 && G.OwnedVouchers.Contains("vip_discount") && G.OwnedTickets.Contains("golden_lever"),TEXT("events and inventory"));
         Expect(G.StorageStash.Num()==1 && !G.ActiveBag.IsEmpty() && G.ActiveBag[0].bIsCursed && G.ActiveBag[0].Abilities.Num()==2 &&
@@ -681,7 +846,8 @@ void USlatroHUDWidget::TestSession()
             UGameplayStatics::DoesSaveGameExist(G.Slot(TEXT("HighScore")),0) && UGameplayStatics::DoesSaveGameExist(G.Slot(TEXT("UserSettings")),0),TEXT("game over, pending writes, persistent slots"));
         Click("menu");break;
     case 13: Expect(G.bAtMenu,TEXT("return from game over")); Click("play");break;
-    case 14: Click("lever");break;
+    case 14: Click("node",0);SessionStep=101;break;
+    case 101: Click("lever");SessionStep=15;break;
     case 15: Click("settle"); Act("menu"); break;
     case 16: Expect(G.bAtMenu && G.SavedRun && G.SavedRun->RoundScore>0,TEXT("menu during scoring"));Click("play");break;
     case 17: Click("restart");break;

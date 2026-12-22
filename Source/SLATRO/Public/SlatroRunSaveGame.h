@@ -38,7 +38,10 @@ public:
     UPROPERTY(SaveGame) int32 ExtraChips;
     UPROPERTY(SaveGame) int32 ExtraMult;
     UPROPERTY(SaveGame) int32 Boost;
-    UPROPERTY(SaveGame) int32 Rerolls;
+    UPROPERTY(SaveGame) FSlatroRoute Route;
+    UPROPERTY(SaveGame) TArray<FName> RewardChoices;
+    UPROPERTY(SaveGame) TArray<FName> ReserveTickets;
+    UPROPERTY(SaveGame) int32 PurchasedMask = 0;
     UPROPERTY(SaveGame) int32 AltarUseCount;
     UPROPERTY(SaveGame) int32 LuckMeter;
     UPROPERTY(SaveGame) int32 SampleCount;

@@ -232,7 +232,7 @@ void USlatroHUDWidget::PhaseChanged(EPlay Phase)
     }
     if (Phase==EPlay::Ready && Game->Boss!=ESlatroBossGimmick::None && Game->Hand.IsNone())
         FX->Play(Sfx::BossIntro);
-    if (LastPhase==EPlay::Scoring && (Phase==EPlay::HubShopAndEvents || Phase==EPlay::VictoryEndlessPrompt))
+    if (LastPhase==EPlay::Scoring && (Phase==EPlay::Reward || Phase==EPlay::MapSelect || Phase==EPlay::VictoryEndlessPrompt))
         FX->Play(Sfx::WinBlind);
     if (Phase==EPlay::GameOver) FX->Play(Sfx::Fail);
     LastPhase=Phase;
@@ -317,7 +317,7 @@ void USlatroHUDWidget::NativeTick(const FGeometry& Geometry,float Delta)
         if(Crossed(9))
         {
             ResetSelection();
-            Game->GenerateHubOffers(true);
+            Game->Phase=EPlay::HubShopAndEvents; Game->GenerateHubOffers();
             Game->Offers[0]="stash_hoarder"; Game->Offers[1]="neon_overdrive";
             Game->Offers[2]="compound_wizard"; Game->Offers[3]="curse_eater";
             Game->ChangePhase(EPlay::HubShopAndEvents);
@@ -491,10 +491,15 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
     if (Action=="bag" || Action=="stash") { bStash=Action=="stash"; Page=0; return; }
     if (Action=="page") { Page=Index; return; }
     if (Action=="shop" || Action=="events") { bEvents=Action=="events"; return; }
-    if (Action=="roll") { if (G.Reroll()) FX->Play(Sfx::Nudge); return; }
+    if (Action=="node") { if (G.EnterNode(Index)) FX->Play(Sfx::UIClick); return; }
+    if (Action=="reward" || Action=="skip")
+    {
+        if (G.ClaimReward(Action=="skip"?INDEX_NONE:Index)) FX->Play(Sfx::Buy);
+        return;
+    }
     if (Action=="buy")
     {
-        const bool Dupe=Index<4 && G.Offers.IsValidIndex(Index) && G.UpgradeLevel(G.Offers[Index])>0;
+        const bool Dupe=Index<5 && G.Offers.IsValidIndex(Index) && G.UpgradeLevel(G.Offers[Index])>0;
         const int Before=G.ActiveBag.Num();
         if (G.Buy(Index))
         {
@@ -555,7 +560,7 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
     if (Action=="station")
     {
         ResetSelection();
-        if (G.Phase!=EPlay::HubShopAndEvents || !G.ActiveEventStations.IsValidIndex(Index)) return;
+        if (!G.AtService(EPlay::Event) || !G.ActiveEventStations.IsValidIndex(Index)) return;
         StationId=G.ActiveEventStations[Index];
         Modal="station";
         return;
@@ -679,7 +684,7 @@ FReply USlatroHUDWidget::NativeOnKeyDown(const FGeometry& Geo,const FKeyEvent& E
     {
         if (Game->Phase==EPlay::GameOver) Act("restart");
         else if (Game->Phase==EPlay::Nudging) Act("settle");
-        else if(Game->Phase==EPlay::HubShopAndEvents || Game->Phase==EPlay::VictoryEndlessPrompt) Act("next");
+        else if(Game->IsService() || Game->Phase==EPlay::VictoryEndlessPrompt) Act("next");
     }
     else if (K==EKeys::Left) KeyboardReel=(KeyboardReel+4)%5;
     else if (K==EKeys::Right) KeyboardReel=(KeyboardReel+1)%5;
@@ -768,7 +773,7 @@ void USlatroHUDWidget::CheckPlay()
         {
         case 0:
         {
-            Game->StartNewRun();
+            Game->StartNewRun(); Game->EnterNode(0);
             Game->AddCard("lemon_battery");
             Game->ActiveBag[0].Abilities[0].Level=2;
             Game->AddCard("compound_wizard");
@@ -793,7 +798,7 @@ void USlatroHUDWidget::CheckPlay()
             if (Modal!="card") { UE_LOG(LogTemp,Error,TEXT("Part click blocked by hover")); }
             Shot(TEXT("HoverDialog")); break;
         case 10:
-            ResetSelection(); Game->GenerateHubOffers(true);
+            ResetSelection(); Game->Phase=EPlay::HubShopAndEvents; Game->GenerateHubOffers();
             Game->Gold=50;
             Game->Offers[0]="lemon_battery"; Game->Offers[3]="compound_wizard";
             Game->ChangePhase(EPlay::HubShopAndEvents); break;
@@ -805,7 +810,7 @@ void USlatroHUDWidget::CheckPlay()
             Shot(TEXT("HoverShop")); break;
         case 15: Click("buy",0); break;
         case 16:
-            if(Game->UpgradeLevel("lemon_battery")!=3 || !Game->Offers[0].IsNone()) { UE_LOG(LogTemp,Error,TEXT("Purchase blocked")); }
+            if(Game->UpgradeLevel("lemon_battery")!=3 || !Game->Sold(0)) { UE_LOG(LogTemp,Error,TEXT("Purchase blocked")); }
             Shot(TEXT("HoverSold")); break;
         case 17: Click("card",0,true); break;
         case 18: Shot(TEXT("HoverUpgraded")); break;
@@ -821,7 +826,7 @@ void USlatroHUDWidget::CheckPlay()
         switch(CheckIndex++)
         {
         case 0:
-            Game->StartNewRun();
+            Game->StartNewRun(); Game->EnterNode(0);
             Game->MaxBagSlots=5;
             Game->AddCard("blueprint");
             Game->AddCard("all_in_jackpot");
@@ -864,7 +869,7 @@ void USlatroHUDWidget::CheckPlay()
             if(!bReducedMotion) { UE_LOG(LogTemp,Error,TEXT("Reduce motion click failed")); }
             Click("help",0); break;
         case 3: Shot(TEXT("LayoutHelp")); break;
-        case 4: Click("close",0); Game->GenerateHubOffers(true); Game->ChangePhase(EPlay::HubShopAndEvents); break;
+        case 4: Click("close",0); Game->Phase=EPlay::HubShopAndEvents; Game->GenerateHubOffers(); Game->ChangePhase(EPlay::HubShopAndEvents); break;
         case 5: Shot(TEXT("LayoutShop")); break;
         case 6: Click("reels",0); break;
         case 7: Click("pickcell",0); break;
@@ -905,15 +910,15 @@ void USlatroHUDWidget::CheckPlay()
     case 7: Act("settle"); NextCheck=Clock+1.78f; break;
     case 8: Shot(TEXT("Jackpot")); NextCheck=Clock+1.2f; break;
     case 9:
-        if (Game->Phase!=EPlay::HubShopAndEvents || Game->Gold!=6+Game->Payout) { UE_LOG(LogTemp,Error,TEXT("Hub payout failed")); Act("exit"); return; }
-        Shot(TEXT("Shop")); break;
+        if (Game->Phase!=EPlay::Reward || Game->Gold!=6+Game->Payout) { UE_LOG(LogTemp,Error,TEXT("Hub payout failed")); Act("exit"); return; }
+        Game->ClaimReward(0); Game->Phase=EPlay::HubShopAndEvents; Game->GenerateHubOffers(); Shot(TEXT("Shop")); break;
     case 10: Game->Gold=50; Act("buy",0); Act("buy",1); Act("buy",2); Act("buy",3); Act("events"); Game->Notice.Reset(); break;
     case 11: Shot(TEXT("Events")); break;
     case 12: Act("station",0); Act("card",0); break;
     case 13: Shot(TEXT("Station")); break;
     case 14: ResetSelection(); Act("next"); Act("hands"); break;
     case 15: Shot(TEXT("Hands")); break;
-    case 16: ResetSelection(); Game->StartNewRun(); Act("reels"); break;
+    case 16: ResetSelection(); Game->StartNewRun(); Game->EnterNode(0); Act("reels"); break;
     case 17: Shot(TEXT("Reels")); break;
     case 18: ResetSelection(); Game->AddCard("classic"); Game->AddCard("lucky_seven"); Game->AddCard("blueprint"); Game->OwnedTickets.Add("golden_lever"); Game->StartBlind(2); break;
     case 19: Shot(TEXT("Boss")); break;
@@ -923,7 +928,7 @@ void USlatroHUDWidget::CheckPlay()
     case 23: Shot(TEXT("Endless")); break;
     case 24:
     {
-        Game->StartNewRun();
+        Game->StartNewRun(); Game->EnterNode(0);
         Game->AddCard("lemon_battery");
         Game->AddCard("vampire_reel");
         Game->ActiveBag[1].Abilities.Add(Game->CreateJokerInstance("compound_wizard").Abilities[0]);
@@ -940,8 +945,8 @@ void USlatroHUDWidget::CheckPlay()
     case 26: Act("card",1); break;
     case 27: Shot(TEXT("V8Hybrid")); break;
     case 28:
-        ResetSelection(); Game->StartNewRun(); Game->Gold=30;
-        Game->AddCard("lemon_battery"); Game->GenerateHubOffers(true); Game->ChangePhase(EPlay::HubShopAndEvents);
+        ResetSelection(); Game->StartNewRun(); Game->EnterNode(0); Game->Gold=30;
+        Game->AddCard("lemon_battery"); Game->Phase=EPlay::HubShopAndEvents; Game->GenerateHubOffers(); Game->ChangePhase(EPlay::HubShopAndEvents);
         Game->ReelStrips[0][0].EnhancementId="foil";
         break;
     case 29: Click("reels",0); break;
@@ -969,7 +974,7 @@ void USlatroHUDWidget::CheckPlay()
         Shot(TEXT("Lever")); break;
     case 44:
         ResetSelection();
-        Game->StartNewRun();
+        Game->StartNewRun(); Game->EnterNode(0);
         Game->MaxBagSlots=6;
         for (int i=0;i<5;++i)
         {

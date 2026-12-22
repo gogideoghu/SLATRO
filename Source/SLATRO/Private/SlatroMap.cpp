@@ -1,0 +1,241 @@
+#include "SlatroGameSubsystem.h"
+
+namespace
+{
+    using Node=ESlatroMapNodeType;
+    using State=ESlatroGamePhase;
+    bool Service(Node Type)
+    {
+        return Type==Node::Shop || Type==Node::Workshop || Type==Node::Event;
+    }
+}
+
+void FSlatroRoute::Generate(int32 Seed)
+{
+    Nodes.Reset(); Path.Reset(); Current=INDEX_NONE;
+    FRandomStream Stream(Seed);
+    int32 Prev=0, Width=0;
+    for (int32 Floor=1;Floor<=6;++Floor)
+    {
+        const int32 Start=Nodes.Num();
+        const int32 Count=Floor==6?1:Stream.RandRange(2,3);
+        Nodes.AddDefaulted(Count);
+        // Join adjacent rows monotonically. Every port has an input and an output.
+        for (int32 i=0;i<Width;++i)
+        {
+            auto& Links=Nodes[Prev+i].Next;
+            Links.Add(Start+i*Count/Width);
+            Links.AddUnique(Start+((i+1)*Count-1)/Width);
+        }
+        if (Width==Count)
+        {
+            const int32 At=Stream.RandRange(0,Width-2);
+            const int32 Side=Stream.RandRange(0,1);
+            Nodes[Prev+At+Side].Next.AddUnique(Start+At+1-Side);
+        }
+        TArray<Node> Used;
+        for (int32 i=0;i<Count;++i)
+        {
+            auto& N=Nodes[Start+i];
+            N.Floor=Floor;
+            if (Floor==1) continue;
+            if (Floor==6) { N.Type=Node::Boss; continue; }
+            TArray<Node> Types={Node::Battle,Node::Elite,Node::Shop,Node::Workshop,Node::Event};
+            for (int32 j=0;j<Width;++j)
+            {
+                const auto& From=Nodes[Prev+j];
+                if (From.Type!=Node::Battle && From.Next.Contains(Start+i)) Types.Remove(From.Type);
+            }
+            if (Floor==5 && i==0) Types.RemoveAll([](Node T){return !Service(T);});
+            auto Fresh=Types.FilterByPredicate([&](Node T){return !Used.Contains(T);});
+            const auto& Pool=Fresh.IsEmpty()?Types:Fresh;
+            N.Type=Pool[Stream.RandRange(0,Pool.Num()-1)];
+            Used.Add(N.Type);
+        }
+        Prev=Start; Width=Count;
+    }
+}
+
+bool FSlatroRoute::Valid() const
+{
+    if (Nodes.Num()<11 || Nodes.Num()>16 || Path.Num()>6) return false;
+    int32 Width[7]={};
+    bool Stop=false;
+    TSet<int32> Incoming;
+    for (int32 i=0;i<Nodes.Num();++i)
+    {
+        const auto& N=Nodes[i];
+        if (N.Floor<1 || N.Floor>6 || N.Type>Node::Boss ||
+            (i && Nodes[i-1].Floor>N.Floor) || (N.Floor==1 && N.Type!=Node::Battle) ||
+            (N.Floor>1 && !Incoming.Contains(i)) || (N.Floor==6)!=(N.Type==Node::Boss) ||
+            (N.Floor==6)!=N.Next.IsEmpty()) return false;
+        if (N.Floor==5 && Service(N.Type)) Stop=true;
+        ++Width[N.Floor];
+        for (int32 Id:N.Next)
+        {
+            if (!Nodes.IsValidIndex(Id) || Nodes[Id].Floor!=N.Floor+1 ||
+                (N.Type!=Node::Battle && Nodes[Id].Type==N.Type)) return false;
+            Incoming.Add(Id);
+        }
+    }
+    for (int32 F=1;F<=5;++F) if (Width[F]<2 || Width[F]>3) return false;
+    for (int32 i=0;i<Path.Num();++i)
+        if (!Nodes.IsValidIndex(Path[i]) || Nodes[Path[i]].Floor!=i+1 ||
+            (i && !Nodes[Path[i-1]].Next.Contains(Path[i]))) return false;
+    return Stop && Width[6]==1 && Current==(Path.IsEmpty()?INDEX_NONE:Path.Last());
+}
+
+bool FSlatroRoute::SameAs(const FSlatroRoute& Other) const
+{
+    if (Current!=Other.Current || Path!=Other.Path || Nodes.Num()!=Other.Nodes.Num()) return false;
+    for (int32 i=0;i<Nodes.Num();++i)
+        if (Nodes[i].Type!=Other.Nodes[i].Type || Nodes[i].Floor!=Other.Nodes[i].Floor ||
+            Nodes[i].Next!=Other.Nodes[i].Next) return false;
+    return true;
+}
+
+bool FSlatroRoute::CanEnter(int32 Id) const
+{
+    return Nodes.IsValidIndex(Id) && !Path.Contains(Id) &&
+        (Current==INDEX_NONE ? Nodes[Id].Floor==1 : Nodes.IsValidIndex(Current) && Nodes[Current].Next.Contains(Id));
+}
+
+void FSlatroRoute::TraceTo(int32 Id)
+{
+    Path.Reset(); Current=Id;
+    while (Nodes.IsValidIndex(Id))
+    {
+        Path.Insert(Id,0);
+        Id=Nodes.IndexOfByPredicate([Id](const FSlatroMapNode& N){return N.Next.Contains(Id);});
+    }
+}
+
+bool USlatroGameSubsystem::IsService() const
+{
+    return Phase==State::Shop || Phase==State::Workshop || Phase==State::Event || Phase==State::HubShopAndEvents;
+}
+
+bool USlatroGameSubsystem::AtService(ESlatroGamePhase Kind) const
+{
+    return Phase==Kind || Phase==State::HubShopAndEvents;
+}
+
+FString USlatroGameSubsystem::BossPreview() const
+{
+    if (Ante<=3)
+    {
+        const FName Key(*FString::Printf(TEXT("Ante%d_3"),Ante));
+        return Blinds->FindRow<FSlatroBlindRow>(Key,TEXT("Boss preview"))->DisplayName;
+    }
+    const TCHAR* Names[]={TEXT("징수관"),TEXT("가장자리 봉쇄"),TEXT("무거운 레버"),TEXT("체리 금지령")};
+    return Names[(Ante-4)%4];
+}
+
+void USlatroGameSubsystem::OpenMap(int32 NewAnte)
+{
+    Ante=NewAnte;
+    BlindIndex=(Ante-1)*3;
+    Route.Generate(Dice.RandRange(1,MAX_int32/2));
+    Offers.Reset(); ComboOffers.Reset(); ModOffers.Reset(); ActiveEventStations.Reset();
+    PurchasedMask=0; RewardChoices.Reset();
+    BlindName=TEXT("경로 선택");
+    Boss=ESlatroBossGimmick::None;
+    BossText.Reset();
+    RoundScore=0;
+    TargetScore=ComputeTargetScore(Ante,0);
+    BlindReward=Blinds->FindRow<FSlatroBlindRow>(*FString::Printf(TEXT("Ante%d_1"),FMath::Min(3,Ante)),TEXT("Map"))->RewardGold;
+    SpinsLeft=MaxSpins; NudgesLeft=MaxNudges;
+    Hand=NAME_None; Copies.Reset(); Display=FScoringStep();
+    ResetPlayback();
+    ChangePhase(State::MapSelect);
+    UpdateRecords();
+}
+
+bool USlatroGameSubsystem::EnterNode(int32 Id)
+{
+    if (Phase!=State::MapSelect || !Route.CanEnter(Id)) return false;
+    Route.Current=Id; Route.Path.Add(Id);
+    Notice.Reset();
+    const Node Type=Route.Nodes[Id].Type;
+    if (!Service(Type))
+    {
+        StartBlind((Ante-1)*3+(Type==Node::Boss?2:Type==Node::Elite?1:0));
+        return true;
+    }
+    Phase=Type==Node::Shop?State::Shop:Type==Node::Workshop?State::Workshop:State::Event;
+    GenerateHubOffers();
+    ChangePhase(Phase);
+    return true;
+}
+
+void USlatroGameSubsystem::CompleteNode()
+{
+    if (BlindIndex%3==2)
+    {
+        if (Ante==3) ChangePhase(State::VictoryEndlessPrompt);
+        else OpenMap(Ante+1);
+        return;
+    }
+    const bool Elite=BlindIndex%3==1;
+    RewardChoices=DrawCartridges(3,Elite);
+    if (Elite)
+    {
+        const auto Pool=Tickets->GetRowNames();
+        BossTicket=Pool[Dice.RandRange(0,Pool.Num()-1)];
+        if (OwnedTickets.Num()<2) OwnedTickets.Add(BossTicket);
+        else ReserveTickets.Add(BossTicket);
+    }
+    ChangePhase(State::Reward);
+}
+
+bool USlatroGameSubsystem::ClaimReward(int32 Index)
+{
+    if (Phase!=State::Reward) return false;
+    if (Index==INDEX_NONE) Gold+=3;
+    else
+    {
+        if (!RewardChoices.IsValidIndex(Index)) return false;
+        if (!AddCard(RewardChoices[Index]).IsValid()) return Tell(TEXT("슬롯이 가득 찼습니다. 카트리지를 판매하거나 건너뛰세요"));
+    }
+    RewardChoices.Reset();
+    ChangePhase(State::MapSelect);
+    return true;
+}
+
+void USlatroGameSubsystem::ContinueRun()
+{
+    if (!IsService() && Phase!=State::VictoryEndlessPrompt) return;
+    if (Phase==State::VictoryEndlessPrompt && !Offers.IsEmpty())
+    {
+        ChangePhase(State::HubShopAndEvents); // Legacy endless prompt with unspent purchases.
+        return;
+    }
+    Offers.Reset(); ComboOffers.Reset(); ActiveEventStations.Reset(); ModOffers.Reset();
+    PurchasedMask=0; Notice.Reset();
+    if (Route.Current!=INDEX_NONE && Route.Nodes[Route.Current].Type==Node::Boss) OpenMap(Ante+1);
+    else ChangePhase(State::MapSelect);
+}
+
+void USlatroGameSubsystem::MigrateRoute(int32 Seed)
+{
+    // A local stream keeps both the legacy RNG and all existing purchases intact.
+    Route.Generate(Seed);
+    int32 Id=0;
+    if (BlindIndex%3==1)
+    {
+        Id=Route.Nodes.IndexOfByPredicate([](const auto& N){return N.Floor==2;});
+        Route.Nodes[Id].Type=Node::Elite;
+        for (int32 To:Route.Nodes[Id].Next)
+            if (Route.Nodes[To].Type==Node::Elite) Route.Nodes[To].Type=Node::Battle;
+    }
+    if (BlindIndex%3==2) Id=Route.Nodes.Num()-1;
+    Route.TraceTo(Id);
+    if (Offers.Num()==7)
+    {
+        auto Candidates=Jokers->GetRowNames();
+        Candidates.RemoveAll([&](FName Key){return Offers.Contains(Key) || UpgradeLevel(Key)>=10;});
+        Candidates.Sort(FNameLexicalLess());
+        Offers.Insert(Candidates.IsEmpty()?NAME_None:Candidates[uint32(Seed)%Candidates.Num()],4);
+        for (int32 i=0;i<8;++i) if (Offers[i].IsNone()) PurchasedMask|=1<<i;
+    }
+}
