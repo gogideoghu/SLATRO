@@ -235,7 +235,7 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve)
             Most=FMath::Max(Most,Gold);
             if (Phase==P::MapSelect)
             {
-                if (!Route.Valid()) return false;
+                if (!Route.Valid() || !Route.HasSingleStart()) return false;
                 if (Route.Path.IsEmpty())
                 {
                     if (MaxBagSlots!=Ante+3 || TargetScore!=ComputeTargetScore(Ante,0) ||
@@ -485,7 +485,7 @@ void USlatroHUDWidget::TestSession()
             }
             else
             {
-                Expect(G.Phase==Phase::MapSelect && G.Ante==Stage && G.Route.Path.IsEmpty() &&
+                Expect(G.Phase==Phase::MapSelect && G.Ante==Stage && G.Route.HasSingleStart() && G.Route.Path.IsEmpty() &&
                     G.MaxBagSlots==3+Stage && G.Jokers->GetRowNames().Num()==90 && G.BossDeck.Num()==9,
                     TEXT("fresh ante map and slot count"));
                 Shot(FString::Printf(TEXT("RunMap%d"),Stage));
@@ -510,7 +510,7 @@ void USlatroHUDWidget::TestSession()
         }
         else if (Stage==4 && G.Phase==Phase::Ready)
         {
-            Expect(G.Ante==4 && G.TargetScore==125000 && G.BlindReward==7 &&
+            Expect(G.Ante==4 && G.Route.HasSingleStart() && G.TargetScore==125000 && G.BlindReward==7 &&
                 G.Route.Path.Num()==1 && G.RunSpins>=6,TEXT("first endless battle"));
             Shot(TEXT("RunEndlessBattle"));
             SessionStep=5;
@@ -519,7 +519,7 @@ void USlatroHUDWidget::TestSession()
         {
             if (G.Ante==Stage+1)
             {
-                Expect(Stage<3 && G.MaxBagSlots==4+Stage && G.Route.Path.IsEmpty(),TEXT("boss advanced to next map"));
+                Expect(Stage<3 && G.Route.HasSingleStart() && G.MaxBagSlots==4+Stage && G.Route.Path.IsEmpty(),TEXT("boss advanced to next map"));
                 Finish();
             }
             else if (Stage==4 && SessionStep==3)
@@ -795,11 +795,11 @@ void USlatroHUDWidget::TestSession()
             for (int32 i=0;i<Route.Nodes.Num() && Route.Nodes[i].Floor==1;++i) if (Walk(i)) break;
             return Path;
         };
-        auto Enter=[&](int32 Floor)
+        auto Enter=[&](int32 Floor,bool HoverOnly=false)
         {
             const auto Path=FindPath(G.Route);
             if (Path.Num()!=6) {Expect(false,TEXT("missing test path"));return;}
-            Click("node",Path[Floor-1]);
+            Click("node",Path[Floor-1],HoverOnly);
         };
         auto Snapshot=[&]()
         {
@@ -808,7 +808,77 @@ void USlatroHUDWidget::TestSession()
                 R->Gold==G.Gold && R->Offers==G.Offers && R->PurchasedMask==G.PurchasedMask &&
                 R->RewardChoices==G.RewardChoices && R->Seed==G.Dice.GetCurrentSeed();
         };
-        if (SessionMode=="MapStart")
+        auto CheckTargets=[&](int32 Count)
+        {
+            TSet<int32> Visible;
+            for (const auto& H:Hits) if (H.Action=="node")
+            {
+                Expect(G.Route.CanEnter(H.Index) && !Visible.Contains(H.Index),TEXT("only reachable node targets"));
+                Visible.Add(H.Index);
+                if (Count==1 && G.Route.Path.IsEmpty())
+                    Expect(H.Index==0 && FMath::Abs(H.Rect.GetCenter().Y-720.f)<1.f,TEXT("centered first battle"));
+            }
+            Expect(Visible.Num()==Count,TEXT("all and only active targets"));
+        };
+        if (SessionMode=="MapForkWrite" || SessionMode=="MapForkRead")
+        {
+            const bool Read=SessionMode=="MapForkRead";
+            G.Speed=4;
+            switch (SessionStep++)
+            {
+            case 0:
+                if (!Read && G.bHasSlot) G.DeleteRun();
+                if (Read) Expect(G.bHasSlot,TEXT("saved first reward on disk"));
+                break;
+            case 1: Click(Read?"resume":"play"); break;
+            case 2:
+                if (Read)
+                {
+                    Expect(G.Phase==Phase::Reward && G.Route.Path.Num()==1 && G.RewardChoices.Num()==3 &&
+                        Snapshot() && !G.EnterNode(1),TEXT("reward survives restart and gates the fork"));
+                    CheckTargets(0);
+                    Shot(TEXT("MapRewardResumed")); break;
+                }
+                CheckTargets(1);
+                for (int32 Seed=1;Seed<=512;++Seed)
+                {
+                    G.Route.Generate(Seed);
+                    if (G.Route.Nodes[0].Next.Num()==2) break;
+                }
+                Expect(G.Route.Nodes[0].Next.Num()==2 && G.Route.HasSingleStart(),TEXT("two-way fixture"));
+                G.SaveRun(); break;
+            case 3:
+                if (Read) {Click("skip");break;}
+                ClickAt({880,648});
+                Expect(G.Phase==Phase::MapSelect && G.Route.Path.IsEmpty() && !G.EnterNode(1),
+                    TEXT("locked second floor rejects click and direct entry"));
+                Click("node",0); break;
+            case 4:
+                if (Read)
+                {
+                    CheckTargets(2);
+                    Expect(G.Phase==Phase::MapSelect && Snapshot() && !G.ClaimReward(-1),TEXT("two exits after one skip"));
+                    Shot(TEXT("MapTwoWays"));break;
+                }
+                Expect(G.Phase==Phase::Ready && G.Route.Current==0,TEXT("started at zero"));
+                for (auto& Strip:G.ReelStrips) for (auto& Cell:Strip) Cell.SymbolId="lemon";
+                Click("lever"); break;
+            case 5:
+                if (Read) {Click("node",2);break;}
+                Expect(G.Phase==Phase::Nudging,TEXT("lever led to nudging"));
+                Click("settle");break;
+            case 6:
+                if (Read)
+                    Expect(G.Phase!=Phase::MapSelect && G.Route.Current==2 && G.Route.Path.Num()==2 &&
+                        Snapshot(),TEXT("second outlet taken"));
+                else
+                    Expect(G.Phase==Phase::Reward && G.LastGain==2880 && G.RewardChoices.Num()==3 &&
+                        Snapshot(),TEXT("first combat saved at reward"));
+                break;
+            default: Finish();
+            }
+        }
+        else if (SessionMode=="MapStart")
         {
             switch(SessionStep++)
             {
@@ -818,7 +888,7 @@ void USlatroHUDWidget::TestSession()
                 {
                     FSlatroRoute A,B;
                     A.Generate(Seed); B.Generate(Seed);
-                    if (!A.Valid() || !A.SameAs(B)) {Expect(false,TEXT("invalid map seed"));break;}
+                    if (!A.Valid() || !A.HasSingleStart() || !A.SameAs(B)) {Expect(false,TEXT("invalid map seed"));break;}
                 }
                 break;
             case 1: Click("play"); break;
@@ -827,11 +897,15 @@ void USlatroHUDWidget::TestSession()
                 for (int32 Seed=1;Seed<=10000;++Seed)
                 {
                     G.Route.Generate(Seed);
-                    if (FindPath(G.Route).Num()==6) break;
+                    if (G.Route.Nodes[0].Next.Num()==3 && FindPath(G.Route).Num()==6) break;
                 }
                 G.Gold=70;
                 G.SaveRun(); break;
-            case 3: Shot(TEXT("MapFirst"));break;
+            case 3:
+                CheckTargets(1);
+                Expect(G.Route.HasSingleStart() && G.Route.Nodes[0].Next.Num()==3 && Snapshot(),
+                    TEXT("single start with three outlets"));
+                Shot(TEXT("MapFirst"));break;
             case 4: Enter(1);break;
             case 5:
                 Expect(G.Phase==Phase::Ready && Snapshot(),TEXT("entered first battle"));
@@ -842,9 +916,14 @@ void USlatroHUDWidget::TestSession()
             case 7: Click("reward",1);break;
             case 8:
                 Expect(G.ActiveBag.Num()==1 && G.Phase==Phase::MapSelect && Snapshot() && !G.ClaimReward(1),TEXT("one claim"));
+                CheckTargets(3);
                 Shot(TEXT("MapBranch")); break;
-            case 9: Enter(2);break;
-            case 10:
+            case 9: bProofHovered=false; Enter(2,true);break;
+            case 10: Shot(TEXT("MapPreview")); break;
+            case 11:
+                Expect(bProofHovered,TEXT("shop preview rendered on the highlighted fork"));
+                Enter(2);break;
+            case 12:
                 Expect(G.Phase==Phase::Shop && Snapshot() && G.Offers.Num()==8 && G.PurchasedMask==0 &&
                     G.ComboOffers.Num()==2 && !G.EditReel(0,0,"cut",NAME_None),TEXT("five cartridge shop"));
                 Shot(TEXT("MapShop"));break;
@@ -915,7 +994,7 @@ void USlatroHUDWidget::TestSession()
                 Expect(G.Phase==Phase::Ready && G.BlindIndex==2,TEXT("boss ready"));
                 G.RoundScore=G.TargetScore; G.FinishScore();break;
             case 16:
-                Expect(G.Ante==2 && G.Phase==Phase::MapSelect && G.Route.Valid() && G.Route.Path.IsEmpty() &&
+                Expect(G.Ante==2 && G.Phase==Phase::MapSelect && G.Route.Valid() && G.Route.HasSingleStart() && G.Route.Path.IsEmpty() &&
                     G.MaxBagSlots==5 && Snapshot() && !bLayoutWarning,TEXT("all nodes, bounds, next ante"));
                 Shot(TEXT("MapAnte2"));break;
             default: Finish();

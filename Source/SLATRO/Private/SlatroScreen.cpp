@@ -1208,49 +1208,101 @@ void FTable::Board()
     Text(Preview.DisplayName,874,378,623,42,22,Red,ETypeFace::Bold);
     Text(Preview.BossRule,864,419,643,40,18,Pearl);
     Text(TEXT("목표  ")+TargetLabel(G.ComputeTargetScore(G.Ante,2)),1488,380,330,78,21,Gold,ETypeFace::Body,1);
-    // Copper traces run behind the sockets. Only live outgoing traces glow.
+    const bool Start=Route.Path.IsEmpty() && Route.HasSingleStart();
+    const int32 NextFloor=Route.Path.Num()+1;
+    int32 Exits=0;
+    for (int32 Id=0;Id<Route.Nodes.Num();++Id) Exits+=Route.CanEnter(Id);
     for (int32 x=580;x<1830;x+=32) for (int32 y=524;y<942;y+=32) Box(x,y,3,3,0x365158,1);
     TArray<FVector2f> Pos;
     for (int32 F=1;F<=6;++F)
     {
         const float X=667+(F-1)*213;
-        Text(N(F)+TEXT("층"),X-82,470,164,43,19,F==Route.Path.Num()+1?Mint:Muted);
+        const bool Focus=F==NextFloor;
+        if (Focus) Box(X-64,474,128,37,Mint,6);
+        Text(N(F)+TEXT("층"),X-64,471,128,43,19,Focus?Ink:F<NextFloor?Gold:Muted,ETypeFace::Bold);
         int32 Count=0;
-        for (const auto& N:Route.Nodes) Count+=N.Floor==F;
+        for (const auto& Node:Route.Nodes) Count+=Node.Floor==F;
         for (int32 i=0;i<Count;++i) Pos.Add(FVector2f(X,720+(i-(Count-1)*.5f)*143));
     }
-    for (int32 Pass=0;Pass<2;++Pass) for (int32 i=0;i<Route.Nodes.Num();++i)
+
+    // Chamfered circuit traces share a bus. Draw each layer's outlines before
+    // its cores so the middle outlet of a three-way junction stays connected.
+    enum class ETrace : uint8 { Idle, Preview, Visited, Live };
+    for (ETrace Layer:{ETrace::Idle,ETrace::Preview,ETrace::Visited,ETrace::Live})
     {
-        for (int32 j:Route.Nodes[i].Next)
+        const uint32 Tint=Layer==ETrace::Live?Mint:Layer==ETrace::Visited?Gold:
+            Layer==ETrace::Preview?0x58A8AE:0x56727B;
+        for (bool Outline:{true,false}) for (int32 i=0;i<Route.Nodes.Num();++i)
         {
-            const bool Live=i==Route.Current;
-            const bool Used=Route.Path.Contains(i) && Route.Path.Contains(j);
-            if ((Live || Used)!=(Pass==1)) continue;
-            const float Mid=(Pos[i].X+Pos[j].X)*.5f;
-            TArray<FVector2f> Path={Pos[i],{Mid-17,Pos[i].Y},{Mid+17,Pos[j].Y},Pos[j]};
-            FSlateDrawElement::MakeLines(Out,Z++,Canvas.ToPaintGeometry(),Path,ESlateDrawEffect::None,RGB(Ink),true,9);
-            FSlateDrawElement::MakeLines(Out,Z++,Canvas.ToPaintGeometry(),Path,ESlateDrawEffect::None,RGB(Live?Mint:Used?Gold:0x60818A),true,Live?5:3);
+            for (int32 j:Route.Nodes[i].Next)
+            {
+                const ETrace State=i==Route.Current?ETrace::Live:Start && i==0?ETrace::Preview:
+                    Route.Path.Contains(i) && Route.Path.Contains(j)?ETrace::Visited:ETrace::Idle;
+                if (State!=Layer) continue;
+                const FVector2f A=Pos[i], B=Pos[j];
+                const float Mid=(A.X+B.X)*.5f;
+                TArray<FVector2f> Wire;
+                Wire.Add(A);
+                if (A.Y!=B.Y)
+                {
+                    const float Bend=B.Y>A.Y?11.f:-11.f;
+                    Wire.Add({Mid-11,A.Y}); Wire.Add({Mid,A.Y+Bend});
+                    Wire.Add({Mid,B.Y-Bend}); Wire.Add({Mid+11,B.Y});
+                }
+                Wire.Add(B);
+                const float Width=Layer==ETrace::Live?6.f:Layer==ETrace::Visited?5.f:3.f;
+                FSlateDrawElement::MakeLines(Out,Z++,Canvas.ToPaintGeometry(),Wire,ESlateDrawEffect::None,
+                    RGB(Outline?Ink:Tint),true,Outline?Width+5.f:Width);
+            }
         }
     }
+
+    FString Hint=Start?TEXT("첫 전투 보상 후 2층에서 ")+N(Route.Nodes[0].Next.Num())+TEXT("개 경로 중 하나를 선택합니다"):
+        NextFloor==6?TEXT("위의 보스 효과와 목표 점수를 확인하고 전투를 시작하세요"):
+        TEXT("밝은 회로를 따라 선택하세요  ·  마우스를 올리면 세부 정보를 볼 수 있습니다");
     for (int32 i=0;i<Route.Nodes.Num();++i)
     {
-        const int32 K=int32(Route.Nodes[i].Type);
+        const auto& Node=Route.Nodes[i];
+        const int32 K=int32(Node.Type);
         const float X=Pos[i].X-82, Y=Pos[i].Y-56;
         const bool Active=Route.CanEnter(i), Past=Route.Path.Contains(i);
         const bool Hot=Active && Hit("node",i,X,Y,164,112);
         const uint32 Color=NodeColor[K];
-        if (Active) Box(X-6,Y-6,176,124,Mint,14,Hot?.65f:.19f);
+        if (Active) Box(X-6,Y-6,176,124,Mint,14,Hot?.65f:.24f);
         Panel(X,Y,164,112,Active?0x24464B:Well,Hot?Pearl:Active?Mint:Past?Gold:Steel,9);
-        for(float Port:{X,X+164}) { Box(Port-5,Y+50,11,12,Ink,4);Box(Port-3,Y+53,7,6,Active?Mint:Past?Gold:Edge,2); }
+        for(int Side=0;Side<2;++Side)
+        {
+            if ((!Side && Node.Floor==1) || (Side && Node.Floor==6)) continue;
+            const float Port=X+Side*164;
+            const bool Live=Side?i==Route.Current:Active;
+            Box(Port-6,Y+48,12,16,Ink,4);
+            Box(Port-3,Y+51,6,10,Live?Mint:Past?Gold:Edge,2);
+        }
         for(int pin=0;pin<4;pin++) Box(X+54+16*pin,Y+3,10,6,Active?Gold:Brass,1);
         Text(NodeName[K],X+7,Y+14,150,46,21,Active||Past?Color:Muted,ETypeFace::Bold);
-        const FString Label=Active?TEXT("> 선택"):Past?(i==Route.Current?TEXT("현재 위치"):TEXT("통과")):
-            (K<2 || K==5)?TargetLabel(G.ComputeTargetScore(G.Ante,K==5?2:K)):FString(TEXT("대기"));
+        const bool Combat=K<2 || K==5;
+        const int32 Blind=K==5?2:K;
+        const FString Label=Active?(Start?TEXT("> 시작"):TEXT("> 선택")):Past?(i==Route.Current?TEXT("현재 위치"):TEXT("통과")):
+            Combat?TargetLabel(G.ComputeTargetScore(G.Ante,Blind)):FString(TEXT("대기"));
         Box(X+18,Y+62,128,36,Active?Mint:Deck,5);
         Text(Label,X+19,Y+61,126,37,17,Active?Ink:Past?Gold:Muted,ETypeFace::Bold);
+        if (!Hot) continue;
+        if (Combat)
+            Hint=FString(NodeName[K])+TEXT("  ·  목표 ")+TargetLabel(G.ComputeTargetScore(G.Ante,Blind))+
+                TEXT("  ·  기본 보상 +")+Dollars(G.ComputeBlindReward(G.Ante,Blind))+
+                (K==5?TEXT("  ·  장착 슬롯 +1"):K==1?TEXT("  ·  고급 이상 3택 1 + 티켓"):TEXT("  ·  카트리지 3택 1"));
+        else if (Node.Type==ESlatroMapNodeType::Shop)
+        {
+            Hint=TEXT("상점  ·  카트리지와 티켓 구매, 바우처 획득, 족보 강화");
+            if (U.SessionMode=="MapStart") U.bProofHovered=true;
+        }
+        else if (Node.Type==ESlatroMapNodeType::Workshop) Hint=TEXT("작업장  ·  릴의 칸을 직접 선택해 교체, 추가, 삭제하거나 강화합니다");
+        else Hint=TEXT("이벤트  ·  두 시설에서 카트리지와 릴을 개조할 기회를 찾습니다");
     }
     Box(568,935,1268,2,Steel);
-    Text(TEXT("밝은 회로를 따라  > 선택  표시가 있는 노드를 누르세요"),575,940,1254,64,20,Pearl);
+    Box(572,950,211,42,Deck,6);
+    Text(Start?FString(TEXT("시작 전투")):N(Exits)+TEXT("곳 중 선택"),574,949,207,44,19,Mint,ETypeFace::Bold);
+    Text(Hint,800,938,1032,66,19,Pearl);
 }
 
 void FTable::Rewards()

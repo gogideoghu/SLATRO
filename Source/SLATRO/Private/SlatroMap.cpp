@@ -18,16 +18,17 @@ void FSlatroRoute::Generate(int32 Seed)
     for (int32 Floor=1;Floor<=6;++Floor)
     {
         const int32 Start=Nodes.Num();
-        const int32 Count=Floor==6?1:Stream.RandRange(2,3);
+        const int32 Count=(Floor==1 || Floor==6)?1:Stream.RandRange(2,3);
         Nodes.AddDefaulted(Count);
         // Join adjacent rows monotonically. Every port has an input and an output.
         for (int32 i=0;i<Width;++i)
         {
             auto& Links=Nodes[Prev+i].Next;
-            Links.Add(Start+i*Count/Width);
-            Links.AddUnique(Start+((i+1)*Count-1)/Width);
+            // Every overlapping lane, including the middle outlet of a 1 -> 3 fork.
+            const int32 First=i*Count/Width, Last=((i+1)*Count-1)/Width;
+            for (int32 Lane=First;Lane<=Last;++Lane) Links.Add(Start+Lane);
         }
-        if (Width==Count)
+        if (Width>1 && Width==Count)
         {
             const int32 At=Stream.RandRange(0,Width-2);
             const int32 Side=Stream.RandRange(0,1);
@@ -38,7 +39,7 @@ void FSlatroRoute::Generate(int32 Seed)
         {
             auto& N=Nodes[Start+i];
             N.Floor=Floor;
-            if (Floor==1) continue;
+            if (Floor==1) { N.Type=Node::Battle; continue; }
             if (Floor==6) { N.Type=Node::Boss; continue; }
             TArray<Node> Types={Node::Battle,Node::Elite,Node::Shop,Node::Workshop,Node::Event};
             for (int32 j=0;j<Width;++j)
@@ -58,7 +59,9 @@ void FSlatroRoute::Generate(int32 Seed)
 
 bool FSlatroRoute::Valid() const
 {
-    if (Nodes.Num()<11 || Nodes.Num()>16 || Path.Num()>6) return false;
+    // V3–5 saves may already contain a two- or three-start topology. Never
+    // collapse those IDs on load, even if the player has yet to pick a start.
+    if (Nodes.Num()<10 || Nodes.Num()>16 || Path.Num()>6) return false;
     int32 Width[7]={};
     bool Stop=false;
     TSet<int32> Incoming;
@@ -71,14 +74,17 @@ bool FSlatroRoute::Valid() const
             (N.Floor==6)!=N.Next.IsEmpty()) return false;
         if (N.Floor==5 && Service(N.Type)) Stop=true;
         ++Width[N.Floor];
-        for (int32 Id:N.Next)
+        if (N.Next.Num()>3) return false;
+        for (int32 Port=0;Port<N.Next.Num();++Port)
         {
-            if (!Nodes.IsValidIndex(Id) || Nodes[Id].Floor!=N.Floor+1 ||
+            const int32 Id=N.Next[Port];
+            if (N.Next.IndexOfByKey(Id)!=Port || !Nodes.IsValidIndex(Id) || Nodes[Id].Floor!=N.Floor+1 ||
                 (N.Type!=Node::Battle && Nodes[Id].Type==N.Type)) return false;
             Incoming.Add(Id);
         }
     }
-    for (int32 F=1;F<=5;++F) if (Width[F]<2 || Width[F]>3) return false;
+    if (Width[1]<1 || Width[1]>3 || (Width[1]==1 && Nodes[0].Next.Num()!=Width[2])) return false;
+    for (int32 F=2;F<=5;++F) if (Width[F]<2 || Width[F]>3) return false;
     for (int32 i=0;i<Path.Num();++i)
         if (!Nodes.IsValidIndex(Path[i]) || Nodes[Path[i]].Floor!=i+1 ||
             (i && !Nodes[Path[i-1]].Next.Contains(Path[i]))) return false;
@@ -94,10 +100,17 @@ bool FSlatroRoute::SameAs(const FSlatroRoute& Other) const
     return true;
 }
 
+bool FSlatroRoute::HasSingleStart() const
+{
+    return Nodes.Num()>=2 && Nodes[0].Floor==1 && Nodes[1].Floor==2;
+}
+
 bool FSlatroRoute::CanEnter(int32 Id) const
 {
-    return Nodes.IsValidIndex(Id) && !Path.Contains(Id) &&
-        (Current==INDEX_NONE ? Nodes[Id].Floor==1 : Nodes.IsValidIndex(Current) && Nodes[Current].Next.Contains(Id));
+    if (!Nodes.IsValidIndex(Id) || Path.Contains(Id)) return false;
+    if (Current==INDEX_NONE) return Path.IsEmpty() && Nodes[Id].Floor==1;
+    return Nodes.IsValidIndex(Current) && !Path.IsEmpty() && Path.Last()==Current &&
+        Nodes[Id].Floor==Nodes[Current].Floor+1 && Nodes[Current].Next.Contains(Id);
 }
 
 void FSlatroRoute::TraceTo(int32 Id)

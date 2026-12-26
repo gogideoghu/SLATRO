@@ -65,6 +65,7 @@ struct SLATRO_API FSlatroRoute
     UPROPERTY(SaveGame, BlueprintReadOnly) TArray<int32> Path;
     void Generate(int32 Seed);
     bool Valid() const;
+    bool HasSingleStart() const;
     bool CanEnter(int32 Id) const;
     void TraceTo(int32 Id);
     bool SameAs(const FSlatroRoute& Other) const;

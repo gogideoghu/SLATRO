@@ -385,6 +385,22 @@ void USlatroHUDWidget::NativeTick(const FGeometry& Geometry,float Delta)
             if(Hot) Mouse=FVector2f(Hot->Rect.GetCenter());
         }
     }
+    if(SessionMode=="MapStart" && (SessionStep==10 || SessionStep==11))
+    {
+        // Keep the test pointer on the selected shop through the screenshot frame.
+        const auto* ShopHit=Hits.FindByPredicate([&](const FSlatroHit& H)
+        {
+            return H.Action=="node" && Game->Route.Nodes.IsValidIndex(H.Index) &&
+                Game->Route.Nodes[H.Index].Type==ESlatroMapNodeType::Shop;
+        });
+        if(ShopHit)
+        {
+            const FVector2f Size=Geometry.GetLocalSize();
+            const float Zoom=CabinetScale(Size);
+            const FVector2f At=FVector2f(Geometry.LocalToAbsolute((Size-FVector2f(1920,1080)*Zoom)*.5f+FVector2f(ShopHit->Rect.GetCenter())*Zoom));
+            NativeOnMouseMove(Geometry,FPointerEvent(FSlateApplication::CursorPointerIndex,At,At,TSet<FKey>(),EKeys::Invalid,0,FModifierKeysState()));
+        }
+    }
     if(SessionMode=="ScoreProof" && SessionStep==22)
     {
         // A headless viewport synthesizes mouse moves between frames. Hold the test pointer over the record.

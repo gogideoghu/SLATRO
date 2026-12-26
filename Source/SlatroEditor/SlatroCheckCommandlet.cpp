@@ -663,22 +663,62 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     // Check reachability in both directions independently of save validation.
     using Node=ESlatroMapNodeType;
     int32 Graphs=0,StockOK=0,Trips=0;
+    int32 Forks[4]={},MinPaths=MAX_int32,MaxPaths=0,TotalPaths=0;
     for (int32 Seed=1;Seed<=2048;++Seed)
     {
         FSlatroRoute Map,Repeat;
         Map.Generate(Seed); Repeat.Generate(Seed);
-        TSet<int32> Reach,ReturnPath;
+        bool Ok=Map.Valid() && Map.SameAs(Repeat) && Map.HasSingleStart() && Map.Path.IsEmpty() &&
+            Map.Current==INDEX_NONE && Map.Nodes[0].Type==Node::Battle && Map.Nodes.Last().Type==Node::Boss;
+        if (!Ok) {Test(false,FString::Printf(TEXT("invalid graph %d"),Seed));continue;}
+        const int32 Fork=Map.Nodes[0].Next.Num();
+        TArray<int32> Ways;
+        Ways.Init(0,Map.Nodes.Num());
+        Ways[0]=1;
+        TSet<Node> Choices;
+        bool HasService=false;
         for (int32 i=0;i<Map.Nodes.Num();++i)
         {
-            if (Map.Nodes[i].Floor==1) Reach.Add(i);
-            if (Reach.Contains(i)) for (int32 Next:Map.Nodes[i].Next) Reach.Add(Next);
+            const auto& From=Map.Nodes[i];
+            Ok &= Ways[i]>0 && Map.CanEnter(i)==(i==0);
+            if (From.Floor==2) Choices.Add(From.Type);
+            if (From.Floor==5 && (From.Type==Node::Event || From.Type==Node::Shop || From.Type==Node::Workshop))
+                HasService=true;
+            for (int32 To:From.Next)
+            {
+                const auto& Dest=Map.Nodes[To];
+                Ok &= Dest.Floor==From.Floor+1 && (From.Type==Node::Battle || Dest.Type!=From.Type);
+                Ways[To]+=Ways[i];
+            }
         }
+        TSet<int32> ReturnPath;
         ReturnPath.Add(Map.Nodes.Num()-1);
         for (int32 i=Map.Nodes.Num()-1;i>=0;--i)
             for (int32 To:Map.Nodes[i].Next) if (ReturnPath.Contains(To)) ReturnPath.Add(i);
-        const bool Ok=Map.Valid() && Map.SameAs(Repeat) && Reach.Num()==Map.Nodes.Num() && ReturnPath.Num()==Map.Nodes.Num();
+        Map.TraceTo(0);
+        for (int32 i=0;i<Map.Nodes.Num();++i) Ok &= Map.CanEnter(i)==(Map.Nodes[i].Floor==2);
+        Ok &= (Fork==2 || Fork==3) && Choices.Num()==Fork && HasService &&
+            ReturnPath.Num()==Map.Nodes.Num() && Ways.Last()>=Fork;
         Graphs+=Ok;
-        Test(Ok,FString::Printf(TEXT("DAG seed %d"),Seed));
+        ++Forks[Fork];
+        MinPaths=FMath::Min(MinPaths,Ways.Last());
+        MaxPaths=FMath::Max(MaxPaths,Ways.Last());
+        TotalPaths+=Ways.Last();
+        Test(Ok,FString::Printf(TEXT("unique entry DAG seed %d"),Seed));
+    }
+    Test(Forks[2]>0 && Forks[3]>0 && Graphs==2048,TEXT("both first fork widths reachable"));
+    UE_LOG(LogTemp,Display,TEXT("SLATRO FORKS two=%d three=%d paths min=%d max=%d sum=%d"),
+        Forks[2],Forks[3],MinPaths,MaxPaths,TotalPaths);
+    {
+        FSlatroRoute Bad;
+        Bad.Generate(31); Bad.Nodes[0].Next.RemoveAt(0);
+        Test(!Bad.Valid(),TEXT("reject stranded second-floor outlet"));
+        Bad.Generate(31); Bad.Nodes[0].Next[0]=Bad.Nodes[0].Next[1];
+        Test(!Bad.Valid(),TEXT("reject duplicate outlet"));
+        Bad.Generate(31); Bad.Nodes[0].Next[0]=Bad.Nodes.Num()-1;
+        Test(!Bad.Valid(),TEXT("reject floor skip"));
+        Bad.Generate(31); Bad.Nodes.Last().Next.Add(0);
+        Test(!Bad.Valid(),TEXT("reject boss cycle"));
     }
     for (int32 A=1;A<=4;++A)
     {
@@ -741,6 +781,71 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     V4->Capture(G); V4->Version=4; V4->LastHandId="jackpot"; V4->NudgesThisSpin=2;
     G.SavedRun=V4; G.bAtMenu=true;
     Test(G.ResumeRun() && G.LastHandId.IsNone() && G.NudgesThisSpin==0,TEXT("v4 history defaults"));
+    // A saved graph owns its original IDs. Use the last of several starting
+    // battles to detect any attempt to regenerate or renumber a legacy path.
+    for (int32 Starts:{2,3})
+    {
+        G.StartNewRun();
+        auto& Route=G.Route;
+        Route=FSlatroRoute();
+        auto AddNode=[&](int32 Floor,Node Type,TArray<int32> Next)
+        {
+            auto& N=Route.Nodes.AddDefaulted_GetRef();
+            N.Floor=Floor; N.Type=Type; N.Next=MoveTemp(Next);
+        };
+        for (int32 i=0;i<Starts;++i)
+            AddNode(1,Node::Battle,{Starts+FMath::Min(i,1)});
+        AddNode(2,Node::Event,{Starts+2});
+        AddNode(2,Node::Shop,{Starts+3});
+        AddNode(3,Node::Workshop,{Starts+4});
+        AddNode(3,Node::Elite,{Starts+5});
+        AddNode(4,Node::Battle,{Starts+6});
+        AddNode(4,Node::Event,{Starts+7});
+        AddNode(5,Node::Shop,{Starts+8});
+        AddNode(5,Node::Battle,{Starts+8});
+        AddNode(6,Node::Boss,{});
+        G.Gold=100;
+        Test(Route.Valid() && !Route.HasSingleStart() && RoundTrip() && Route.CanEnter(Starts-1),
+            TEXT("keep all legacy starts before the first choice"));
+        Test(G.EnterNode(Starts-1) && RoundTrip(),TEXT("retain nonzero start during legacy battle"));
+        G.RoundScore=G.TargetScore; G.FinishScore();
+        const int32 GoldAtReward=G.Gold;
+        Test(!G.EnterNode(Starts+1) && RoundTrip() && G.ClaimReward(-1) && !G.ClaimReward(-1) &&
+            G.Gold==GoldAtReward+3 && RoundTrip(),TEXT("resume legacy reward without duplicate gold"));
+        Test(!G.EnterNode(Starts) && G.EnterNode(Starts+1) && RoundTrip() && G.Buy(4) &&
+            RoundTrip() && G.Sold(4) && !G.Buy(4),TEXT("legacy shop edge and purchases survive reload"));
+        G.ContinueRun();
+        Test(G.EnterNode(Starts+3),TEXT("legacy elite reached"));
+        G.RoundScore=G.TargetScore; G.FinishScore();
+        Test(G.OwnedTickets.Num()==1 && RoundTrip() && G.ClaimReward(-1) &&
+            !G.ClaimReward(-1) && G.OwnedTickets.Num()==1,TEXT("elite ticket exactly once"));
+        Test(G.EnterNode(Starts+5) && RoundTrip(),TEXT("legacy event resumes"));
+        G.ContinueRun();
+        Test(G.EnterNode(Starts+7),TEXT("legacy fifth floor"));
+        G.RoundScore=G.TargetScore; G.FinishScore();
+        Test(G.ClaimReward(-1) && G.EnterNode(Starts+8) && RoundTrip(),TEXT("legacy boss resumes"));
+        G.RoundScore=G.TargetScore; G.FinishScore();
+        Test(G.Ante==2 && Route.HasSingleStart() && Route.Path.IsEmpty() && RoundTrip(),
+            TEXT("only next ante converts to single start"));
+    }
+    for (int32 I=0;I<64;++I)
+    {
+        G.Dice.Initialize(84000+I); G.StartNewRun();
+        const auto Exits=G.Route.Nodes[0].Next;
+        Test(!G.EnterNode(Exits[0]) && G.EnterNode(0) && !G.EnterNode(Exits.Last()),
+            TEXT("branch locked before first battle"));
+        G.RoundScore=G.TargetScore; G.FinishScore();
+        const auto Cards=G.RewardChoices;
+        Test(!G.EnterNode(Exits[0]) && RoundTrip() && Cards==G.RewardChoices && G.ClaimReward(0) &&
+            !G.ClaimReward(0) && G.ActiveBag.Num()==1 && RoundTrip(),TEXT("branch unlocked after reward once"));
+        auto* Branch=G.SavedRun.Get();
+        for (int32 To:Exits)
+        {
+            G.SavedRun=Branch; G.bAtMenu=true;
+            Test(G.ResumeRun() && !G.EnterNode(0) && G.EnterNode(To) && G.Route.Path.Num()==2 &&
+                G.Route.Path.Last()==To && !G.EnterNode(To),TEXT("each restored second floor choice accepts one entry"));
+        }
+    }
     int32 Seen=0;
     for (int32 Run=0;Run<20;++Run)
     {
@@ -782,7 +887,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
                 G.RoundScore=G.TargetScore; G.FinishScore();
                 if (Type==Node::Boss)
                 {
-                    Test(G.MaxBagSlots==5 && G.Ante==2 && G.Route.Current==INDEX_NONE,TEXT("next map once"));
+                    Test(G.MaxBagSlots==5 && G.Ante==2 && G.Route.HasSingleStart() && G.Route.Current==INDEX_NONE,TEXT("next map once"));
                 }
                 else
                 {
