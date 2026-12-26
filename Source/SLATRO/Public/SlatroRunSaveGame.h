@@ -40,6 +40,8 @@ public:
     UPROPERTY(SaveGame) int32 Payout;
     UPROPERTY(SaveGame) int32 Cleared;
     UPROPERTY(SaveGame) int32 UsedNudges;
+    UPROPERTY(SaveGame) FName LastHandId = NAME_None;
+    UPROPERTY(SaveGame) int32 NudgesThisSpin = 0;
     UPROPERTY(SaveGame) int32 ExtraChips;
     UPROPERTY(SaveGame) int32 ExtraMult;
     UPROPERTY(SaveGame) int32 Boost;

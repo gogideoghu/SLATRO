@@ -24,7 +24,7 @@ all_in_jackpot,올인 잭팟,전설,10,onEnd,포카드·잭팟 ×3 · +$6,포카
 glass_alchemist,유리 연금술사,전설,10,onSymbol,유리 강화마다 배수 ×1.5,유리 강화마다 배수 ×2.18,유리 강화마다 배수 ×2.78,T_Joker_glass_alchemist_512,0.5,0,-1,False,False,0,유리 강화마다 배수 ×{x}
 symmetry_mirror,대칭 거울,일반,5,onEnd,양 끝 심볼이 같으면 +9 배수,양 끝 심볼이 같으면 +21.15 배수,양 끝 심볼이 같으면 +31.95 배수,T_Joker_symmetry_mirror_512,9,0,-1,False,False,0,양 끝 심볼이 같으면 +{v} 배수
 stash_hoarder,창고 지기,일반,5,onEnd,창고 카트리지당 +25 칩 · +3 배수,창고 카트리지당 +58.75 칩 · +7.05 배수,창고 카트리지당 +88.75 칩 · +10.65 배수,T_Joker_stash_hoarder_512,25,3,-1,False,False,0,창고 카트리지당 +{v} 칩 · +{e} 배수
-fusion_reactor,융합 코어,전설,10,onEnd,장착한 융합 카트리지당 배율 +0.35 (기본 ×1),장착한 융합 카트리지당 배율 +0.82 (기본 ×1),장착한 융합 카트리지당 배율 +1.24 (기본 ×1),T_Joker_fusion_reactor_512,0.35,0,-1,False,False,0,장착한 융합 카트리지당 배율 +{v} (기본 ×1)
+fusion_reactor,융합 코어,고급,6,onEnd,장착한 융합 카트리지당 배율 +0.35 (기본 ×1),장착한 융합 카트리지당 배율 +0.82 (기본 ×1),장착한 융합 카트리지당 배율 +1.24 (기본 ×1),T_Joker_fusion_reactor_512,0.35,0,-1,False,False,0,장착한 융합 카트리지당 배율 +{v} (기본 ×1)
 curse_eater,저주 포식자,희귀,8,onEnd,장착한 저주 카트리지당 배율 +0.65 (기본 ×1),장착한 저주 카트리지당 배율 +1.53 (기본 ×1),장착한 저주 카트리지당 배율 +2.31 (기본 ×1),T_Joker_curse_eater_512,0.65,0,-1,False,False,0,장착한 저주 카트리지당 배율 +{v} (기본 ×1)
 debt_collector,고리대금업자,희귀,7,onEnd,$5 이하일 때 배수 ×1.45,$5 이하일 때 배수 ×2.06,$5 이하일 때 배수 ×2.6,T_Joker_debt_collector_512,0.45,5,-1,False,False,0,$5 이하일 때 배수 ×{x}
 crown_tax,왕관의 위엄,고급,6,onSymbol,왕관마다 +28 칩 · +$1,왕관마다 +65.8 칩 · +$1,왕관마다 +99.4 칩 · +$1,T_Joker_crown_tax_512,28,1,-1,False,False,0,왕관마다 +{v} 칩 · +$1
@@ -59,3 +59,33 @@ neighbor_match,인접 링크,고급,5,onEnd,이웃한 같은 심볼 쌍마다 +4
 odd_reels,홀수 릴 튜너,고급,5,onEnd,1·3·5번 득점 릴당 +18 칩 · +2 배수,1·3·5번 득점 릴당 +42.3 칩 · +4.7 배수,1·3·5번 득점 릴당 +63.9 칩 · +7.1 배수,T_Joker_odd_reels_512,18,2,-1,False,False,0,1·3·5번 득점 릴당 +{v} 칩 · +{e} 배수
 even_reels,짝수 릴 튜너,고급,5,onEnd,2·4번 득점 릴당 +25 칩 · +3 배수,2·4번 득점 릴당 +58.75 칩 · +7.05 배수,2·4번 득점 릴당 +88.75 칩 · +10.65 배수,T_Joker_even_reels_512,25,3,-1,False,False,0,2·4번 득점 릴당 +{v} 칩 · +{e} 배수
 foil_collector,강화 수집가,고급,6,onEnd,전체 릴의 강화 심볼당 +12 칩,전체 릴의 강화 심볼당 +28.2 칩,전체 릴의 강화 심볼당 +42.6 칩,T_Joker_foil_collector_512,12,0,-1,False,False,0,전체 릴의 강화 심볼당 +{v} 칩
+cherry_jam,체리 과부하,고급,5,onEnd,체리 2개 이상 시 +45 칩 · +8 배수,체리 2개 이상 시 +105.75 칩 · +18.8 배수,체리 2개 이상 시 +159.75 칩 · +28.4 배수,T_Joker_cherry_jam_512,45,8,-1,False,False,0,체리 2개 이상 시 +{v} 칩 · +{e} 배수
+cool_circuit,쿨톤 회로,고급,5,onSymbol,클로버·다이아마다 +24 칩 · +3 배수,클로버·다이아마다 +56.4 칩 · +7.05 배수,클로버·다이아마다 +85.2 칩 · +10.65 배수,T_Joker_cool_circuit_512,24,3,-1,False,False,0,클로버·다이아마다 +{v} 칩 · +{e} 배수
+fullhouse_amp,풀하우스 앰프,고급,6,onEnd,풀 하우스 이상 시 +140 칩 · +14 배수,풀 하우스 이상 시 +329 칩 · +32.9 배수,풀 하우스 이상 시 +497 칩 · +49.7 배수,T_Joker_fullhouse_amp_512,140,14,-1,False,False,0,풀 하우스 이상 시 +{v} 칩 · +{e} 배수
+reel_trimmer,압축 릴 엔진,고급,6,onEnd,총 60칸에서 줄인 칸당 +18 칩 · +2 배수,총 60칸에서 줄인 칸당 +42.3 칩 · +4.7 배수,총 60칸에서 줄인 칸당 +63.9 칩 · +7.1 배수,T_Joker_reel_trimmer_512,18,2,-1,False,False,0,총 60칸에서 줄인 칸당 +{v} 칩 · +{e} 배수
+ticket_broker,티켓 브로커,고급,5,onEnd,보유 티켓당 +50 칩 · +6 배수,보유 티켓당 +117.5 칩 · +14.1 배수,보유 티켓당 +177.5 칩 · +21.3 배수,T_Joker_ticket_broker_512,50,6,-1,False,False,0,보유 티켓당 +{v} 칩 · +{e} 배수
+voucher_chip,VIP 칩셋,고급,6,onEnd,보유 바우처당 +65 칩 · +7 배수,보유 바우처당 +152.75 칩 · +16.45 배수,보유 바우처당 +230.75 칩 · +24.85 배수,T_Joker_voucher_chip_512,65,7,-1,False,False,0,보유 바우처당 +{v} 칩 · +{e} 배수
+interest_coil,이자 코일,고급,6,onBlindClear,$10 이상 보유하고 통과 시 +$4,$10 이상 보유하고 통과 시 +$9,$10 이상 보유하고 통과 시 +$14,T_Joker_interest_coil_512,4,10,-1,False,False,0,$10 이상 보유하고 통과 시 +${v}
+combo_scholar,족보 연구기,고급,6,onEnd,현재 족보 레벨당 +20 칩 · +3 배수,현재 족보 레벨당 +47 칩 · +7.05 배수,현재 족보 레벨당 +71 칩 · +10.65 배수,T_Joker_combo_scholar_512,20,3,-1,False,False,0,현재 족보 레벨당 +{v} 칩 · +{e} 배수
+streak_capacitor,연속 축전기,고급,6,onEnd,같은 라운드 연속 동일 족보 시 +90 칩 · +12 배수,같은 라운드 연속 동일 족보 시 +211.5 칩 · +28.2 배수,같은 라운드 연속 동일 족보 시 +319.5 칩 · +42.6 배수,T_Joker_streak_capacitor_512,90,12,-1,False,False,0,같은 라운드 연속 동일 족보 시 +{v} 칩 · +{e} 배수
+boss_hunter,보스 브레이커,고급,6,onEnd,엘리트·보스전에서 +100 칩 · +12 배수,엘리트·보스전에서 +235 칩 · +28.2 배수,엘리트·보스전에서 +355 칩 · +42.6 배수,T_Joker_boss_hunter_512,100,12,-1,False,False,0,엘리트·보스전에서 +{v} 칩 · +{e} 배수
+left_retrigger,좌측 증폭기,희귀,8,special,1번 릴 1회 재발동,1번 릴 2회 재발동,1번 릴 3회 재발동,T_Joker_left_retrigger_512,1,0,0,False,False,0,1번 릴 {v}회 재발동
+right_retrigger,우측 증폭기,희귀,8,special,5번 릴 1회 재발동,5번 릴 2회 재발동,5번 릴 3회 재발동,T_Joker_right_retrigger_512,1,0,4,False,False,0,5번 릴 {v}회 재발동
+cherry_xmult,체리 리액터,희귀,8,onEnd,체리 3개 이상 시 배수 ×1.8,체리 3개 이상 시 배수 ×2.88,체리 3개 이상 시 배수 ×3.84,T_Joker_cherry_xmult_512,0.8,3,-1,False,False,0,체리 3개 이상 시 배수 ×{x}
+lemon_xmult,고압 레몬셀,희귀,8,onEnd,레몬 3개 이상 시 배수 ×1.85,레몬 3개 이상 시 배수 ×3,레몬 3개 이상 시 배수 ×4.02,T_Joker_lemon_xmult_512,0.85,3,-1,False,False,0,레몬 3개 이상 시 배수 ×{x}
+bell_resonance,공명 벨,희귀,8,onSymbol,벨마다 배수 ×1.25,벨마다 배수 ×1.59,벨마다 배수 ×1.89,T_Joker_bell_resonance_512,0.25,0,-1,False,False,0,벨마다 배수 ×{x}
+clover_xmult,행운의 배율기,희귀,8,onSymbol,클로버마다 배수 ×1.25,클로버마다 배수 ×1.59,클로버마다 배수 ×1.89,T_Joker_clover_xmult_512,0.25,0,-1,False,False,0,클로버마다 배수 ×{x}
+diamond_prism,다이아 프리즘,희귀,9,onSymbol,다이아마다 배수 ×1.32,다이아마다 배수 ×1.75,다이아마다 배수 ×2.14,T_Joker_diamond_prism_512,0.32,0,-1,False,False,0,다이아마다 배수 ×{x}
+crown_monarch,황금 군주,희귀,9,onSymbol,왕관마다 배수 ×1.35,왕관마다 배수 ×1.82,왕관마다 배수 ×2.24,T_Joker_crown_monarch_512,0.35,0,-1,False,False,0,왕관마다 배수 ×{x}
+twopair_xmult,더블 링크,희귀,7,onEnd,투 페어 시 배수 ×1.65,투 페어 시 배수 ×2.53,투 페어 시 배수 ×3.31,T_Joker_twopair_xmult_512,0.65,0,-1,False,False,0,투 페어 시 배수 ×{x}
+fullhouse_xmult,풀하우스 코어,희귀,8,onEnd,풀 하우스 시 배수 ×2.1,풀 하우스 시 배수 ×3.59,풀 하우스 시 배수 ×4.91,T_Joker_fullhouse_xmult_512,1.1,0,-1,False,False,0,풀 하우스 시 배수 ×{x}
+nudge_overdrive,너지 부스터,희귀,8,onEnd,이번 스핀 너지 2회 이상 시 배수 ×1.75,이번 스핀 너지 2회 이상 시 배수 ×2.76,이번 스핀 너지 2회 이상 시 배수 ×3.66,T_Joker_nudge_overdrive_512,0.75,2,-1,False,False,0,이번 스핀 너지 2회 이상 시 배수 ×{x}
+no_nudge_zen,무간섭 회로,희귀,7,onEnd,이번 스핀 너지 미사용 시 배수 ×1.6,이번 스핀 너지 미사용 시 배수 ×2.41,이번 스핀 너지 미사용 시 배수 ×3.13,T_Joker_no_nudge_zen_512,0.6,0,-1,False,False,0,이번 스핀 너지 미사용 시 배수 ×{x}
+rich_multiplier,자본 증폭기,희귀,8,onEnd,$20 이상 보유 시 배수 ×1.75,$20 이상 보유 시 배수 ×2.76,$20 이상 보유 시 배수 ×3.66,T_Joker_rich_multiplier_512,0.75,20,-1,False,False,0,$20 이상 보유 시 배수 ×{x}
+poly_conductor,폴리 도체,희귀,8,onSymbol,폴리·홀로 심볼마다 배수 ×1.35,폴리·홀로 심볼마다 배수 ×1.82,폴리·홀로 심볼마다 배수 ×2.24,T_Joker_poly_conductor_512,0.35,0,-1,False,False,0,폴리·홀로 심볼마다 배수 ×{x}
+foil_overclock,포일 오버클럭,희귀,7,onEnd,중앙 줄 강화 심볼 2개 이상 시 배수 ×1.65,중앙 줄 강화 심볼 2개 이상 시 배수 ×2.53,중앙 줄 강화 심볼 2개 이상 시 배수 ×3.31,T_Joker_foil_overclock_512,0.65,2,-1,False,False,0,중앙 줄 강화 심볼 2개 이상 시 배수 ×{x}
+stash_reactor,예비 전원 코어,희귀,8,onEnd,창고 카트리지당 배율 +0.25 (기본 ×1),창고 카트리지당 배율 +0.59 (기본 ×1),창고 카트리지당 배율 +0.89 (기본 ×1),T_Joker_stash_reactor_512,0.25,0,-1,False,False,0,창고 카트리지당 배율 +{v} (기본 ×1)
+first_xmult,기선 제압기,희귀,8,onEnd,라운드 첫 정산 시 배수 ×1.85,라운드 첫 정산 시 배수 ×3,라운드 첫 정산 시 배수 ×4.02,T_Joker_first_xmult_512,0.85,0,-1,False,False,0,라운드 첫 정산 시 배수 ×{x}
+symmetry_xmult,완전 대칭 코어,희귀,8,onEnd,1·5번과 2·4번이 대칭이면 배수 ×2.3,1·5번과 2·4번이 대칭이면 배수 ×4.06,1·5번과 2·4번이 대칭이면 배수 ×5.62,T_Joker_symmetry_xmult_512,1.3,0,-1,False,False,0,1·5번과 2·4번이 대칭이면 배수 ×{x}
+rainbow_xmult,스펙트럼 릴,희귀,8,onEnd,중앙 줄 심볼 5종이면 배수 ×2,중앙 줄 심볼 5종이면 배수 ×3.35,중앙 줄 심볼 5종이면 배수 ×4.55,T_Joker_rainbow_xmult_512,1,5,-1,False,False,0,중앙 줄 심볼 5종이면 배수 ×{x}
+elite_slayer,엘리트 분쇄기,희귀,8,onEnd,엘리트·보스전에서 배수 ×1.75,엘리트·보스전에서 배수 ×2.76,엘리트·보스전에서 배수 ×3.66,T_Joker_elite_slayer_512,0.75,0,-1,False,False,0,엘리트·보스전에서 배수 ×{x}

@@ -57,6 +57,7 @@ public:
     virtual void Deinitialize() override;
     bool LoadCatalog();
 #if WITH_EDITOR
+    bool CheckExpansion();
     bool SimulateRuns(int32 Runs,int32 Reserve);
 #endif
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Symbols;
@@ -109,6 +110,9 @@ public:
     TArray<TArray<FReelCell>> ReelStrips;
     TMap<int32,FReelCell> Copies;
     UPROPERTY(BlueprintReadOnly) int32 ScoredSpinsThisRound = 0;
+    // Round history survives an intervening save or a pending spin.
+    FName LastHandId = NAME_None;
+    int32 NudgesThisSpin = 0;
     int32 BlindReward = 0, Payout = 0, Cleared = 0, UsedNudges = 0;
     int32 ExtraChips = 0, ExtraMult = 0, Boost = 1;
     int32 AltarUseCount = 0, Cursor = 0;

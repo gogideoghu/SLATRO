@@ -98,10 +98,10 @@ bool USlatroGameSubsystem::LoadCatalog()
         ++Verified;
         UE_LOG(LogTemp,Display,TEXT("SLATRO v8 DT_Jokers[%s] -> %s OK"),*Id.ToString(),*File);
     }
-    UE_LOG(LogTemp,Display,TEXT("SLATRO v8 DT_Jokers: %d/60 verified (rows=%d)"),Verified,JokerIds.Num());
-    if (Verified!=60 || JokerIds.Num()!=60)
+    UE_LOG(LogTemp,Display,TEXT("SLATRO v8 DT_Jokers: %d/90 verified (rows=%d)"),Verified,JokerIds.Num());
+    if (Verified!=90 || JokerIds.Num()!=90)
     {
-        UE_LOG(LogTemp,Error,TEXT("SLATRO v8 requires 60 matching cartridge textures. Run SlatroBake -V60."));
+        UE_LOG(LogTemp,Error,TEXT("SLATRO v8 requires 90 matching cartridge textures. Run SlatroBake -V90."));
         return false;
     }
     for (FName Id : Tickets->GetRowNames()) LoadIcon(Tickets->FindRow<FSlatroTicketRow>(Id,TEXT("Ticket"))->TextureName);
@@ -344,7 +344,8 @@ void USlatroGameSubsystem::StartBlind(int32 Index)
     SpinsLeft=FMath::Max(1,MaxSpins-(Boss==Gimmick::LessSpin?1:0)-PendingSpinPenalty);
     PendingSpinPenalty=0;
     NudgesLeft=MaxNudges-(Boss==Gimmick::HeavyLever?1:0);
-    UsedNudges=ScoredSpinsThisRound=0;
+    LastHandId=NAME_None;
+    NudgesThisSpin=UsedNudges=ScoredSpinsThisRound=0;
     NextNudge=0;
     LastGain=RoundScore=0;
     Boost=1;
@@ -379,6 +380,7 @@ bool USlatroGameSubsystem::Spin()
 {
     if (Phase!=PhaseType::Ready || SpinsLeft<=0) return false;
     --SpinsLeft;
+    NudgesThisSpin=0;
     ++RunSpins;
     ChooseStops();
     RollNoise();
@@ -406,6 +408,7 @@ bool USlatroGameSubsystem::NudgeReel(int32 Reel, int32 Direction)
     if (!CanNudge(Reel) || FMath::Abs(Direction)!=1 || FPlatformTime::Seconds()<NextNudge) return false;
     --NudgesLeft;
     ++UsedNudges;
+    ++NudgesThisSpin;
     Copies.Remove(Reel);
     NextNudge=FPlatformTime::Seconds()+.175/Speed;
     ReelIndices[Reel]=(ReelIndices[Reel]+Direction+ReelStrips[Reel].Num())%ReelStrips[Reel].Num();

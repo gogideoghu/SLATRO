@@ -16,6 +16,7 @@ function Invoke-SlatroProof([string]$mode, [int]$height) {
     $options = @('-windowed', "-ResX=$width", "-ResY=$height", '-ForceRes', '-RenderOffscreen',
         '-d3d11', '-unattended', '-NoSplash', '-NoCrashDialog', ('-UserDir="' + $profile + '"'))
     if ($mode -eq 'ScoreProof') { $options += @('-SlatroTest', '-SlatroScoreProof', '-nosound') }
+    elseif ($mode -eq 'BayProof') { $options += @('-SlatroTest', '-SlatroBayProof', '-nosound') }
     else { $options += @('-SlatroSessionQA', "-SessionMode=$mode") }
     $start = Get-Date
     $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) -ArgumentList $options -WindowStyle Hidden -Wait -PassThru
@@ -28,7 +29,9 @@ function Invoke-SlatroProof([string]$mode, [int]$height) {
 }
 # The four sessions share only this run's QA slots. Each opens a new game process.
 foreach ($mode in 'CycleBoss','CycleEvents','CycleOver','CycleCheck') { Invoke-SlatroProof $mode 720 }
-foreach ($height in 720,1080) { Invoke-SlatroProof 'ScoreProof' $height }
+foreach ($height in 720,1080) {
+    foreach ($mode in 'ScoreProof','BayProof','StreakWrite','StreakRead') { Invoke-SlatroProof $mode $height }
+}
 # Reopen the same run before buying, after buying and after leaving the shop.
 foreach ($height in 720,1080) {
     foreach ($mode in 'MapStart','MapBuy','MapLeave','MapResume','CircuitBoss','CircuitEvents','CircuitRestore',

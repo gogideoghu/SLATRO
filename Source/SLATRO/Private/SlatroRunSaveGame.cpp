@@ -8,7 +8,7 @@ using ERunPhase=ESlatroGamePhase;
 
 void USlatroRunSaveGame::Capture(const USlatroGameSubsystem& G)
 {
-    Version=4;
+    Version=5;
     BossDeck=G.BossDeck;
     BossCycle=G.BossCycle;
     NoiseReel=G.NoiseReel;
@@ -33,6 +33,8 @@ void USlatroRunSaveGame::Capture(const USlatroGameSubsystem& G)
     Payout=G.Payout;
     Cleared=G.Cleared;
     UsedNudges=G.UsedNudges;
+    LastHandId=G.LastHandId;
+    NudgesThisSpin=G.NudgesThisSpin;
     ExtraChips=G.ExtraChips;
     ExtraMult=G.ExtraMult;
     Boost=G.Boost;
@@ -78,11 +80,13 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
 {
     for(double Value:{TargetScore,RoundScore,LastGain,RunBest,Display.Chips,Display.Mult})
         if(!FMath::IsFinite(Value) || Value<0) return false;
-    if((Version<1 || Version>4) || Ante<1 || BlindIndex<0 || Ante!=BlindIndex/3+1 || TargetScore<=0 ||
+    if((Version<1 || Version>5) || Ante<1 || BlindIndex<0 || Ante!=BlindIndex/3+1 || TargetScore<=0 ||
        ReelStrips.Num()!=5 || ReelIndices.Num()!=5 || RoundScore<0 || SpinsLeft<0 || NudgesLeft<0 ||
        MaxBagSlots<1 || ActiveBag.Num()>MaxBagSlots || StorageStash.Num()>MaxStashSlots || OwnedTickets.Num()>2 ||
        (!Hand.IsNone() && !G.Combos->GetRowMap().Contains(Hand)) ||
        (!BossTicket.IsNone() && !G.Tickets->GetRowMap().Contains(BossTicket))) return false;
+    if (Version>=5 && (NudgesThisSpin<0 || NudgesThisSpin>UsedNudges ||
+        (!LastHandId.IsNone() && !G.Combos->GetRowMap().Contains(LastHandId)))) return false;
     using Node=ESlatroMapNodeType;
     const bool Hub=GamePhase==ERunPhase::HubShopAndEvents;
     const bool Win=GamePhase==ERunPhase::VictoryEndlessPrompt;
@@ -194,6 +198,8 @@ void USlatroRunSaveGame::Restore(USlatroGameSubsystem& G) const
     G.Payout=Payout;
     G.Cleared=Cleared;
     G.UsedNudges=UsedNudges;
+    G.LastHandId=Version>=5?LastHandId:NAME_None;
+    G.NudgesThisSpin=Version>=5?NudgesThisSpin:0;
     G.ExtraChips=ExtraChips;
     G.ExtraMult=ExtraMult;
     G.Boost=Boost;
@@ -301,7 +307,7 @@ bool USlatroGameSubsystem::ResumeRun()
     Notice.Reset();
     bAtMenu=false;
     Phase=SavedRun->GamePhase;
-    if (SavedRun->Version<4) SaveRun();
+    if (SavedRun->Version<5) SaveRun();
     OnPhaseChanged.Broadcast(Phase);
     OnStateChanged.Broadcast();
     return true;

@@ -64,7 +64,7 @@ FString USlatroGameSubsystem::Describe(FName Id,int32 Level) const
     if (Id=="clover_coin" && Level==1) return D.DescLv1;
     FString Desc=D.DescPattern;
     const double Base=Id=="last_stand"?D.Extra:Id=="all_in_jackpot"?2.:1.;
-    Desc.ReplaceInline(TEXT("{v}"),*Value(Id=="piggy_bank"?FMath::RoundToDouble(D.Value*L):D.Value*L));
+    Desc.ReplaceInline(TEXT("{v}"),*Value((Id=="piggy_bank" || Id=="interest_coil")?FMath::RoundToDouble(D.Value*L):D.Value*L));
     Desc.ReplaceInline(TEXT("{e}"),*Value(D.Extra*L));
     // Round the increment before adding the base. 1 + 1.175 in binary
     // falls just below 2.175 and would otherwise display 2.17 at Lv.2.
@@ -102,6 +102,7 @@ void USlatroGameSubsystem::ShowPreview()
 struct FSlatroScoreContext
 {
     FReelCell CenterLine[5];
+    int32 Cherries=0, Lemons=0, Cells=0;
     int32 Distinct=0, Enhanced=0, StripEnhancements=0, Fused=0, Cursed=0;
     bool Scored[5]={};
     TSet<const FJokerAbilityInstance*> Grown;
@@ -111,14 +112,15 @@ struct FSlatroScoreContext
 // effects are evaluated separately and do not depend on the chosen symbol.
 bool USlatroGameSubsystem::MatchesSymbol(FName Id,FName Sym)
 {
-    if (Id=="cherry_pop" || Id=="cherry_chip") return Sym=="cherry";
-    if (Id=="lemon_battery" || Id=="lemon_zest") return Sym=="lemon";
-    if (Id=="bell_chime") return Sym=="bell";
+    if (Id=="cherry_pop" || Id=="cherry_chip" || Id=="cherry_jam" || Id=="cherry_xmult") return Sym=="cherry";
+    if (Id=="lemon_battery" || Id=="lemon_zest" || Id=="lemon_xmult") return Sym=="lemon";
+    if (Id=="bell_chime" || Id=="bell_resonance") return Sym=="bell";
     if (Id=="golden_bell") return Sym=="bell" || Sym=="lemon";
-    if (Id=="clover_luck" || Id=="clover_coin") return Sym=="clover";
-    if (Id=="diamond_cut" || Id=="diamond_spark") return Sym=="diamond";
-    if (Id=="crown_tax" || Id=="crown_glow") return Sym=="crown";
+    if (Id=="clover_luck" || Id=="clover_coin" || Id=="clover_xmult") return Sym=="clover";
+    if (Id=="diamond_cut" || Id=="diamond_spark" || Id=="diamond_prism") return Sym=="diamond";
+    if (Id=="crown_tax" || Id=="crown_glow" || Id=="crown_monarch") return Sym=="crown";
     if (Id=="lucky_seven" || Id=="seven_chip") return Sym=="seven";
+    if (Id=="cool_circuit") return Sym=="clover" || Sym=="diamond";
     if (Id=="red_power") return Sym=="cherry" || Sym=="seven";
     if (Id=="yellow_power") return Sym=="lemon" || Sym=="bell" || Sym=="crown";
     return false;
@@ -131,6 +133,16 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
     const double L=EffectiveLevel(A.Level);
     const double V=D.Value*L;
     auto Round=[](double X){return DecimalRound(X,100.);};
+    auto Amplify=[&](int32 Count=1)
+    {
+        if (Count<=0) return;
+        // Multiply by whole percentage points before rounding to tenths.
+        // 3 x 1.65 would otherwise round down because its product is just below 4.95.
+        const double Percent=100.+FMath::RoundToDouble(V*Count*100.);
+        S.Mult=S.Mult<4503599627370496./Percent
+            ? FMath::RoundToDouble(S.Mult*Percent/10.)/10.
+            : DecimalRound(Product(S.Mult,Percent/100.),10.);
+    };
     if (Face)
     {
         const FName Sym=Face->SymbolId;
@@ -138,7 +150,9 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
         if (Id=="midas_touch" && Enh=="gold") { S.Mult=Product(S.Mult,Round(1.0+V)); S.Money+=int32(D.Extra); }
         else if (Id=="glass_alchemist" && Enh=="glass") S.Mult=Product(S.Mult,1.0+Round(V));
         else if (Id=="foil_smith" && (Enh=="foil" || Enh=="mult")) { S.Chips+=V; S.Mult+=D.Extra*L; }
+        else if (Id=="poly_conductor" && (Enh=="poly" || Enh=="holo")) Amplify();
         else if (!MatchesSymbol(Id,Sym)) return;
+        else if (Id=="bell_resonance" || Id=="clover_xmult" || Id=="diamond_prism" || Id=="crown_monarch") Amplify();
         else if (Id=="lucky_seven") S.Mult=Product(S.Mult,Round(1.0+V));
         else if (Id=="cherry_pop" || Id=="lemon_battery" || Id=="bell_chime" || Id=="diamond_spark" || Id=="crown_glow")
             S.Mult+=V;
@@ -149,7 +163,7 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
             S.Money+=int32(D.Extra);
             if (Id!="clover_coin" || A.Level>=2) S.Chips+=V;
         }
-        else if (Id=="clover_luck" || Id=="red_power" || Id=="yellow_power")
+        else if (Id=="clover_luck" || Id=="cool_circuit" || Id=="red_power" || Id=="yellow_power")
         {
             S.Chips+=V;
             S.Mult+=D.Extra*L;
@@ -185,6 +199,30 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
             if (C.Scored[i]) AddPair(1);
     }
     else if (Id=="foil_collector") S.Chips+=V*C.StripEnhancements;
+    else if (Id=="cherry_jam" && C.Cherries>=2) AddPair(1);
+    else if (Id=="fullhouse_amp" && (Hand=="fullhouse" || Hand=="four" || Hand=="jackpot")) AddPair(1);
+    else if (Id=="reel_trimmer") AddPair(FMath::Max(0,60-C.Cells));
+    else if (Id=="ticket_broker") AddPair(OwnedTickets.Num());
+    else if (Id=="voucher_chip") AddPair(OwnedVouchers.Num());
+    // Clear bonuses are deferred, so neither interest nor another copy funds this check.
+    else if (Id=="interest_coil" && S.Money>=D.Extra) S.Money+=FMath::RoundToInt(V);
+    else if (Id=="combo_scholar") AddPair(ComboLevels.FindRef(Hand));
+    else if (Id=="streak_capacitor" && Hand==LastHandId) AddPair(1);
+    else if (Id=="boss_hunter" && BlindIndex%3!=0) AddPair(1);
+    else if (Id=="cherry_xmult" && C.Cherries>=D.Extra) Amplify();
+    else if (Id=="lemon_xmult" && C.Lemons>=D.Extra) Amplify();
+    else if (Id=="twopair_xmult" && Hand=="twopair") Amplify();
+    else if (Id=="fullhouse_xmult" && Hand=="fullhouse") Amplify();
+    else if (Id=="nudge_overdrive" && NudgesThisSpin>=D.Extra) Amplify();
+    else if (Id=="no_nudge_zen" && NudgesThisSpin==0) Amplify();
+    else if (Id=="rich_multiplier" && S.Money>=D.Extra) Amplify();
+    else if (Id=="foil_overclock" && C.Enhanced>=D.Extra) Amplify();
+    else if (Id=="stash_reactor") Amplify(StorageStash.Num());
+    else if (Id=="first_xmult" && ScoredSpinsThisRound==1) Amplify();
+    else if (Id=="symmetry_xmult" && C.CenterLine[0].SymbolId==C.CenterLine[4].SymbolId &&
+        C.CenterLine[1].SymbolId==C.CenterLine[3].SymbolId) Amplify();
+    else if (Id=="rainbow_xmult" && C.Distinct==D.Extra) Amplify();
+    else if (Id=="elite_slayer" && BlindIndex%3!=0) Amplify();
     else if (Id=="nudge_master") S.Mult+=V*UsedNudges;
     else if (Id=="miser") S.Chips+=V*NudgesLeft;
     else if (Id=="last_stand" && SpinsLeft==0) S.Mult=Product(S.Mult,Round(D.Extra+V));
@@ -271,12 +309,17 @@ void USlatroGameSubsystem::BuildQueue()
         if (Noisy(r)) {Context.CenterLine[r].SymbolId=NAME_None;continue;}
         const auto& Face=Context.CenterLine[r]=Cell(r);
         Unique.Add(Face.SymbolId);
+        if (Face.SymbolId=="cherry") ++Context.Cherries;
+        if (Face.SymbolId=="lemon") ++Context.Lemons;
         if (!Face.EnhancementId.IsNone()) ++Context.Enhanced;
     }
     Context.Distinct=Unique.Num();
     // Count physical cells once, including off-payline enhancements, before glass breaks.
     for (const auto& Strip:ReelStrips)
+    {
+        Context.Cells+=Strip.Num();
         for (const auto& F:Strip) if (!F.EnhancementId.IsNone()) ++Context.StripEnhancements;
+    }
     for (int32 i=0;i<ActiveBag.Num();++i)
     {
         if (DisabledCard(i)) continue;
@@ -468,6 +511,8 @@ void USlatroGameSubsystem::AdvanceScore()
         Display=Queue.Last();
         bOverloading=false;
     }
+    // Record once, after every ability and Blueprint has seen the previous hand.
+    LastHandId=Hand;
     LastGain=Total(Display.Chips,Display.Mult);
     RoundScore=RoundScore>=Limit-LastGain?Limit:RoundScore+LastGain;
     Display.Caption=TEXT("정산 완료");

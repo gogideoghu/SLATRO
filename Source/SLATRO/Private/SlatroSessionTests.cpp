@@ -135,6 +135,85 @@ namespace SlatroRunTest
 }
 
 #if WITH_EDITOR
+// Repeat identical stops and investments with the same abilities in one or two slots.
+bool USlatroGameSubsystem::CheckExpansion()
+{
+    if (!bNoSave || GetWorld()) return false;
+    struct FCase { FName Id, Line; };
+    const FCase Cases[]={
+        {"cherry_chip","cherry"}, {"lemon_zest","lemon"}, {"bell_chime","bell"},
+        {"clover_coin","clover"}, {"diamond_spark","diamond"}, {"crown_glow","crown"},
+        {"seven_chip","seven"}, {"chip_starter","lemon"}, {"high_card_aid","high"},
+        {"one_pair_chip","pair"}, {"two_pair_plus","twopair"}, {"triple_chip","triple"},
+        {"flush_chip","flush"}, {"red_power","cherry"}, {"yellow_power","lemon"},
+        {"left_anchor","lemon"}, {"mid_core","lemon"}, {"piggy_bank","lemon"},
+        {"nudge_chip","lemon"}, {"spare_spin","lemon"}, {"neighbor_match","lemon"},
+        {"odd_reels","lemon"}, {"even_reels","lemon"}, {"foil_collector","lemon"},
+        {"cherry_jam","cherry"}, {"cool_circuit","clover"}, {"fullhouse_amp","fullhouse"},
+        {"reel_trimmer","lemon"}, {"ticket_broker","lemon"}, {"voucher_chip","lemon"},
+        {"interest_coil","lemon"}, {"combo_scholar","lemon"}, {"streak_capacitor","lemon"},
+        {"boss_hunter","lemon"}, {"left_retrigger","lemon"}, {"right_retrigger","lemon"},
+        {"cherry_xmult","cherry"}, {"lemon_xmult","lemon"}, {"bell_resonance","bell"},
+        {"clover_xmult","clover"}, {"diamond_prism","diamond"}, {"crown_monarch","crown"},
+        {"twopair_xmult","twopair"}, {"fullhouse_xmult","fullhouse"}, {"nudge_overdrive","lemon"},
+        {"no_nudge_zen","lemon"}, {"rich_multiplier","lemon"}, {"poly_conductor","lemon"},
+        {"foil_overclock","lemon"}, {"stash_reactor","lemon"}, {"first_xmult","lemon"},
+        {"symmetry_xmult","lemon"}, {"rainbow_xmult","high"}, {"elite_slayer","lemon"},
+    };
+    TSet<FName> Unique;
+    int32 Matches=0;
+    for (const FCase& Entry:Cases)
+    {
+        if (!Jokers->GetRowMap().Contains(Entry.Id)) return false;
+        Unique.Add(Entry.Id);
+        for (int32 Level:{1,2,10})
+        {
+            auto Score=[&](bool Fused)
+            {
+                Dice.Initialize(90054);
+                BeginRun(); EnterNode(0);
+                TArray<FName> Line;
+                Line.Init(Entry.Line,5);
+                if (Entry.Line=="high") Line={"cherry","bell","diamond","clover","seven"};
+                if (Entry.Line=="pair") Line={"lemon","lemon","seven","cherry","diamond"};
+                if (Entry.Line=="twopair") Line={"lemon","lemon","seven","seven","diamond"};
+                if (Entry.Line=="triple") Line={"lemon","lemon","lemon","seven","diamond"};
+                if (Entry.Line=="flush") Line={"bell","bell","lemon","lemon","crown"};
+                if (Entry.Line=="fullhouse") Line={"lemon","lemon","lemon","bell","bell"};
+                ReelIndices.Init(0,5);
+                for (int32 I=0;I<5;++I) ReelStrips[I][0].SymbolId=Line[I];
+                Gold=20; TargetScore=1; SpinsLeft=3;
+                if (Entry.Id=="boss_hunter" || Entry.Id=="elite_slayer") BlindIndex=1;
+                if (Entry.Id!="no_nudge_zen") NudgesThisSpin=UsedNudges=2;
+                ReelStrips[0].Pop();
+                ReelStrips[0][0].EnhancementId="poly";
+                ReelStrips[1][0].EnhancementId="foil";
+                OwnedTickets.Add("golden_lever");
+                OwnedVouchers.Add(Vouchers->GetRowNames()[0]);
+                StorageStash.Add(CreateJokerInstance("classic"));
+                LastHandId=EvaluatePayline();
+                AddCard(Entry.Id);
+                ActiveBag[0].Abilities[0].Level=Level;
+                if (Fused) ActiveBag[0].Abilities.Add(CreateJokerInstance("edge_sniper").Abilities[0]);
+                else AddCard("edge_sniper");
+                BuildQueue();
+                return Queue.Last();
+            };
+            const auto Split=Score(false);
+            const bool Fired=Queue.ContainsByPredicate([](const FScoringStep& Step){return Step.JokerIndex==0;});
+            const int32 Bonus=ClearBonus;
+            const auto Combined=Score(true);
+            if (Fired && Split.Chips==Combined.Chips && Split.Mult==Combined.Mult &&
+                Split.Money==Combined.Money && Bonus==ClearBonus) ++Matches;
+            else UE_LOG(LogTemp,Error,TEXT("SLATRO fused mismatch %s L%d"),*Entry.Id.ToString(),Level);
+        }
+    }
+    UE_LOG(LogTemp,Display,TEXT("SLATRO 90 expansion IDs=%d matched fusion cases=%d/162"),Unique.Num(),Matches);
+    BeginRun(); EnterNode(0);
+    NudgesThisSpin=UsedNudges=2;
+    return Unique.Num()==54 && Matches==162 && Spin() && NudgesThisSpin==0 && UsedNudges==2;
+}
+
 bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve)
 {
     using P=ESlatroGamePhase;
@@ -265,7 +344,7 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve)
         UE_LOG(LogTemp,Display,TEXT("SLATRO RUN A%d entered=%d gold min=%d p50=%d p90=%d max=%d"),
             I+1,Arrivals[I],W[0],W[(W.Num()-1)/2],W[(W.Num()-1)*9/10],W.Last());
     }
-    return Bosses.Num()==BossCount && SeenCards.Num()==60 && Arrivals[0]==Runs && FirstWin>0 && Resumes>=4;
+    return Bosses.Num()==BossCount && SeenCards.Num()==90 && Arrivals[0]==Runs && FirstWin>0 && Resumes>=4;
 }
 #endif
 
@@ -334,6 +413,43 @@ void USlatroHUDWidget::TestSession()
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(Name+TEXT(".png")),true,false);
         UE_LOG(LogTemp,Display,TEXT("SLATRO SNAP %s | phase %d, gold %d, score %.17g, hits %d"),*Name,int(Game->Phase),Game->Gold,Game->RoundScore,Hits.Num());
     };
+    if (SessionMode=="StreakWrite" || SessionMode=="StreakRead")
+    {
+        const bool Read=SessionMode=="StreakRead";
+        G.Speed=4;
+        switch (SessionStep++)
+        {
+        case 0:
+            if (Read) Expect(G.bHasSlot,TEXT("cold start with capacitor save"));
+            else if (G.bHasSlot) G.DeleteRun();
+            break;
+        case 1: Click(Read?"resume":"play"); break;
+        case 2:
+            if (Read)
+                Expect(G.Phase==Phase::Ready && G.LastHandId=="jackpot" && G.RoundScore==2880 &&
+                    G.ScoredSpinsThisRound==1,TEXT("restored last hand"));
+            else
+            {
+                Expect(G.EnterNode(0),TEXT("enter first battle"));
+                for (auto& Strip:G.ReelStrips) for (auto& Cell:Strip) Cell.SymbolId="lemon";
+                G.TargetScore=1e8;
+                G.AddCard("streak_capacitor");
+            }
+            break;
+        case 3: Click("lever"); break;
+        case 4:
+            Expect(G.Phase==Phase::Nudging && G.Hand=="jackpot",TEXT("lemon payline"));
+            Click("settle"); break;
+        case 5:
+            Expect(G.Phase==Phase::Ready && G.LastGain==(Read?7920:2880) &&
+                G.RoundScore==(Read?10800:2880) && G.SavedRun && G.SavedRun->Version==5 &&
+                G.SavedRun->LastHandId=="jackpot" && G.SavedRun->RoundScore==G.RoundScore,
+                TEXT("capacitor payout persisted once"));
+            Shot(Read?TEXT("RepeatedHand"):TEXT("FirstHand")); break;
+        default: Finish();
+        }
+        return;
+    }
     if (Campaign)
     {
         const int32 Stage=SessionMode=="RunFirst"?1:SessionMode=="RunSecond"?2:SessionMode=="RunFinal"?3:4;
@@ -370,7 +486,7 @@ void USlatroHUDWidget::TestSession()
             else
             {
                 Expect(G.Phase==Phase::MapSelect && G.Ante==Stage && G.Route.Path.IsEmpty() &&
-                    G.MaxBagSlots==3+Stage && G.Jokers->GetRowNames().Num()==60 && G.BossDeck.Num()==9,
+                    G.MaxBagSlots==3+Stage && G.Jokers->GetRowNames().Num()==90 && G.BossDeck.Num()==9,
                     TEXT("fresh ante map and slot count"));
                 Shot(FString::Printf(TEXT("RunMap%d"),Stage));
             }
@@ -532,7 +648,7 @@ void USlatroHUDWidget::TestSession()
         {
         case 0: Expect(G.SavedRun && G.SavedRun->Version==3,TEXT("real v3 file"));Click("resume");break;
         case 1:
-            Expect(G.Phase==Phase::Shop && G.SavedRun && G.SavedRun->Version==4 && G.Sold(4) && !G.Buy(4) &&
+            Expect(G.Phase==Phase::Shop && G.SavedRun && G.SavedRun->Version==5 && G.Sold(4) && !G.Buy(4) &&
                    G.Route.Path.Num()==2 && G.UpcomingBoss()==ESlatroBossGimmick::HeavyLever &&
                    G.Offers==G.SavedRun->Offers && G.Dice.GetCurrentSeed()==G.SavedRun->Seed,TEXT("v3 stock, path and preview"));
             Shot(TEXT("V3Shop"));break;
@@ -688,7 +804,7 @@ void USlatroHUDWidget::TestSession()
         auto Snapshot=[&]()
         {
             const auto* R=G.SavedRun.Get();
-            return R && R->Version==4 && R->BossDeck==G.BossDeck && R->Route.SameAs(G.Route) && R->GamePhase==G.Phase &&
+            return R && R->Version==5 && R->BossDeck==G.BossDeck && R->Route.SameAs(G.Route) && R->GamePhase==G.Phase &&
                 R->Gold==G.Gold && R->Offers==G.Offers && R->PurchasedMask==G.PurchasedMask &&
                 R->RewardChoices==G.RewardChoices && R->Seed==G.Dice.GetCurrentSeed();
         };
@@ -1018,6 +1134,12 @@ void USlatroHUDWidget::TestSession()
                 const FName Two[]={"lemon","lemon","seven","seven","diamond"};
                 const FName Triple[]={"lemon","lemon","lemon","seven","diamond"};
                 const FName Flush[]={"bell","bell","lemon","lemon","crown"};
+                const FName Full[]={"lemon","lemon","lemon","bell","bell"};
+                const FName Cherries[]={"cherry","cherry","cherry","cherry","cherry"};
+                const FName Bells[]={"bell","bell","seven","cherry","diamond"};
+                const FName Clovers[]={"clover","clover","seven","cherry","diamond"};
+                const FName Gems[]={"diamond","diamond","seven","cherry","bell"};
+                const FName Crowns[]={"crown","crown","seven","cherry","diamond"};
                 struct FCase {FName Id; const FName* Line; double Chips,Mult; int Money=6;};
                 const FCase Cases[]={
                     {"cherry_chip",Lemon,441.5,12},{"lemon_zest",Lemon,475,12},{"bell_chime",Flush,148,23.8},
@@ -1027,7 +1149,21 @@ void USlatroHUDWidget::TestSession()
                     {"two_pair_plus",Two,280,17.1},{"triple_chip",Triple,297.5,4},{"flush_chip",Flush,406.5,19.1},
                     {"left_anchor",Lemon,334,12},{"mid_core",Lemon,240,26.1},{"piggy_bank",Lemon,240,12},
                     {"nudge_chip",Lemon,357.5,12},{"spare_spin",Pair,208.5,16.1},{"neighbor_match",Lemon,240,49.6},
-                    {"odd_reels",Pair,86.3,6.7},{"even_reels",Pair,102.75,9.05},{"foil_collector",Pair,72.2,2}
+                    {"odd_reels",Pair,86.3,6.7},{"even_reels",Pair,102.75,9.05},{"foil_collector",Pair,72.2,2},
+                    {"cherry_jam",Cherries,335.75,30.8},{"cool_circuit",Clovers,172.8,16.1},{"fullhouse_amp",Full,477,38.9},
+                    {"reel_trimmer",Lemon,282.3,16.7},{"ticket_broker",Lemon,357.5,26.1},{"voucher_chip",Lemon,392.75,28.45},
+                    {"interest_coil",Lemon,240,12,10},{"combo_scholar",Lemon,287,19.05},
+                    {"streak_capacitor",Lemon,451.5,40.2},{"boss_hunter",Lemon,475,40.2},
+                    {"left_retrigger",Lemon,264,12},{"right_retrigger",Lemon,264,12},
+                    {"cherry_xmult",Cherries,230,34.6},{"lemon_xmult",Lemon,240,36},
+                    {"bell_resonance",Bells,52,5.1},{"clover_xmult",Clovers,60,5.1},
+                    {"diamond_prism",Gems,72,6.1},{"crown_monarch",Crowns,84,6.6},
+                    {"twopair_xmult",Two,139,7.6},{"fullhouse_xmult",Full,148,21.5},
+                    {"nudge_overdrive",Lemon,240,33.1},{"no_nudge_zen",Lemon,240,28.9},
+                    {"rich_multiplier",Lemon,240,33.1,20},{"poly_conductor",Lemon,240,36.4},
+                    {"foil_overclock",Lemon,300,30.4},{"stash_reactor",Lemon,240,19.1},
+                    {"first_xmult",Lemon,240,36},{"symmetry_xmult",Lemon,240,48.7},
+                    {"rainbow_xmult",High,50,3.4},{"elite_slayer",Lemon,240,33.1}
                 };
                 for (const auto& C:Cases)
                 {
@@ -1040,6 +1176,16 @@ void USlatroHUDWidget::TestSession()
                         Face.SymbolId=C.Id=="cherry_chip"?FName("cherry"):C.Id=="clover_coin"?FName("clover"):
                             C.Id=="diamond_spark"?FName("diamond"):C.Line[r];
                     }
+                    if (C.Id=="reel_trimmer") G.ReelStrips[0].Pop();
+                    if (C.Id=="ticket_broker") G.OwnedTickets.Add("golden_lever");
+                    if (C.Id=="voucher_chip") G.OwnedVouchers.Add(G.Vouchers->GetRowNames()[0]);
+                    if (C.Id=="streak_capacitor") G.LastHandId="jackpot";
+                    if (C.Id=="boss_hunter" || C.Id=="elite_slayer") G.BlindIndex=1;
+                    if (C.Id=="nudge_overdrive") G.NudgesThisSpin=2;
+                    if (C.Id=="rich_multiplier" || C.Id=="interest_coil") G.Gold=C.Money;
+                    if (C.Id=="poly_conductor") G.ReelStrips[0][0].EnhancementId="holo";
+                    if (C.Id=="foil_overclock") for (int32 I:{0,1}) G.ReelStrips[I][0].EnhancementId="foil";
+                    if (C.Id=="stash_reactor") G.StorageStash.Add(G.CreateJokerInstance("classic"));
                     if (C.Id=="foil_collector") G.ReelStrips[4].Last().EnhancementId="foil";
                     G.AddCard(C.Id);
                     G.ActiveBag[0].Abilities[0].Level=2;
@@ -1050,11 +1196,12 @@ void USlatroHUDWidget::TestSession()
                         {
                             return Step.JokerIndex==0;
                         });
-                    if (C.Id=="piggy_bank")
+                    if (C.Id=="piggy_bank" || C.Id=="interest_coil")
                     {
                         G.RoundScore=G.TargetScore;
                         G.FinishScore();
-                        Ok&=G.Payout==G.BlindReward+2+2+1+7 && G.Gold==6+G.Payout;
+                        const int32 Bonus=C.Id=="piggy_bank"?7:9;
+                        Ok&=G.Payout==G.BlindReward+2+2+C.Money/5+Bonus && G.Gold==C.Money+G.Payout;
                     }
                     Expect(Ok,*FString(TEXT("cartridge ")).Append(C.Id.ToString()));
                 }
@@ -1143,11 +1290,12 @@ void USlatroHUDWidget::TestSession()
             {
                 const int Batch=SessionStep-39;
                 const auto Items=G.Jokers->GetRowNames();
-                const bool bTray=Batch>=12;
-                const int32 First=(Batch%12)*5;
-                if(Batch>=24 || Items.Num()!=60)
+                constexpr int32 Pages=90/5;
+                const bool bTray=Batch>=Pages;
+                const int32 First=(Batch%Pages)*5;
+                if(Batch>=Pages*2 || Items.Num()!=90)
                 {
-                    Expect(Items.Num()==60 && !bLayoutWarning,TEXT("60 shop and tray entries, text bounds and minimum size"));
+                    Expect(Items.Num()==90 && !bLayoutWarning,TEXT("90 shop and tray entries, text bounds and minimum size"));
                     Finish();break;
                 }
                 G.Notice.Reset();
@@ -1159,7 +1307,7 @@ void USlatroHUDWidget::TestSession()
                     G.Offers[i]=Items[First+i];
                     if (bTray) G.AddCard(G.Offers[i]);
                 }
-                Shot(FString(bTray?TEXT("BayTray"):TEXT("BayOffers"))+FString::Printf(TEXT("%02d"),Batch%12+1));break;
+                Shot(FString(bTray?TEXT("BayTray"):TEXT("BayOffers"))+FString::Printf(TEXT("%02d"),Batch%Pages+1));break;
             }
             }
             return;

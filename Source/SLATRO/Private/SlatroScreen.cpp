@@ -237,7 +237,26 @@ struct FTable
         // Expose the full rule on hover. Preserve the value and its unit on one line.
         TArray<FString,TInlineAllocator<3>> Lines;
         FString Prefix,Amount;
-        if(S.RemoveFromEnd(TEXT(" (기본 ×1)")) && S.Split(TEXT(" 배율 "),&Prefix,&Amount))
+        if (Id=="interest_coil" && S.Split(TEXT(" +"),&Prefix,&Amount))
+            Lines={TEXT("$10 이상"),TEXT("보유하고 통과"),TEXT("+")+Amount};
+        else if (S.Split(TEXT(" 배수 ×"),&Prefix,&Amount))
+        {
+            // Keep the factor together and avoid wrapping a Korean suffix onto its own line.
+            const FString Factor=TEXT("배수 ×")+Amount;
+            if (Id=="symmetry_xmult") Lines={TEXT("1·5번과 2·4번"),TEXT("모두 대칭"),Factor};
+            else if (Id=="foil_overclock") Lines={TEXT("중앙 줄 강화"),TEXT("2개 이상"),Factor};
+            else if (Id=="nudge_overdrive") Lines={TEXT("이번 스핀 너지"),TEXT("2회 이상"),Factor};
+            else if (Id=="no_nudge_zen") Lines={TEXT("이번 스핀"),TEXT("너지 미사용"),Factor};
+            else if (Id=="poly_conductor") Lines={TEXT("폴리·홀로"),TEXT("심볼마다"),Factor};
+            else if (Id=="rainbow_xmult") Lines={TEXT("중앙 줄 심볼"),TEXT("5종 모두 다름"),Factor};
+            else
+            {
+                Prefix.RemoveFromEnd(TEXT(" 시"));
+                Prefix.RemoveFromEnd(TEXT("에서"));
+                Lines={Prefix,Factor};
+            }
+        }
+        else if(S.RemoveFromEnd(TEXT(" (기본 ×1)")) && S.Split(TEXT(" 배율 "),&Prefix,&Amount))
         {
             Prefix.RemoveFromStart(TEXT("장착한 "));
             if(Id=="minimalist") Lines={TEXT("빈 카트리지"),TEXT("슬롯당 ")+Amount,TEXT("기본 배율 ×1")};
@@ -260,7 +279,15 @@ struct FTable
         {
             int32 Plus=Prefix.Find(TEXT(" +"));
             if(Plus<0) Plus=Prefix.Find(TEXT(" ×"));
-            if(Plus>0) Lines={Prefix.Left(Plus),Prefix.Mid(Plus+1),Amount};
+            if(Plus>0)
+            {
+                FString Condition=Prefix.Left(Plus);
+                if (Id=="reel_trimmer") Condition=TEXT("줄인 릴 칸당");
+                else if (Id=="streak_capacitor") Condition=TEXT("같은 족보 연속");
+                else if (Id=="boss_hunter") Condition=TEXT("엘리트·보스전");
+                else if (Id=="combo_scholar") Condition=TEXT("족보 레벨당");
+                Lines={Condition,Prefix.Mid(Plus+1),Amount};
+            }
             else if(Amount.Find(TEXT(" +"))>0)
             {
                 const int At=Amount.Find(TEXT(" +"));
