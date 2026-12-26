@@ -9,6 +9,8 @@
   ],
   "Plugins": [
     { "Name": "ModelingToolsEditorMode", "Enabled": false },
+    { "Name": "ModelContextProtocol", "Enabled": true, "TargetAllowList": ["Editor"] },
+    { "Name": "AllToolsets", "Enabled": true, "TargetAllowList": ["Editor"] },
     { "Name": "Niagara", "Enabled": true },
     { "Name": "Metasound", "Enabled": true }
   ]
