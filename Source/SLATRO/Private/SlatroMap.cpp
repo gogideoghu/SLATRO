@@ -165,7 +165,7 @@ void USlatroGameSubsystem::OpenMap(int32 NewAnte)
     BossText.Reset();
     RoundScore=0;
     TargetScore=ComputeTargetScore(Ante,0);
-    BlindReward=Blinds->FindRow<FSlatroBlindRow>(*FString::Printf(TEXT("Ante%d_1"),FMath::Min(3,Ante)),TEXT("Map"))->RewardGold;
+    BlindReward=ComputeBlindReward(Ante,0);
     SpinsLeft=MaxSpins; NudgesLeft=MaxNudges;
     Hand=NAME_None; Copies.Reset(); Display=FScoringStep();
     ResetPlayback();

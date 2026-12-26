@@ -71,6 +71,10 @@ FString ShortScore(double Value)
     const double Scaled=FMath::FloorToDouble(Value/Divisor*100.)/100.;
     return FString::SanitizeFloat(Scaled,0)+(Divisor==1.e8?TEXT("억"):TEXT("만"));
 }
+FString TargetLabel(double Raw)
+{
+    return ShortScore(FMath::CeilToDouble(Raw));
+}
 FString ShortFactor(double Value)
 {
     return Value>=10000000.?ShortScore(Value):Factor(Value);
@@ -530,14 +534,14 @@ void FTable::Score()
     // Do not display 100% before the goal is reached.
     const bool Reached=G.RoundScore>=G.TargetScore;
     const double Percent=Reached?1.:FMath::Min(.99,double(G.RoundScore)/G.TargetScore);
-    const bool SameLabel=!Reached && G.RoundScore>=10000000 && ShortScore(G.RoundScore)==ShortScore(G.TargetScore);
-    const FString Status=SameLabel?ShortScore(G.TargetScore-G.RoundScore)+TEXT("점 남음"):N(int(100*Percent))+TEXT("%");
+    const bool SameLabel=!Reached && G.RoundScore>=10000000 && ShortScore(G.RoundScore)==TargetLabel(G.TargetScore);
+    const FString Status=SameLabel?TargetLabel(G.TargetScore-G.RoundScore)+TEXT("점 남음"):N(int(100*Percent))+TEXT("%");
     Text(TEXT("현재 점수"),94,299,228,40,21,Pearl,ETypeFace::Bold,-1);
     Text(Status,234,300,220,38,20,Mint,ETypeFace::Bold,1);
     Meter(G.RoundScore);
     Box(95,422,359,2,Steel);
     Text(TEXT("목표"),94,429,84,41,21,Muted,ETypeFace::Bold,-1);
-    Text(ShortScore(G.TargetScore),179,426,275,48,26,Gold,ETypeFace::Bold,1);
+    Text(TargetLabel(G.TargetScore),179,426,275,48,26,Gold,ETypeFace::Bold,1);
     Box(95,480,360,13,0x324653,4);
     if(Percent>0) Box(95,480,360*Percent,13,Mint,4);
     for(int i=1;i<12;i++) Box(94+i*30,480,3,13,Well);
@@ -618,7 +622,7 @@ void FTable::ScoreDetails(bool Pinned)
         Text(G.BlindName+(G.BossText.IsEmpty()?FString():TEXT("   ·   ")+G.BossText),X+36,Y+83,830,54,22,Pearl,ETypeFace::Body,-1);
     }
     const TCHAR* Names[]={TEXT("현재 점수"),TEXT("목표"),TEXT("이번 스핀"),TEXT("이번 판 최고"),TEXT("최고 단일 스핀")};
-    const double Scores[]={G.RoundScore,G.TargetScore,G.LastGain,G.RunBest,G.Records.BestSpinScore};
+    const double Scores[]={G.RoundScore,FMath::CeilToDouble(G.TargetScore),G.LastGain,G.RunBest,G.Records.BestSpinScore};
     for(int i=Title?4:0;i<5;i++)
     {
         const float Top=Y+(Title?76:151+71*i);
@@ -1176,7 +1180,7 @@ void FTable::Board()
     const auto& Preview=G.BossRow(G.UpcomingBoss());
     Text(Preview.DisplayName,874,378,623,42,22,Red,ETypeFace::Bold);
     Text(Preview.BossRule,864,419,643,40,18,Pearl);
-    Text(TEXT("목표  ")+ShortScore(G.ComputeTargetScore(G.Ante,2)),1488,380,330,78,21,Gold,ETypeFace::Body,1);
+    Text(TEXT("목표  ")+TargetLabel(G.ComputeTargetScore(G.Ante,2)),1488,380,330,78,21,Gold,ETypeFace::Body,1);
     // Copper traces run behind the sockets. Only live outgoing traces glow.
     for (int32 x=580;x<1830;x+=32) for (int32 y=524;y<942;y+=32) Box(x,y,3,3,0x365158,1);
     TArray<FVector2f> Pos;
@@ -1214,7 +1218,7 @@ void FTable::Board()
         for(int pin=0;pin<4;pin++) Box(X+54+16*pin,Y+3,10,6,Active?Gold:Brass,1);
         Text(NodeName[K],X+7,Y+14,150,46,21,Active||Past?Color:Muted,ETypeFace::Bold);
         const FString Label=Active?TEXT("> 선택"):Past?(i==Route.Current?TEXT("현재 위치"):TEXT("통과")):
-            (K<2 || K==5)?ShortScore(G.ComputeTargetScore(G.Ante,K==5?2:K)):FString(TEXT("대기"));
+            (K<2 || K==5)?TargetLabel(G.ComputeTargetScore(G.Ante,K==5?2:K)):FString(TEXT("대기"));
         Box(X+18,Y+62,128,36,Active?Mint:Deck,5);
         Text(Label,X+19,Y+61,126,37,17,Active?Ink:Past?Gold:Muted,ETypeFace::Bold);
     }
@@ -1508,7 +1512,7 @@ void FTable::Dialog()
             float Y=278+66*i;
             Box(313,Y,1292,57,B==G.BlindIndex?0x205954:Well,9);
             Text(TEXT("A")+N(1+B/3)+(B%3==0?TEXT("  스몰"):B%3==1?TEXT("  빅"):TEXT("  보스")),370,Y,292,57,18,B%3==2?Gold:Pearl);
-            Text(ShortScore(G.ComputeTargetScore(1+B/3,B%3)),662,Y,292,57,18);
+            Text(TargetLabel(G.ComputeTargetScore(1+B/3,B%3)),662,Y,292,57,18);
             Text(N(Wins)+TEXT(" / ")+N(T),954,Y,292,57,18);
             Text(T?FString::Printf(TEXT("%.1f%%"),100.*Wins/T):FString(TEXT("—")),1246,Y,292,57,18,T?Mint:Muted);
         }
@@ -1651,7 +1655,17 @@ void FTable::Dialog()
                 }
                 Text(Desc,324,839,884,Synergy.IsEmpty()?74:42,18,Pearl,ETypeFace::Body,-1);
                 if(!Synergy.IsEmpty()) Text(TEXT("득점 시   ")+Synergy,324,880,884,33,15,Mint,ETypeFace::Body,-1);
-                Btn(Ready?FName("applyedit"):NAME_None,0,Ready?(Cut?FString(TEXT("삭제 확정  ")):FString(TEXT("적용  ")))+(Cost?Dollars(Cost):FString(TEXT("이용권"))):FString(TEXT("선택 대기")),1250,836,360,78,Ready?(Cut?Red:Mint):Steel,Ready?Ink:Muted,21);
+                const bool Affordable=G.Gold>=Cost;
+                const bool CanApply=Ready && Affordable;
+                FString EditLabel=TEXT("선택 대기");
+                if (Ready)
+                {
+                    if (!Affordable) EditLabel=Dollars(Cost-G.Gold)+TEXT(" 부족");
+                    else if (!Cost) EditLabel=TEXT("이용권 사용");
+                    else EditLabel=FString(Cut?TEXT("삭제 "):TEXT("적용 "))+Dollars(Cost)+TEXT("  ·  잔액 ")+Dollars(G.Gold-Cost);
+                }
+                Btn(CanApply?FName("applyedit"):NAME_None,0,EditLabel,1250,836,360,78,
+                    CanApply?(Cut?Red:Mint):Steel,CanApply?Ink:Ready?Pearl:Muted,20);
             }
             else
             {

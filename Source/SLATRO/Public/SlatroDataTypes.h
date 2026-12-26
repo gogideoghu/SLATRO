@@ -182,7 +182,7 @@ struct SLATRO_API FSlatroBlindRow : public FTableRowBase
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Ante = 1;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DisplayName;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite) int64 TargetScore = 650;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) int64 TargetScore = 750;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 RewardGold = 4;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FString BossGimmickId;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FString BossRule;

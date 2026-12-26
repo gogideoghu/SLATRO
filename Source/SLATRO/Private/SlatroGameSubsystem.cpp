@@ -165,14 +165,28 @@ double USlatroGameSubsystem::ComputeTargetScore(int32 InAnte, int32 BlindInAnte)
         const FName Id(*FString::Printf(TEXT("Ante%d_%d"),InAnte,BlindInAnte+1));
         return Blinds->FindRow<FSlatroBlindRow>(Id,TEXT("Target"))->TargetScore;
     }
+    // Keep the raw target for comparisons. Percentages and 33/10 avoid
+    // rounding a whole-point threshold up by one ULP in early endless play.
     const double A=double(InAnte-4);
-    const double Factors[]={1.,1.55,2.25};
-    const double Exponent=A*FMath::Loge(3.6)+A*(A-1)*.5*FMath::Loge(1.32);
-    if(Exponent>=FMath::Loge(TNumericLimits<double>::Max()/(210000.*Factors[BlindInAnte])))
-        return TNumericLimits<double>::Max();
-    const double Raw=210000.0*FMath::Pow(3.6,A)*FMath::Pow(1.32,A*(A-1)/2)*Factors[BlindInAnte];
-    const double Step=Raw<1.e6?5000.:Raw<1.e8?50000.:1000000.;
-    return Raw>=1.e22?Raw:FMath::RoundToDouble(Raw/Step)*Step;
+    constexpr double Percent[]={100.,165.,230.};
+    const double Initial=1250.*Percent[BlindInAnte];
+    const double Power=A*(A-1.)*.5;
+    const double Limit=TNumericLimits<double>::Max();
+    if (A*FMath::Loge(3.3)+Power*FMath::Loge(1.28)>=FMath::Loge(Limit/Initial)) return Limit;
+    const double Target=Initial*FMath::Pow(33.,A)/FMath::Pow(10.,A)*FMath::Pow(1.28,Power);
+    return FMath::IsFinite(Target)?Target:Limit;
+}
+
+int32 USlatroGameSubsystem::ComputeBlindReward(int32 InAnte, int32 BlindInAnte) const
+{
+    if (InAnte<1 || BlindInAnte<0 || BlindInAnte>2) return 0;
+    if (InAnte<=3)
+    {
+        const FName Id(*FString::Printf(TEXT("Ante%d_%d"),InAnte,BlindInAnte+1));
+        return Blinds->FindRow<FSlatroBlindRow>(Id,TEXT("Reward"))->RewardGold;
+    }
+    constexpr int32 Extra[]={0,3,5};
+    return int32(FMath::Min<int64>(MAX_int32,7+int64(InAnte-4)*2+Extra[BlindInAnte]));
 }
 
 double USlatroGameSubsystem::ExpectedSamples(int32 Meter)
@@ -312,7 +326,7 @@ void USlatroGameSubsystem::StartBlind(int32 Index)
     const FName Id(*FString::Printf(TEXT("Ante%d_%d"),FMath::Min(3,Ante),B+1));
     auto& Data=*Blinds->FindRow<FSlatroBlindRow>(Id,TEXT("Blind"));
     TargetScore=ComputeTargetScore(Ante,B);
-    BlindReward=Index<9?Data.RewardGold:8+(Ante-4)*2+B*2;
+    BlindReward=ComputeBlindReward(Ante,B);
     BossTicket=NAME_None;
     if (Index>0) for (int r=0;r<5;++r) ReelIndices[r]=Dice.RandRange(0,ReelStrips[r].Num()-1);
     BlindName=Data.DisplayName;
@@ -371,7 +385,8 @@ bool USlatroGameSubsystem::Spin()
     Copies.Reset(); ResetPlayback(); Notice.Reset(); Hand=NAME_None; Display=FScoringStep();
     LastGain=0;
     ChangePhase(PhaseType::Spinning);
-    GetWorld()->GetTimerManager().SetTimer(Flow,this,&USlatroGameSubsystem::FinishSpin,1.36f/Speed,false);
+    if (auto* World=GetWorld()) World->GetTimerManager().SetTimer(Flow,this,&USlatroGameSubsystem::FinishSpin,1.36f/Speed,false);
+    else FinishSpin(); // Worldless commandlet runs have no timer manager.
     return true;
 }
 

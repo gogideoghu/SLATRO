@@ -1,13 +1,13 @@
 ---,Ante,DisplayName,TargetScore,RewardGold,BossGimmickId,BossRule
-Ante1_1,1,스몰 블라인드,650,4,None,
-Ante1_2,1,빅 블라인드,1350,5,None,
-Ante1_3,1,보스 블라인드,2500,7,None,
-Ante2_1,2,스몰 블라인드,4800,5,None,
-Ante2_2,2,빅 블라인드,9500,6,None,
-Ante2_3,2,보스 블라인드,18000,8,None,
-Ante3_1,3,스몰 블라인드,32000,6,None,
-Ante3_2,3,빅 블라인드,62000,7,None,
-Ante3_3,3,보스 블라인드,115000,10,None,
+Ante1_1,1,스몰 블라인드,750,4,None,
+Ante1_2,1,빅 블라인드,1600,6,None,
+Ante1_3,1,보스 블라인드,3000,7,None,
+Ante2_1,2,스몰 블라인드,4000,5,None,
+Ante2_2,2,빅 블라인드,8200,7,None,
+Ante2_3,2,보스 블라인드,15000,8,None,
+Ante3_1,3,스몰 블라인드,19000,6,None,
+Ante3_2,3,빅 블라인드,39000,8,None,
+Ante3_3,3,보스 블라인드,68000,10,None,
 heavy_lever,0,보스: 무거운 레버,0,0,heavy_lever,이번 블라인드 너지 -1회
 no_cherry,0,보스: 체리 금지령,0,0,no_cherry,체리의 칩과 심볼 효과 무효
 less_spin,0,보스: 급박한 승부,0,0,less_spin,이번 블라인드 스핀 -1회

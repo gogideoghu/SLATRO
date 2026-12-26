@@ -56,6 +56,9 @@ public:
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     virtual void Deinitialize() override;
     bool LoadCatalog();
+#if WITH_EDITOR
+    bool SimulateRuns(int32 Runs,int32 Reserve);
+#endif
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Symbols;
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Enhancements;
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Combos;
@@ -80,7 +83,7 @@ public:
     UPROPERTY(BlueprintReadOnly) int32 Ante = 1;
     UPROPERTY(BlueprintReadOnly) int32 BlindIndex = 0;
     UPROPERTY(BlueprintReadOnly) double RoundScore = 0;
-    UPROPERTY(BlueprintReadOnly) double TargetScore = 650;
+    UPROPERTY(BlueprintReadOnly) double TargetScore = 750;
     UPROPERTY(BlueprintReadOnly) double LastGain = 0;
     UPROPERTY(BlueprintReadOnly) int32 Gold = 6;
     UPROPERTY(BlueprintReadOnly) int32 SpinsLeft = 4;
@@ -164,6 +167,7 @@ public:
     const FReelCell& Cell(int32 Reel, int32 Offset=0) const;
     UFUNCTION(BlueprintPure) TArray<FReelCell> GetVisible3x5Grid() const;
     UFUNCTION(BlueprintPure) double ComputeTargetScore(int32 InAnte, int32 BlindInAnte) const;
+    int32 ComputeBlindReward(int32 InAnte, int32 BlindInAnte) const;
     UFUNCTION(BlueprintCallable) void StartNewRun();
     UFUNCTION(BlueprintCallable) void StartBlind(int32 Index);
     bool CanSettle() const;

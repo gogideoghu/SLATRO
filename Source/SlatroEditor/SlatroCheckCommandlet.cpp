@@ -44,8 +44,16 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     }
     Test(G.GetVisible3x5Grid().Num()==15 && G.Gold==6 && G.NudgesLeft==4 && G.SpinsLeft==4,TEXT("initial state"));
     for (const auto& Strip:G.ReelStrips) Test(Strip.Num()==12,TEXT("strip length"));
-    const int64 Targets[]={650,1350,2500,4800,9500,18000,32000,62000,115000,210000,325000,475000,755000,1150000,1700000};
-    for (int i=0;i<UE_ARRAY_COUNT(Targets);i++) Test(G.ComputeTargetScore(1+i/3,i%3)==Targets[i],TEXT("blind curve"));
+    constexpr int64 Targets[]={750,1600,3000,4000,8200,15000,19000,39000,68000,
+        125000,206250,287500,412500,680625,948750,1742400,2874960,4007520};
+    constexpr int32 Rewards[]={4,6,7,5,7,8,6,8,10,7,10,12,9,12,14,11,14,16};
+    for (int i=0;i<UE_ARRAY_COUNT(Targets);i++)
+    {
+        Test(G.ComputeTargetScore(1+i/3,i%3)==Targets[i],TEXT("exact blind target"));
+        Test(G.ComputeBlindReward(1+i/3,i%3)==Rewards[i],TEXT("base gold reward"));
+    }
+    Test(FMath::Abs(G.ComputeTargetScore(7,0)-9420668.928)<.000001,TEXT("fractional raw target"));
+    Test(!G.ComputeTargetScore(0,0) && !G.ComputeTargetScore(5,3) && !G.ComputeBlindReward(1,-1),TEXT("invalid blind"));
     Test(G.ComputeTargetScore(20,2)>double(MAX_int64) && FMath::IsFinite(G.ComputeTargetScore(100,2)),TEXT("double targets"));
     double Prior=0;
     for(int Meter=0;Meter<=100;++Meter)
@@ -338,7 +346,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         !G.UseDismantleBench(G.ActiveBag[0].InstanceUid,true),TEXT("curse disposal"));
     G.StartNewRun(); G.EnterNode(0); G.StartBlind(8); G.Route.TraceTo(G.Route.Nodes.Num()-1); G.RoundScore=G.TargetScore; G.FinishScore();
     Test(G.OwnedTickets.Num()==1 && G.MaxBagSlots==5 && G.Phase==P::VictoryEndlessPrompt,TEXT("boss prize"));
-    G.ContinueRun(); G.ContinueRun(); Test(G.Ante==4 && G.TargetScore==210000,TEXT("endless entry"));
+    G.ContinueRun(); G.ContinueRun(); Test(G.Ante==4 && G.TargetScore==125000 && G.BlindReward==7,TEXT("endless entry"));
     G.StartNewRun(); G.EnterNode(0); G.SpinsLeft=0; G.FinishScore();
     Test(G.Phase==P::GameOver && G.Records.Attempts.FindRef(0)==2 && G.Records.Wins.FindRef(0)==1,TEXT("blind statistics"));
     // Compare actual playback with a full replay of every precomputed step.
@@ -858,6 +866,61 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
             Test(Saved->FormatVersion!=1 || Record.BestSpinScore==double(Record.BestSingleSpin),TEXT("old record migration"));
         }
     }
+    // Exercise the actual threshold comparison and payout, including fractional targets.
+    for (int32 I=0;I<21;++I)
+    {
+        G.StartNewRun();
+        G.OpenMap(1+I/3);
+        G.Route.TraceTo(I%3==2?G.Route.Nodes.Num()-1:0);
+        G.StartBlind(I);
+        const double Required=FMath::CeilToDouble(G.TargetScore);
+        const int32 Base=I<18?Rewards[I]:13+(I%3==2?5:I%3==1?3:0);
+        G.Gold=29;
+        G.SpinsLeft=1;
+        G.RoundScore=Required-1;
+        G.FinishScore();
+        Test(G.Phase==P::Ready && G.Gold==29 && G.Cleared==0 && G.BlindReward==Base,
+            TEXT("one point short does not clear"));
+        G.RoundScore=Required;
+        G.FinishScore();
+        Test(G.Cleared==1 && G.Payout==Base+6 && G.Interest==5 && G.Gold==29+Base+6,
+            TEXT("minimum integer score clears at capped interest"));
+    }
+    G.StartNewRun();
+    G.Phase=P::Workshop;
+    struct FEdit { FName Mode,Id; int32 Cost; };
+    const FEdit Edits[]={{"replace","lemon",3},{"enhance","foil",3},{"add","cherry",4},{"add","seven",5},{"cut",NAME_None,4}};
+    for (const auto& E:Edits)
+    {
+        const int32 Length=G.ReelStrips[0].Num();
+        G.Gold=E.Cost-1;
+        Test(G.EditCost(E.Mode,E.Id)==E.Cost && !G.EditReel(0,0,E.Mode,E.Id) &&
+            G.Gold==E.Cost-1 && G.ReelStrips[0].Num()==Length,TEXT("workshop insufficient funds"));
+        ++G.Gold;
+        Test(G.EditReel(0,0,E.Mode,E.Id) && G.Gold==0,TEXT("workshop exact funds"));
+    }
+    G.Phase=P::Event;
+    G.ActiveEventStations={"upgrade_altar"};
+    const FGuid AltarCard=G.AddCard("classic");
+    for (int32 I=0;I<4;++I)
+    {
+        const int32 Cost=4+I*3;
+        G.Gold=Cost-1;
+        Test(G.StationCost("upgrade_altar")==Cost && !G.UseUpgradeAltar(AltarCard) &&
+            G.Gold==Cost-1 && G.AltarUseCount==I && G.UpgradeLevel("classic")==I+1,TEXT("altar rejected without charge"));
+        ++G.Gold;
+        Test(G.UseUpgradeAltar(AltarCard) && G.Gold==0 && G.AltarUseCount==I+1 &&
+            G.UpgradeLevel("classic")==I+2,TEXT("altar escalation"));
+    }
+    G.StartNewRun();
+    G.EnterNode(0);
+    G.TargetScore=650; // A stage 3 save in the middle of a battle.
+    G.RoundScore=640;
+    Test(RoundTrip() && G.TargetScore==650 && G.RoundScore==640,TEXT("preserve legacy active threshold"));
+    G.StartBlind(1);
+    Test(G.TargetScore==1600 && G.BlindReward==6,TEXT("next blind adopts the new balance"));
+    Test(G.SimulateRuns(800,0),TEXT("seeded campaign, economy and endless entry"));
+    Test(G.SimulateRuns(800,6),TEXT("paired workshop reserve policy"));
     UE_LOG(LogTemp,Display,TEXT("SLATRO tests: %d passed, %d failed"),Count-Failed,Failed);
     return Failed>0?1:0;
 }

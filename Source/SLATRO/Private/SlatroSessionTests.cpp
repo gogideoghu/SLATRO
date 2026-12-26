@@ -10,12 +10,272 @@
 #include "UnrealEngine.h"
 #include "Misc/App.h"
 
+namespace SlatroRunTest
+{
+    using Phase=ESlatroGamePhase;
+    using Node=ESlatroMapNodeType;
+    using Game=USlatroGameSubsystem;
+
+    // One fixed policy for both the commandlet and real cabinet sessions.
+    // Only the displayed choices and the three visible rows inform the next move.
+    int32 NextNode(const Game& G)
+    {
+        int32 Best=INDEX_NONE, BestWeight=-1;
+        for (int32 I=0;I<G.Route.Nodes.Num();++I)
+        {
+            if (!G.Route.CanEnter(I)) continue;
+            const Node Type=G.Route.Nodes[I].Type;
+            const int32 Weight=Type==Node::Workshop?5:Type==Node::Shop?4:Type==Node::Event?3:
+                Type==Node::Elite && G.Ante==1?2:Type==Node::Elite?0:1;
+            if (Weight>BestWeight) {Best=I; BestWeight=Weight;}
+        }
+        return Best;
+    }
+
+    int32 Value(FName Id)
+    {
+        if (Id=="chain_reactor" || Id=="compound_wizard" || Id=="all_in_jackpot") return 6;
+        if (Id=="cherry_pop" || Id=="red_power" || Id=="triple_crown" || Id=="glass_alchemist" ||
+            Id=="vampire_reel" || Id=="neon_overdrive" || Id=="high_roller") return 5;
+        if (Id=="center_amp" || Id=="spin_addict" || Id=="last_stand" || Id=="golden_touch" ||
+            Id=="odd_reels" || Id=="even_reels" || Id=="spare_spin" || Id=="neighbor_match") return 4;
+        if (Id=="classic" || Id=="mid_core" || Id=="first_strike" || Id=="edge_sniper" ||
+            Id=="cherry_chip" || Id=="nudge_master" || Id=="symmetry_mirror") return 3;
+        return 1;
+    }
+
+    int32 Reward(const Game& G)
+    {
+        if (G.ActiveBag.Num()>=G.MaxBagSlots) return INDEX_NONE;
+        int32 Best=INDEX_NONE, Rank=G.ActiveBag.Num()<2?0:1;
+        for (int32 I=0;I<G.RewardChoices.Num();++I)
+        {
+            const int32 V=Value(G.RewardChoices[I]);
+            if (V>Rank) {Best=I; Rank=V;}
+        }
+        return Best;
+    }
+
+    // Match a visible symbol on as many reels as possible. Use one nudge
+    // per decision and recompute afterwards, including locked center reels.
+    int32 Nudge(const Game& G,int32& Direction)
+    {
+        int32 Best=INDEX_NONE, BestRank=0;
+        for (FName Id:{"cherry","lemon","bell","clover","diamond","crown","seven"})
+        {
+            int32 Same=0, Moves=0, Reel=INDEX_NONE, Step=0;
+            for (int32 R=0;R<5;++R)
+            {
+                if (G.Cell(R).SymbolId==Id) {++Same; continue;}
+                if (Moves>=G.NudgesLeft || !G.CanNudge(R)) continue;
+                for (int32 D:{-1,1})
+                {
+                    if (G.Cell(R,D).SymbolId!=Id) continue;
+                    ++Moves;
+                    Reel=R;
+                    Step=D;
+                    break;
+                }
+            }
+            const int32 Rank=100*(Same+Moves)+(Id=="cherry"?35:0)-Moves*6;
+            if (Rank>BestRank) {BestRank=Rank; Best=Reel; Direction=Step;}
+        }
+        return BestRank>=300?Best:INDEX_NONE;
+    }
+
+    bool Service(Game& G,int32 Reserve=0)
+    {
+        if (G.Phase==Phase::Shop)
+        {
+            if (G.Offers.Num()!=8 || G.ComboOffers.Num()!=2 ||
+                int32(G.Joker(G.Offers[0]).Tier())<(G.Ante==1?1:2)) return false;
+            for (int32 Rank=6;Rank>=3;--Rank)
+                for (int32 I=0;I<5;++I)
+                {
+                    if (Value(G.Offers[I])!=Rank || (G.ActiveBag.Num()>=G.MaxBagSlots && !G.UpgradeLevel(G.Offers[I]))) continue;
+                    const int32 Price=G.OfferPrice(I), Before=G.Gold;
+                    if (Price>Before) continue;
+                    if (!G.Buy(I) || !G.Sold(I) || G.Gold!=Before-Price || G.Buy(I)) return false;
+                }
+            for (FName Id:{"jackpot","four","fullhouse","triple"})
+                if (G.ComboOffers.Contains(Id) && G.Gold>=G.LevelPrice(Id) && !G.UpgradeCombo(Id)) return false;
+            if ((G.Offers[7]=="extra_spin" || G.Offers[7]=="extra_nudge") && G.Gold>=G.OfferPrice(7) && !G.Buy(7)) return false;
+        }
+        else if (G.Phase==Phase::Workshop)
+        {
+            // Spread replacements across all five strips, then enhance cherries.
+            for (int32 I=0;I<12 && G.Gold>=3+Reserve;++I)
+                for (int32 R=0;R<5 && G.Gold>=3+Reserve;++R)
+                {
+                    const auto& Strip=G.ReelStrips[R];
+                    if (!Strip.IsValidIndex(I)) return false;
+                    const FReelCell& Cell=Strip[I];
+                    if (Cell.SymbolId=="cherry")
+                    {
+                        if (Cell.EnhancementId.IsNone() && !G.EditReel(R,I,"enhance","glass")) return false;
+                    }
+                    else if (Strip[(I+11)%12].SymbolId!="cherry" && Strip[(I+1)%12].SymbolId!="cherry" &&
+                             !G.EditReel(R,I,"replace","cherry")) return false;
+                }
+        }
+        else if (G.Phase==Phase::Event)
+        {
+            if (G.ActiveEventStations.Contains("scrap_salvage") && !G.ChooseEvent("scrap_salvage",1,{})) return false;
+            if (G.ActiveEventStations.Contains("overclock_bench") && !G.ChooseEvent("overclock_bench",1,{})) return false;
+            if (G.ActiveEventStations.Contains("upgrade_altar") && !G.ActiveBag.IsEmpty())
+            {
+                const auto& Card=G.ActiveBag[0];
+                if (Card.Abilities[0].Level<10 && G.Gold>=G.StationCost("upgrade_altar") &&
+                    !G.UseUpgradeAltar(Card.InstanceUid)) return false;
+            }
+        }
+        else return false;
+        return G.Gold>=0;
+    }
+}
+
+#if WITH_EDITOR
+bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve)
+{
+    using P=ESlatroGamePhase;
+    using namespace SlatroRunTest;
+    if (!bNoSave || GetWorld() || Runs<=0) return false;
+    int32 Arrivals[4]={}, Visits[3]={}, Spent[3]={}, Poor[3]={};
+    int32 Battles=0, Spins=0, FirstWin=0, Resumes=0, Most=0, AtCap=0;
+    TSet<ESlatroBossGimmick> Bosses;
+    TSet<FName> SeenCards;
+    TArray<int32> Wallets[4];
+    for (int32 Seed=1;Seed<=Runs;++Seed)
+    {
+        Dice.Initialize(Seed);
+        BeginRun();
+        int32 Steps=0;
+        while (Phase!=P::GameOver)
+        {
+            if (++Steps>160 || Ante<1 || Ante>4 || Gold<0) return false;
+            Most=FMath::Max(Most,Gold);
+            if (Phase==P::MapSelect)
+            {
+                if (!Route.Valid()) return false;
+                if (Route.Path.IsEmpty())
+                {
+                    if (MaxBagSlots!=Ante+3 || TargetScore!=ComputeTargetScore(Ante,0) ||
+                        BlindReward!=ComputeBlindReward(Ante,0)) return false;
+                    ++Arrivals[Ante-1];
+                    Wallets[Ante-1].Add(Gold);
+                    if (Seed%25==0 || Arrivals[Ante-1]==1)
+                    {
+                        auto* Save=NewObject<USlatroRunSaveGame>();
+                        Save->Capture(*this);
+                        TArray<uint8> Bytes;
+                        if (!UGameplayStatics::SaveGameToMemory(Save,Bytes)) return false;
+                        SavedRun=Cast<USlatroRunSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes));
+                        bAtMenu=true;
+                        if (!ResumeRun() || !Route.SameAs(Save->Route) || BossDeck!=Save->BossDeck ||
+                            Gold!=Save->Gold || Dice.GetCurrentSeed()!=Save->Seed || TargetScore!=Save->TargetScore ||
+                            BlindReward!=Save->BlindReward || RunSpins!=Save->RunSpins) return false;
+                        ++Resumes;
+                    }
+                    if (Ante==4)
+                    {
+                        if (!FirstWin) FirstWin=Seed;
+                        if (!EnterNode(NextNode(*this)) || TargetScore!=125000 || BlindReward!=7) return false;
+                        break;
+                    }
+                }
+                if (!EnterNode(NextNode(*this))) return false;
+                if (Phase==P::Ready)
+                {
+                    ++Battles;
+                    if (Boss!=ESlatroBossGimmick::None) Bosses.Add(Boss);
+                    if (TargetScore!=ComputeTargetScore(Ante,BlindIndex%3) ||
+                        BlindReward!=ComputeBlindReward(Ante,BlindIndex%3)) return false;
+                }
+            }
+            else if (Phase==P::Ready)
+            {
+                if (!Spin() || Phase!=P::Nudging) return false;
+                ++Spins;
+                int32 Dir=0;
+                for (int32 Reel=Nudge(*this,Dir);Reel!=INDEX_NONE;Reel=Nudge(*this,Dir))
+                {
+                    if (!NudgeReel(Reel,Dir)) return false;
+                    NextNudge=0; // No real-time pause between simulated inputs.
+                }
+                const int32 Count=ScoredSpinsThisRound;
+                if (!Settle() || Queue.IsEmpty() || ScoredSpinsThisRound!=Count+1) return false;
+                while (Cursor<Queue.Num()) AdvanceScore();
+                AdvanceScore();
+                const int32 Before=Gold, Prize=BlindReward+SpinsLeft+(SpinsLeft>=2?2:0)+ClearBonus;
+                const int32 BaseInterest=FMath::Min(5,Before/5);
+                const bool Won=RoundScore>=TargetScore;
+                if (Gold<0 || !FMath::IsFinite(RoundScore)) return false;
+                FinishScore();
+                if (Won)
+                {
+                    if (Interest!=BaseInterest || Payout!=Prize+BaseInterest || Gold!=Before+Payout) return false;
+                    AtCap+=Interest==5;
+                }
+                else if (Gold!=Before || Phase!=(SpinsLeft?P::Ready:P::GameOver)) return false;
+            }
+            else if (Phase==P::Reward)
+            {
+                for (FName Id:RewardChoices) SeenCards.Add(Id);
+                if (!ClaimReward(Reward(*this))) return false;
+            }
+            else if (IsService())
+            {
+                const int32 K=Phase==P::Shop?0:Phase==P::Workshop?1:2;
+                ++Visits[K];
+                if (K==0)
+                {
+                    int32 Cheapest=MAX_int32;
+                    for (int32 I=0;I<5;++I)
+                    {
+                        SeenCards.Add(Offers[I]);
+                        Cheapest=FMath::Min(Cheapest,OfferPrice(I));
+                    }
+                    Poor[0]+=Gold<Cheapest;
+                }
+                if (K==1) Poor[1]+=Gold<EditCost("replace","cherry");
+                const int32 Before=Gold;
+                if (!Service(*this,Reserve)) return false;
+                Spent[K]+=Before-Gold;
+                ContinueRun();
+                if (Phase!=P::MapSelect) return false;
+            }
+            else if (Phase==P::VictoryEndlessPrompt)
+            {
+                if (Ante!=3 || Route.Path.Num()!=6 || MaxBagSlots!=7) return false;
+                ContinueRun();
+                if (Ante!=4 || Phase!=P::MapSelect) return false;
+            }
+            else return false;
+        }
+    }
+    UE_LOG(LogTemp,Display,TEXT("SLATRO RUN reserve=%d seeds=1..%d firstWin=%d battles=%d spins=%d bosses=%d cards=%d resumes=%d"),
+        Reserve,Runs,FirstWin,Battles,Spins,Bosses.Num(),SeenCards.Num(),Resumes);
+    UE_LOG(LogTemp,Display,TEXT("SLATRO ECON visits=%d/%d/%d netSpend=%d/%d/%d unaffordable=%d/%d peak=%d capped=%d"),
+        Visits[0],Visits[1],Visits[2],Spent[0],Spent[1],Spent[2],Poor[0],Poor[1],Most,AtCap);
+    for (int32 I=0;I<4;++I)
+    {
+        auto& W=Wallets[I];
+        if (W.IsEmpty()) return false;
+        W.Sort();
+        UE_LOG(LogTemp,Display,TEXT("SLATRO RUN A%d entered=%d gold min=%d p50=%d p90=%d max=%d"),
+            I+1,Arrivals[I],W[0],W[(W.Num()-1)/2],W[(W.Num()-1)*9/10],W.Last());
+    }
+    return Bosses.Num()==BossCount && SeenCards.Num()==60 && Arrivals[0]==Runs && FirstWin>0 && Resumes>=4;
+}
+#endif
+
 void USlatroHUDWidget::TestSession()
 {
     using Phase=ESlatroGamePhase;
     auto& G=*Game;
     const bool Proof=G.bNoSave && (SessionMode=="BayProof" || SessionMode=="ScoreProof" || SessionMode=="LeverProof" || SessionMode=="EndQA");
     if(!Proof && (!G.bSessionQA || G.bNoSave)) {SessionMode=NAME_None;return;}
+    const bool Campaign=SessionMode=="RunFirst" || SessionMode=="RunSecond" || SessionMode=="RunFinal" || SessionMode=="RunEndless";
     SessionNext=Clock+.36f;
     auto Expect=[&](bool Ok,const TCHAR* Detail)
     {
@@ -24,7 +284,7 @@ void USlatroHUDWidget::TestSession()
     };
     auto Finish=[&]()
     {
-        if (SessionMode.ToString().StartsWith(TEXT("Map")) || SessionMode.ToString().StartsWith(TEXT("Circuit")))
+        if (Campaign || SessionMode.ToString().StartsWith(TEXT("Map")) || SessionMode.ToString().StartsWith(TEXT("Circuit")))
             Expect(!bLayoutWarning,TEXT("session text bounds and minimum size"));
         UE_LOG(LogTemp,Display,TEXT("SLATRO SESSION %s errors=%d"),*SessionMode.ToString(),SessionErrors);
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(SessionMode.ToString()+(SessionErrors?TEXT("Fail.png"):TEXT("Pass.png"))),true,false);
@@ -36,7 +296,7 @@ void USlatroHUDWidget::TestSession()
         UKismetSystemLibrary::QuitGame(this,GetOwningPlayer(),EQuitPreference::Quit,false);
         return;
     }
-    if(Clock>55) {Expect(false,TEXT("timeout")); Finish();return;}
+    if(Clock>(Campaign?100:55)) {Expect(false,TEXT("timeout")); Finish();return;}
     if(!Proof && (G.Writing() || G.Phase==Phase::Scoring || G.Phase==Phase::Spinning)) return;
     auto& App=FSlateApplication::Get();
     auto ClickAt=[&](FVector2f Center,bool HoverOnly=false)
@@ -74,6 +334,127 @@ void USlatroHUDWidget::TestSession()
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(Name+TEXT(".png")),true,false);
         UE_LOG(LogTemp,Display,TEXT("SLATRO SNAP %s | phase %d, gold %d, score %.17g, hits %d"),*Name,int(Game->Phase),Game->Gold,Game->RoundScore,Hits.Num());
     };
+    if (Campaign)
+    {
+        const int32 Stage=SessionMode=="RunFirst"?1:SessionMode=="RunSecond"?2:SessionMode=="RunFinal"?3:4;
+        SessionNext=Clock+.18f;
+        G.Speed=4;
+        if (SessionStep==0)
+        {
+            ++SessionStep;
+            if (Stage==1 && G.bHasSlot) G.DeleteRun();
+            return;
+        }
+        if (SessionStep==1)
+        {
+            ++SessionStep;
+            if (Stage==1) {G.Dice.Initialize(1); Click("play");}
+            else {Expect(G.bHasSlot,TEXT("cold start save")); Click("resume");}
+            return;
+        }
+        const auto* Save=G.SavedRun.Get();
+        Expect(!G.bAtMenu && Save && Save->CanRestore(G) && Save->GamePhase==G.Phase &&
+            Save->Route.SameAs(G.Route) && Save->BossDeck==G.BossDeck && Save->Seed==G.Dice.GetCurrentSeed() &&
+            Save->Gold==G.Gold && Save->RunSpins==G.RunSpins && Save->RoundScore==G.RoundScore &&
+            Save->TargetScore==G.TargetScore && Save->BlindReward==G.BlindReward && Save->MaxBagSlots==G.MaxBagSlots &&
+            Save->ActiveBag.Num()==G.ActiveBag.Num(),TEXT("saved campaign checkpoint"));
+        if (SessionErrors) {Finish(); return;}
+        if (SessionStep==2)
+        {
+            ++SessionStep;
+            if (Stage==4)
+            {
+                Expect(G.Phase==Phase::VictoryEndlessPrompt && G.MaxBagSlots==7,TEXT("resume victory"));
+                Click("next");
+            }
+            else
+            {
+                Expect(G.Phase==Phase::MapSelect && G.Ante==Stage && G.Route.Path.IsEmpty() &&
+                    G.MaxBagSlots==3+Stage && G.Jokers->GetRowNames().Num()==60 && G.BossDeck.Num()==9,
+                    TEXT("fresh ante map and slot count"));
+                Shot(FString::Printf(TEXT("RunMap%d"),Stage));
+            }
+            return;
+        }
+        if (Stage==4 && SessionStep>=5)
+        {
+            // Additional isolated display fixtures after the uninterrupted campaign.
+            switch (SessionStep++)
+            {
+            case 5: G.OpenMap(6); break;
+            case 6: Shot(TEXT("RunSixMap")); break;
+            case 7: G.OpenMap(7); break;
+            case 8: Click("node",0); break;
+            case 9: G.RoundScore=9420668; G.SaveRun(); break;
+            default:
+                Expect(G.Phase==Phase::Ready && G.RoundScore<G.TargetScore &&
+                    FMath::CeilToDouble(G.TargetScore)==9420669,TEXT("fractional threshold still short"));
+                Finish();
+            }
+        }
+        else if (Stage==4 && G.Phase==Phase::Ready)
+        {
+            Expect(G.Ante==4 && G.TargetScore==125000 && G.BlindReward==7 &&
+                G.Route.Path.Num()==1 && G.RunSpins>=6,TEXT("first endless battle"));
+            Shot(TEXT("RunEndlessBattle"));
+            SessionStep=5;
+        }
+        else if (G.Phase==Phase::MapSelect)
+        {
+            if (G.Ante==Stage+1)
+            {
+                Expect(Stage<3 && G.MaxBagSlots==4+Stage && G.Route.Path.IsEmpty(),TEXT("boss advanced to next map"));
+                Finish();
+            }
+            else if (Stage==4 && SessionStep==3)
+            {
+                ++SessionStep;
+                Shot(TEXT("RunEndlessMap"));
+            }
+            else
+            {
+                Expect(G.Ante==Stage && G.Route.Valid(),TEXT("legal campaign path"));
+                Click("node",SlatroRunTest::NextNode(G));
+            }
+        }
+        else if (G.Phase==Phase::Ready)
+        {
+            Expect(G.TargetScore==G.ComputeTargetScore(Stage,G.BlindIndex%3) &&
+                G.BlindReward==G.ComputeBlindReward(Stage,G.BlindIndex%3),TEXT("current blind and reward"));
+            if (G.BlindIndex%3==2 && SessionStep==3)
+            {
+                ++SessionStep;
+                Shot(FString::Printf(TEXT("RunBoss%d"),Stage));
+            }
+            else Click("lever");
+        }
+        else if (G.Phase==Phase::Nudging)
+        {
+            if (!G.CanSettle()) return;
+            int32 Dir=0;
+            const int32 Reel=SlatroRunTest::Nudge(G,Dir);
+            if (Reel==INDEX_NONE) Click("settle");
+            else Click(Dir>0?"up":"down",Reel);
+        }
+        else if (G.Phase==Phase::Reward)
+        {
+            const int32 Pick=SlatroRunTest::Reward(G);
+            if (Pick==INDEX_NONE) Click("skip");
+            else Click("reward",Pick);
+        }
+        else if (G.IsService())
+        {
+            Expect(SlatroRunTest::Service(G),TEXT("campaign purchases and edits"));
+            Click("next");
+        }
+        else
+        {
+            Expect(Stage==3 && G.Ante==3 && G.Phase==Phase::VictoryEndlessPrompt &&
+                G.Route.Path.Num()==6 && G.MaxBagSlots==7,TEXT("campaign victory"));
+            Finish();
+        }
+        return;
+    }
     if (SessionMode=="CircuitBoss")
     {
         // Enter each boss from the actual map and use the cabinet controls at 4x.
@@ -394,7 +775,18 @@ void USlatroHUDWidget::TestSession()
             case 5: Expect(!G.ClaimReward(-1) && Snapshot(),TEXT("no double skip"));Enter(4);break;
             case 6: Shot(TEXT("MapWorkshop"));break;
             case 7: Click("reels");break;
-            case 8: Expect(Modal=="reels" && G.Phase==Phase::Workshop,TEXT("workshop editor"));Click("close");break;
+            case 8:
+                Expect(Modal=="reels" && G.Phase==Phase::Workshop,TEXT("workshop editor"));
+                Click("pickcell",0); SessionStep=80; break;
+            case 80: Click("editmode",1); break;
+            case 81: Click("picktype",G.Symbols->GetRowNames().IndexOfByKey(FName("seven"))); break;
+            case 82:
+                Expect(G.EditCost(EditType,EditSymbol)==5 && G.Gold>=5,TEXT("seven insertion price"));
+                Shot(TEXT("MapBalance")); break;
+            case 83: Click("applyedit"); break;
+            case 84:
+                Expect(G.ReelStrips[0].Num()==13 && G.ReelStrips[0][1].SymbolId=="seven" && Snapshot(),TEXT("workshop saved"));
+                Click("close"); SessionStep=9; break;
             case 9: Click("next");break;
             case 10: Enter(5);break;
             case 11:

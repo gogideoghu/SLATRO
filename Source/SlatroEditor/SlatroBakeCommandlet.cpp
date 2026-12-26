@@ -272,10 +272,10 @@ namespace SlatroBake
 int32 USlatroBakeCommandlet::Main(const FString& Params)
 {
     using namespace SlatroBake;
-    if (FParse::Param(*Params,TEXT("Encounters")))
+    if (FParse::Param(*Params,TEXT("Encounters")) || FParse::Param(*Params,TEXT("Balance")))
     {
         Table(TEXT("Blinds"),FSlatroBlindRow::StaticStruct());
-        Table(TEXT("EventStations"),FSlatroEventStationRow::StaticStruct());
+        if (!FParse::Param(*Params,TEXT("Balance"))) Table(TEXT("EventStations"),FSlatroEventStationRow::StaticStruct());
         return 0;
     }
     if (FParse::Param(*Params,TEXT("Cartridges")))
