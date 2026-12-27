@@ -11,6 +11,7 @@ void USlatroRunSaveGame::Capture(const USlatroGameSubsystem& G)
     Version=CurrentVersion;
     Machine=G.Machine.Snapshot();
     Gears=G.Gears;
+    Drive=G.Drive;
     BossDeck=G.BossDeck;
     BossCycle=G.BossCycle;
     NoiseReel=G.NoiseReel;
@@ -153,6 +154,21 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
         if(Cells.Num()<5 || Cells.Num()>20 || !Cells.IsValidIndex(ReelIndices[i])) return false;
         for(const auto& Cell:Cells) if(!Valid(Cell)) return false;
     }
+    if (Version>=9)
+    {
+        if (Drive.Rows.Num()!=5 || Drive.Held<0 || Drive.Held>31 || Drive.Bypass<0 || Drive.Bypass>15 ||
+            (Drive.Auxiliary!=1 && Drive.Auxiliary!=-1) || Drive.Refunds<0 || Drive.Refunds>SpinsLeft ||
+            Drive.Linked<0 || Drive.Reversed<0 || Drive.Reversed>Drive.Linked || Drive.Restores<0 ||
+            Drive.LastDirection< -1 || Drive.LastDirection>1 || Drive.Streak<0 ||
+            (!Drive.Previous.IsEmpty() && Drive.Previous.Num()!=5)) return false;
+        if (Drive.GeneratorMoves<0 || Drive.GeneratorMoves>Drive.Linked) return false;
+        for (int32 Key:Drive.Converted) if (Key<0 || Key>=100) return false;
+        for (int32 Row:Drive.Rows) if (Row< -1 || Row>1) return false;
+        for (const auto& F:Drive.Previous) if (!Valid(F) || F.bWild) return false;
+        for (const auto& X:Drive.Spent) if (X.Value<0 || !G.Jokers->GetRowMap().Contains(X.Key)) return false;
+        for (const auto& X:Drive.TempEnhancements)
+            if (!ReelIndices.IsValidIndex(X.Key) || !G.Enhancements->GetRowMap().Contains(X.Value)) return false;
+    }
     for(const auto& It:Copies) if(!ReelIndices.IsValidIndex(It.Key) || !Valid(It.Value)) return false;
     if (Version>=7)
     {
@@ -171,6 +187,8 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
         if(!Card.InstanceUid.IsValid() || Ids.Contains(Card.InstanceUid) ||
            Card.Abilities.IsEmpty() || Card.Abilities.Num()>3) return false;
         Ids.Add(Card.InstanceUid);
+        for (const auto& Ability:Card.Abilities)
+            for (FName Id:Ability.Learned) if (!G.Combos->GetRowMap().Contains(Id)) return false;
         for(const auto& A:Card.Abilities)
             if(!G.Jokers->GetRowMap().Contains(A.JokerId) || A.Level<1 || A.Level>10 || !FMath::IsFinite(A.StoredMult)) return false;
     }
@@ -195,6 +213,8 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
 void USlatroRunSaveGame::Restore(USlatroGameSubsystem& G) const
 {
     G.ResetPlayback();
+    G.Drive=Version>=9?Drive:FSlatroDrive{};
+    G.HeldThisSpin=0;
     G.Gears=Version>=8?Gears:FSlatroGearTrain{};
     G.Machine.State=Version>=6?Machine:FSlatroMachineState{};
     G.TargetScore=Version==1 && TargetScore>=double(MAX_int64)

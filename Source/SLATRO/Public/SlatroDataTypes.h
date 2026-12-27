@@ -220,6 +220,7 @@ struct SLATRO_API FJokerAbilityInstance
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FName JokerId;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Level = 1;
+    UPROPERTY(SaveGame) TArray<FName> Learned;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) double StoredMult = 0.0; // 시작 배율과 누적 성장을 포함
 };
 

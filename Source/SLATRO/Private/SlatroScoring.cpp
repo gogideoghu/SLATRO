@@ -37,7 +37,7 @@ FName USlatroGameSubsystem::EvaluateWith(int32 Reel,FName SymbolId) const
     int Highest=0, Pairs=0;
     for (int r=0;r<5;++r)
     {
-        FName Id=r==Reel?SymbolId:Cell(r).SymbolId;
+        FName Id=r==Reel?SymbolId:ReadFace(r).SymbolId;
         Highest=FMath::Max(Highest,++Counts.FindOrAdd(Id));
         Colors.Add(Symbol(Id).ColorGroup);
     }
@@ -68,6 +68,9 @@ FString USlatroGameSubsystem::Describe(FName Id,int32 Level) const
     auto Value=[](double X){return FString::SanitizeFloat(DecimalRound(X,100.),0);};
     if (Id=="clover_coin" && Level==1) return D.DescLv1;
     FString Desc=D.DescPattern;
+    Desc.ReplaceInline(TEXT("{n}"),*FString::FromInt(FSlatroDrive::Units(Id,Level)));
+    const FString Bonus=Level<2?FString():TEXT(" · +")+Value(10.*(L-1.))+TEXT(" 칩");
+    Desc.ReplaceInline(TEXT("{bonus}"),*Bonus);
     const double Base=Id=="last_stand"?D.Extra:Id=="all_in_jackpot"?2.:1.;
     Desc.ReplaceInline(TEXT("{v}"),*Value((Id=="piggy_bank" || Id=="interest_coil")?FMath::RoundToDouble(D.Value*L):D.Value*L));
     Desc.ReplaceInline(TEXT("{e}"),*Value(D.Extra*L));
@@ -81,11 +84,11 @@ bool USlatroGameSubsystem::ScoresReel(int32 Reel) const
 {
     if(Hand.IsNone()) return false;
     if(Hand=="jackpot" || Hand=="fullhouse" || Hand=="flush") return true;
-    const FName Id=Cell(Reel).SymbolId;
+    const FName Id=ReadFace(Reel).SymbolId;
     int32 Count=0;
     for(int32 i=0;i<5;++i)
     {
-        const FName Other=Cell(i).SymbolId;
+        const FName Other=ReadFace(i).SymbolId;
         if(Hand=="high" && Symbol(Other).BaseChips>Symbol(Id).BaseChips) return false;
         Count+=Other==Id;
     }
@@ -113,6 +116,7 @@ struct FSlatroScoreContext
     int32 Cherries=0, Lemons=0, Cells=0;
     int32 Distinct=0, Enhanced=0, StripEnhancements=0, Fused=0, Cursed=0;
     bool Scored[5]={};
+    int32 Reading=0, Connected=0, Independent=0;
     TSet<const FJokerAbilityInstance*> Grown;
 };
 
@@ -155,7 +159,10 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
     {
         const FName Sym=Face->SymbolId;
         const FName Enh=Face->EnhancementId;
-        if (Id=="midas_touch" && Enh=="gold") { S.Mult=Product(S.Mult,Round(1.0+V)); S.Money+=int32(D.Extra); }
+        if (Id=="center_focus" && C.Reading==2) S.Chips+=Symbol(Sym).BaseChips*V;
+        else if (Id=="wild_amp" && Face->bWild && !ReadRow(C.Reading) && WildSelections.Contains(WildKey(C.Reading)))
+            S.Mult=Product(S.Mult,Round(1.+V));
+        else if (Id=="midas_touch" && Enh=="gold") { S.Mult=Product(S.Mult,Round(1.0+V)); S.Money+=int32(D.Extra); }
         else if (Id=="glass_alchemist" && Enh=="glass") S.Mult=Product(S.Mult,1.0+Round(V));
         else if (Id=="foil_smith" && (Enh=="foil" || Enh=="mult")) { S.Chips+=V; S.Mult+=D.Extra*L; }
         else if (Id=="poly_conductor" && (Enh=="poly" || Enh=="holo")) Amplify();
@@ -184,7 +191,28 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
         S.Chips+=V*Count;
         S.Mult+=D.Extra*L*Count;
     };
-    if (Id=="classic") S.Mult+=V;
+    if (Id=="inertia_motor") S.Chips+=Drive.Streak*V;
+    else if (Id=="transmission") S.Chips+=Drive.Linked*V;
+    else if (Id=="reverse_amp") S.Mult+=Drive.Reversed*V;
+    else if (Id=="gear_master")
+    {
+        for (int32 I=0;I<C.Connected;++I) S.Mult=Product(S.Mult,Round(1.+V));
+    }
+    else if (Id=="island_circuit") S.Chips+=C.Independent*V;
+    else if (Id=="record_circuit" && LastHandId==Hand) S.Mult+=V;
+    else if (Id=="adaptive_memory")
+    {
+        if (!A.Learned.Contains(Hand)) { A.Learned.Add(Hand); A.StoredMult=Round(A.StoredMult+V); }
+        S.Chips+=A.StoredMult;
+    }
+    else if (Id=="reverse_cpu" && Drive.bReverse) S.Chips+=D.Value*(L-1.);
+    else if (Id=="upper_sensor" || Id=="lower_sensor" || Id=="variable_bus")
+    {
+        bool Same=true;
+        for (int32 R=1;R<5;++R) Same&=ReadRow(R)==ReadRow(0);
+        if (Id=="variable_bus"?!Same:Same && ReadRow(0)==(Id=="upper_sensor"?-1:1)) S.Chips+=D.Value*(L-1.);
+    }
+    else if (Id=="classic") S.Mult+=V;
     else if (Id=="chip_starter") S.Chips+=V;
     else if (Id=="high_card_aid" && Hand=="high") AddPair(1);
     else if (Id=="one_pair_chip" && Hand=="pair") S.Chips+=V;
@@ -301,59 +329,47 @@ void USlatroGameSubsystem::BuildQueue()
     FSlatroMachineEvent Start(ESlatroHook::ScoreStarted,ESlatroCause::Settlement,Machine.State.SpinId);
     Start.Detail=Hand;
     ScoreId=Machine.Dispatch(*this,Start);
+    // Freeze the player-selected line once. Extra reads get their own hand,
+    // chips and multipliers, but never create another settlement transaction.
+    const auto Preview=Display;
+    const FName Primary=Hand;
+    PendingLine.Reset();
+    for (int32 R=0;R<5;++R)
+    {
+        auto Face=ReadFace(R);
+        Face.bWild=false;
+        PendingLine.Add(Face);
+    }
+    bLinkedJackpot=false;
     FScoringStep S=Display;
+    TArray<FSlatroTrigger> SymbolTriggers,EndTriggers,Retriggers,ClearTriggers,Processors,ExtraLines;
+    VisitAbilities([&](const FSlatroTrigger& T)
+    {
+        const auto& Row=*T.Row;
+        if (Row.bRetriggerAll || Row.RetriggerReel>=0) Retriggers.Add(T);
+        else if (Row.Hooks==TEXT("onSymbol")) SymbolTriggers.Add(T);
+        else if (Row.Hooks==TEXT("onEnd")) EndTriggers.Add(T);
+        else if (Row.Hooks==TEXT("onBlindClear")) ClearTriggers.Add(T);
+        else if (T.Source.Id=="parallel_cpu")
+            for (int32 K=0;K<FSlatroDrive::Units(T.Source.Id,T.Source.Level);++K) ExtraLines.Add(T);
+        else if (Row.Hooks==TEXT("read")) Processors.Add(T);
+    });
+    TSet<const FJokerAbilityInstance*> Grown;
+    TSet<int32> BrokenCells;
+    double Sum=0;
+    FSlatroScoreContext Context;
     auto Push=[&](const FString& Label, int Reel=-1, int Card=-1, bool Broken=false)
     {
         if(!FMath::IsFinite(S.Chips)) S.Chips=Limit;
         if(!FMath::IsFinite(S.Mult)) S.Mult=Limit;
         S.Caption=Label;
         S.Reel=Reel;
+        S.Row=Reel<0?0:ReadRow(Reel);
+        S.bTemporary=ReadOverride==PrimaryRows && Drive.TempEnhancements.Contains(Reel);
         S.JokerIndex=Card;
         S.bBroken=Broken;
         Queue.Add(S);
     };
-    Push(Combo(Hand).DisplayName+FString::Printf(TEXT("  Lv.%d"),ComboLevels[Hand]));
-
-    // Count actual cards and the five visible cells before breakage or retriggers.
-    FSlatroScoreContext Context;
-    TSet<FName> Unique;
-    for (int32 r=0;r<5;r++)
-    {
-        // Noise leaves the hand classification intact, but suppresses this face and its hooks.
-        if (Noisy(r)) {Context.CenterLine[r].SymbolId=NAME_None;continue;}
-        const auto& Face=Context.CenterLine[r]=Cell(r);
-        Unique.Add(Face.SymbolId);
-        if (Face.SymbolId=="cherry") ++Context.Cherries;
-        if (Face.SymbolId=="lemon") ++Context.Lemons;
-        if (!Face.EnhancementId.IsNone()) ++Context.Enhanced;
-    }
-    Context.Distinct=Unique.Num();
-    // Count physical cells once, including off-payline enhancements, before glass breaks.
-    for (const auto& Strip:ReelStrips)
-    {
-        Context.Cells+=Strip.Num();
-        for (const auto& F:Strip) if (!F.EnhancementId.IsNone()) ++Context.StripEnhancements;
-    }
-    for (int32 i=0;i<ActiveBag.Num();++i)
-    {
-        if (DisabledCard(i)) continue;
-        const auto& Card=ActiveBag[i];
-        if (Card.IsFused()) ++Context.Fused;
-        if (Card.bIsCursed) ++Context.Cursed;
-    }
-
-    S.Money=FMath::Max(0,S.Money-Context.Cursed-(Boss==ESlatroBossGimmick::TaxMan?2:0));
-    Queue[0].Money=S.Money;
-    TArray<FSlatroTrigger> SymbolTriggers,EndTriggers,Retriggers,ClearTriggers;
-    VisitAbilities([&](const FSlatroTrigger& Trigger)
-    {
-        const auto& Row=*Trigger.Row;
-        if (Row.bRetriggerAll || Row.RetriggerReel>=0) Retriggers.Add(Trigger);
-        else if (Row.Hooks==TEXT("onSymbol")) SymbolTriggers.Add(Trigger);
-        else if (Row.Hooks==TEXT("onEnd")) EndTriggers.Add(Trigger);
-        else if (Row.Hooks==TEXT("onBlindClear")) ClearTriggers.Add(Trigger);
-    });
-
     auto Fire=[&](const FSlatroTrigger& T,const FSlatroMachineEvent& Event,const FReelCell* Face)
     {
         const double OldChips=S.Chips,OldMult=S.Mult;
@@ -364,7 +380,7 @@ void USlatroGameSubsystem::BuildQueue()
             const FName Id=T.Ability->JokerId;
             const bool IsMultiplier=Id=="lucky_seven" || Id=="midas_touch" || Id=="glass_alchemist" ||
                 Id=="last_stand" || Id=="triple_crown" || Id=="high_roller" || Id=="compound_wizard" ||
-                Id=="vampire_reel" || Id=="neon_overdrive" || Id=="all_in_jackpot" || Id=="fusion_reactor" ||
+                Id=="gear_master" || Id=="wild_amp" || Id=="vampire_reel" || Id=="neon_overdrive" || Id=="all_in_jackpot" || Id=="fusion_reactor" ||
                 Id=="curse_eater" || Id=="debt_collector" || Id=="flush_painter" || Id=="minimalist";
             if(IsMultiplier) S.Mult=DecimalRound(S.Mult,10.);
         }
@@ -374,92 +390,177 @@ void USlatroGameSubsystem::BuildQueue()
             const FString Prefix=T.Source.Copied()?TEXT("복사 · "):TEXT("");
             if (T.Row->Hooks==TEXT("onBlindClear"))
             {
-                // Show this activation in order, but defer its cash until FinishScore.
                 ClearBonus+=S.Money-OldMoney;
                 S.Money=OldMoney;
             }
             Push(Prefix+T.Row->DisplayName,Event.Reel,T.Source.Slot);
         }
     };
-    for (int32 r=0;r<5;++r)
+
+    for (int32 Pass=0;Pass<=ExtraLines.Num();++Pass)
     {
-        if (!ScoresReel(r)) continue;
-        if (Noisy(r))
+        Context=FSlatroScoreContext{};
+        Context.Grown=MoveTemp(Grown);
+        if (Pass)
         {
-            Push(TEXT("노이즈 간섭 · 무효"),r);
-            continue;
+            int32 Aux=Drive.Auxiliary;
+            if (!Drive.Rows.ContainsByPredicate([&](int32 Row){return Row!=Aux;})) Aux=0;
+            ReadOverride=Aux;
+            ShowPreview();
+            const int32 Cash=S.Money;
+            S=Display;
+            S.Money=Cash;
+            const auto& Owner=ExtraLines[Pass-1].Source;
+            Machine.RecordScore(*this,ESlatroHook::ScoreStarted,ScoreId,-1,Owner);
+            Push(FString(Aux<0?TEXT("상단"):Aux>0?TEXT("하단"):TEXT("중앙"))+TEXT(" 추가 · ")+Combo(Hand).DisplayName,-1,Owner.Slot);
         }
-        if (Boss==ESlatroBossGimmick::EdgeLock && ScoredSpinsThisRound==1 && (r==0 || r==4))
+        else Push(Combo(Hand).DisplayName+FString::Printf(TEXT("  Lv.%d"),ComboLevels[Hand]));
+
+        // Count actual cards and the five visible cells before breakage or retriggers.
+        TSet<FName> Unique;
+        for (int32 r=0;r<5;r++)
         {
-            Push(TEXT("외곽 봉쇄"),r);
-            continue;
+            // Noise leaves the hand classification intact, but suppresses this face and its hooks.
+            if (Noisy(r)) {Context.CenterLine[r].SymbolId=NAME_None;continue;}
+            auto& Face=Context.CenterLine[r]=ReadFace(r);
+            if (BrokenCells.Contains((ReadRow(r)+1)*5+r)) Face.EnhancementId=NAME_None;
+            Unique.Add(Face.SymbolId);
+            if (Face.SymbolId=="cherry") ++Context.Cherries;
+            if (Face.SymbolId=="lemon") ++Context.Lemons;
+            if (!Face.EnhancementId.IsNone()) ++Context.Enhanced;
         }
-        FReelCell Face=Context.CenterLine[r];
-        if (Boss==ESlatroBossGimmick::NoCherry && Face.SymbolId=="cherry")
+        Context.Distinct=Unique.Num();
+        // Count physical cells once, including off-payline enhancements, before glass breaks.
+        for (const auto& Strip:ReelStrips)
         {
-            Push(TEXT("체리 무효"),r);
-            continue;
+            Context.Cells+=Strip.Num();
+            for (const auto& F:Strip) if (!F.EnhancementId.IsNone()) ++Context.StripEnhancements;
         }
-        Context.Scored[r]=true;
-        uint64 Original=ScoreId;
-        auto ScoreFace=[&](const FSlatroTrigger* Trigger,int32 Repeat,bool Resonance=false)
+        for (int32 i=0;i<ActiveBag.Num();++i)
         {
-            const int32 Slot=Trigger?Trigger->Source.Slot:INDEX_NONE;
-            FSlatroMachineEvent Event(Repeat?ESlatroHook::SymbolRetriggered:ESlatroHook::SymbolScored,
-                Resonance?ESlatroCause::Gear:Trigger?ESlatroCause::Cartridge:ESlatroCause::Settlement,Original);
-            if (Resonance)
+            if (DisabledCard(i)) continue;
+            const auto& Card=ActiveBag[i];
+            if (Card.IsFused()) ++Context.Fused;
+            if (Card.bIsCursed) ++Context.Cursed;
+        }
+
+        if (!Pass)
+        {
+            S.Money=FMath::Max(0,S.Money-Context.Cursed-(Boss==ESlatroBossGimmick::TaxMan?2:0));
+            Queue[0].Money=S.Money;
+        }
+        const bool Reverse=Drive.bReverse;
+        int32 Best=INDEX_NONE;
+        for (int32 I=0;I<5;++I)
+        {
+            const int32 R=Reverse?4-I:I;
+            if (!EligibleFace(R)) continue;
+            Context.Scored[R]=true;
+            if (LinkActive(R-1) || LinkActive(R)) ++Context.Connected;
+            else ++Context.Independent;
+            if (Best<0 || Symbol(ReadFace(R).SymbolId).BaseChips>Symbol(ReadFace(Best).SymbolId).BaseChips) Best=R;
+            if (!Pass && R>0 && LinkActive(R-1) && EligibleFace(R-1)) bLinkedJackpot=true;
+        }
+        for (int32 I=0;I<5;++I)
+        {
+            const int32 r=Reverse?4-I:I;
+            if (!ScoresReel(r)) continue;
+            if (Noisy(r))
             {
-                Event.Link=Event.SourceReel=r-1;
-                Event.Gear=ESlatroGear::Resonance;
+                Push(TEXT("노이즈 간섭 · 무효"),r);
+                continue;
             }
-            if (Trigger) Event.Origin=Trigger->Source;
-            Event.Reel=r;
-            Event.Repeat=Repeat;
-            Event.To=ReelIndices[r];
-            Event.After=Face;
-            Event.Id=Machine.Dispatch(*this,Event);
-            if (!Repeat) Original=Event.Id;
-            const auto& Base=Symbol(Face.SymbolId);
-            const auto& Enh=Enhancement(Face.EnhancementId);
-            S.Chips+=Base.BaseChips+Enh.Chips;
-            S.Mult+=Enh.Mult;
-            if(Enh.Factor!=1) S.Mult=DecimalRound(Product(S.Mult,Enh.Factor),10.);
-            S.Money+=Enh.Gold;
-            const bool Broken=Enh.BreakChance>0 && Dice.FRand()<Enh.BreakChance;
-            FString Label=Resonance?TEXT("공진 · "):Slot>=0 ? TEXT("재발동 · ") : TEXT("");
-            if (!Face.EnhancementId.IsNone()) Label+=Enh.Label+TEXT(" ");
-            Push(Label+Base.DisplayName+(Broken?TEXT(" · 파괴"):TEXT("")),r,Slot,Broken);
-            if (Broken) Queue.Last().BreakCause=Event.Id;
-            for (const auto& T:SymbolTriggers) Fire(T,Event,&Face);
-            if (Broken) Face.EnhancementId=NAME_None;
-        };
-        ScoreFace(nullptr,0);
-        int32 Remaining=6;
-        for (const auto& T:Retriggers)
-        {
-            if (T.Row->bRetriggerAll || T.Row->RetriggerReel==r)
-                for (int32 k=0;k<T.Ability->Level && Remaining>0;++k,--Remaining) ScoreFace(&T,7-Remaining);
+            if (Boss==ESlatroBossGimmick::EdgeLock && ScoredSpinsThisRound==1 && (r==0 || r==4))
+            {
+                Push(TEXT("외곽 봉쇄"),r);
+                continue;
+            }
+            FReelCell Face=Context.CenterLine[r];
+            if (Boss==ESlatroBossGimmick::NoCherry && Face.SymbolId=="cherry")
+            {
+                Push(TEXT("체리 무효"),r);
+                continue;
+            }
+            Context.Reading=r;
+            uint64 Original=ScoreId;
+            auto ScoreFace=[&](const FSlatroTrigger* Trigger,int32 Repeat,bool Resonance=false)
+            {
+                const int32 Slot=Trigger?Trigger->Source.Slot:INDEX_NONE;
+                FSlatroMachineEvent Event(Repeat?ESlatroHook::SymbolRetriggered:ESlatroHook::SymbolScored,
+                    Resonance?ESlatroCause::Gear:Trigger?ESlatroCause::Cartridge:ESlatroCause::Settlement,Original);
+                if (Resonance)
+                {
+                    Event.Link=Event.SourceReel=r-1;
+                    Event.Gear=ESlatroGear::Resonance;
+                }
+                if (Trigger) Event.Origin=Trigger->Source;
+                Event.Reel=r;
+                Event.Repeat=Repeat;
+                Event.To=(ReelIndices[r]+ReadRow(r)+ReelStrips[r].Num())%ReelStrips[r].Num();
+                Event.After=Face;
+                Event.Id=Machine.Dispatch(*this,Event);
+                if (!Repeat) Original=Event.Id;
+                const auto& Base=Symbol(Face.SymbolId);
+                const auto& Enh=Enhancement(Face.EnhancementId);
+                S.Chips+=Base.BaseChips+Enh.Chips;
+                S.Mult+=Enh.Mult;
+                if(Enh.Factor!=1) S.Mult=DecimalRound(Product(S.Mult,Enh.Factor),10.);
+                S.Money+=Enh.Gold;
+                const bool Broken=Enh.BreakChance>0 && Dice.FRand()<Enh.BreakChance;
+                FString Label=Resonance?TEXT("공진 · "):Slot>=0 ? TEXT("재발동 · ") : TEXT("");
+                if (!Face.EnhancementId.IsNone()) Label+=Enh.Label+TEXT(" ");
+                Push(Label+Base.DisplayName+(Broken?TEXT(" · 파괴"):TEXT("")),r,Slot,Broken);
+                if (Broken)
+                {
+                    Queue.Last().BreakCause=Event.Id;
+                    if (!Queue.Last().bTemporary) BrokenCells.Add((ReadRow(r)+1)*5+r);
+                }
+                for (const auto& T:SymbolTriggers) Fire(T,Event,&Face);
+                if (Broken) Face.EnhancementId=NAME_None;
+            };
+            ScoreFace(nullptr,0);
+            int32 Remaining=6;
+            for (const auto& T:Retriggers)
+            {
+                if (T.Row->bRetriggerAll || T.Row->RetriggerReel==r)
+                    for (int32 k=0;k<T.Ability->Level && Remaining>0;++k,--Remaining) ScoreFace(&T,7-Remaining);
+            }
+            // Both base faces must really have scored. A resonance repeat cannot
+            // start another link and does not use the cartridge repeat budget.
+            const bool Match=r>0 && LinkActive(r-1) && Context.Scored[r-1] && Context.CenterLine[r-1].SymbolId==Face.SymbolId;
+            int32 Repeat=7-Remaining;
+            if (Match && Gears.Links[r-1].Kind==ESlatroGear::Resonance) ScoreFace(nullptr,Repeat++,true);
+            for (const auto& T:Processors)
+                if ((T.Source.Id=="dual_reader" && r==Best) || (T.Source.Id=="resonance_amp" && Match))
+                    for (int32 K=0;K<FSlatroDrive::Units(T.Source.Id,T.Source.Level);++K) ScoreFace(&T,Repeat++);
         }
-        // Both base faces must really have scored. A resonance repeat cannot
-        // start another link and does not use the cartridge repeat budget.
-        if (r>0 && Gears.Links[r-1].Kind==ESlatroGear::Resonance && Context.Scored[r-1] &&
-            Context.CenterLine[r-1].SymbolId==Face.SymbolId)
-            ScoreFace(nullptr,7-Remaining,true);
+        FSlatroMachineEvent Modifiers(ESlatroHook::EndModifiers,ESlatroCause::Settlement,ScoreId);
+        Modifiers.Detail=Hand;
+        Modifiers.Id=Machine.Dispatch(*this,Modifiers);
+        for (const auto& T:EndTriggers) Fire(T,Modifiers,nullptr);
+        if (Boss==ESlatroBossGimmick::Overheat && ScoredSpinsThisRound>1)
+        {
+            const int32 Percent=FMath::Max(0,100-14*FMath::Min(8,ScoredSpinsThisRound-1));
+            S.Mult=FMath::Max(1.,S.Mult*(Percent/100.));
+            Push(FString::Printf(TEXT("과열 회로 · 배수 %d%%"),Percent));
+        }
+        if (Boost>1)
+        {
+            S.Chips=double(Total(S.Chips,S.Mult)); S.Mult=Boost;
+            Push(FString::Printf(TEXT("황금 레버 ×%d"),Boost));
+        }
+        Grown=MoveTemp(Context.Grown);
+        const double LineGain=Total(S.Chips,S.Mult);
+        Sum=Sum>=Limit-LineGain?Limit:Sum+LineGain;
     }
-    FSlatroMachineEvent Modifiers(ESlatroHook::EndModifiers,ESlatroCause::Settlement,ScoreId);
-    Modifiers.Detail=Hand;
-    Modifiers.Id=Machine.Dispatch(*this,Modifiers);
-    for (const auto& T:EndTriggers) Fire(T,Modifiers,nullptr);
-    if (Boss==ESlatroBossGimmick::Overheat && ScoredSpinsThisRound>1)
+    ReadOverride=PrimaryRows;
+    Display=Preview;
+    Hand=Primary;
+    if (ExtraLines.Num())
     {
-        const int32 Percent=FMath::Max(0,100-14*FMath::Min(8,ScoredSpinsThisRound-1));
-        S.Mult=FMath::Max(1.,S.Mult*(Percent/100.));
-        Push(FString::Printf(TEXT("과열 회로 · 배수 %d%%"),Percent));
-    }
-    if (Boost>1)
-    {
-        S.Chips=double(Total(S.Chips,S.Mult)); S.Mult=Boost;
-        Push(FString::Printf(TEXT("황금 레버 ×%d"),Boost));
+        S.Chips=Sum;
+        S.Mult=1;
+        Push(TEXT("페이라인 합계"));
     }
     // Use the final score, including the lever. Clear-only rewards never feed a score modifier.
     const double Gain=Total(S.Chips,S.Mult);
@@ -517,10 +618,13 @@ void USlatroGameSubsystem::AdvanceScore()
         if (Next.bBroken)
         {
             const int R=Next.Reel;
-            const FReelCell Before=Cell(R);
-            if (Copies.Contains(R)) Copies[R].EnhancementId=NAME_None;
-            else ReelStrips[R][ReelIndices[R]].EnhancementId=NAME_None;
-            CommitCell(ESlatroCause::Breakage,R,ReelIndices[R],Before,Cell(R),Next.BreakCause);
+            const int32 At=(ReelIndices[R]+Next.Row+ReelStrips[R].Num())%ReelStrips[R].Num();
+            FReelCell Before=Cell(R,Next.Row);
+            if (Next.bTemporary) Before.EnhancementId=Drive.TempEnhancements.FindRef(R);
+            if (Next.bTemporary) Drive.TempEnhancements.Remove(R);
+            else if (!Next.Row && Copies.Contains(R)) Copies[R].EnhancementId=NAME_None;
+            else ReelStrips[R][At].EnhancementId=NAME_None;
+            CommitCell(ESlatroCause::Breakage,R,At,Before,Cell(R,Next.Row),Next.BreakCause);
         }
         if (bOverloading) continue;
         Display=Next;
@@ -538,6 +642,8 @@ void USlatroGameSubsystem::AdvanceScore()
     // Record once, after every ability and Blueprint has seen the previous hand.
     bScoreCommitted=true;
     LastHandId=Hand;
+    Drive.Previous=PendingLine;
+    Drive.NextSpin();
     LastGain=Total(Display.Chips,Display.Mult);
     RoundScore=RoundScore>=Limit-LastGain?Limit:RoundScore+LastGain;
     Display.Caption=TEXT("정산 완료");

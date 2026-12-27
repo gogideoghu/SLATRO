@@ -191,7 +191,7 @@ struct FTable
             while(Size.X>w && Font.Size>1) { Font.Size-=1; Size=Measure->Measure(S,Font); }
         }
         if(U.SessionStep>0 && !U.bLayoutWarning && (Size.X>w+.5f || Size.Y>h+3.5f || Font.Size<14.f) &&
-           (U.SessionMode=="BayProof" || U.SessionMode.ToString().StartsWith(TEXT("Gear")) || U.SessionMode.ToString().StartsWith(TEXT("Wild")) || U.SessionMode.ToString().StartsWith(TEXT("Map")) || U.SessionMode.ToString().StartsWith(TEXT("Circuit"))))
+           (U.SessionMode=="BayProof" || U.SessionMode.ToString().StartsWith(TEXT("Drive")) || U.SessionMode.ToString().StartsWith(TEXT("Gear")) || U.SessionMode.ToString().StartsWith(TEXT("Wild")) || U.SessionMode.ToString().StartsWith(TEXT("Map")) || U.SessionMode.ToString().StartsWith(TEXT("Circuit"))))
         {
             U.bLayoutWarning=true;
             UE_LOG(LogTemp,Warning,TEXT("SLATRO text check %s %.1fx%.1f in %.1fx%.1f size=%.1f"),*S,Size.X,Size.Y,w,h,float(Font.Size));
@@ -237,7 +237,23 @@ struct FTable
         // Expose the full rule on hover. Preserve the value and its unit on one line.
         TArray<FString,TInlineAllocator<3>> Lines;
         FString Prefix,Amount;
-        if (Id=="interest_coil" && S.Split(TEXT(" +"),&Prefix,&Amount))
+        if (Id=="solo_drive" && S.Split(TEXT(" · "),&Prefix,&Amount))
+            Lines={TEXT("스핀 후"),TEXT("릴 하나 재회전"),Amount};
+        else if (Id=="memory_core" && S.Split(TEXT(" · "),&Prefix,&Amount))
+            Lines={TEXT("직전 정산"),TEXT("심볼 하나 복원"),Amount};
+        else if (Id=="symbol_copier" && S.Split(TEXT(" · "),&Prefix,&Amount))
+            Lines={TEXT("이웃 릴에"),TEXT("심볼 복사"),Amount};
+        else if (Id=="enhance_copier" && S.Split(TEXT(" · "),&Prefix,&Amount))
+            Lines={TEXT("득점 강화 복제"),TEXT("옆 칸에 임시"),Amount};
+        else if (Id=="full_restore" && S.Split(TEXT(" · "),&Prefix,&Amount))
+            Lines={TEXT("직전 정산"),TEXT("한 줄 복원"),Amount};
+        else if ((Id=="gear_dynamo" || Id=="conversion_dynamo") && S.Split(TEXT(" +"),&Prefix,&Amount))
+        {
+            FString Count,Status;
+            Amount.Split(TEXT(" · "),&Count,&Status);
+            Lines={Id=="gear_dynamo"?TEXT("연동 이동당"):TEXT("WILD 변경당"),TEXT("전력 +")+Count,Status};
+        }
+        else if (Id=="interest_coil" && S.Split(TEXT(" +"),&Prefix,&Amount))
             Lines={TEXT("$10 이상"),TEXT("보유하고 통과"),TEXT("+")+Amount};
         else if (S.Split(TEXT(" 배수 ×"),&Prefix,&Amount))
         {
@@ -420,6 +436,7 @@ struct FTable
     void NudgeKey(int r,bool Up,bool Enabled);
     void WildPicker();
     void GearPanel();
+    void DrivePanel();
     void GearRail();
     void Cog(float X,float Y,float Size,uint32 Color);
     void Meter(double Score)
@@ -668,7 +685,20 @@ void FTable::ScoreDetails(bool Pinned)
 FString FTable::AbilityText(const FJokerAbilityInstance& A) const
 {
     const auto& D=G.Joker(A.JokerId);
-    if (D.InitialStoredMult<=0) return G.Describe(A.JokerId,A.Level);
+    if (D.InitialStoredMult<=0)
+    {
+        FString Detail=G.Describe(A.JokerId,A.Level);
+        if (A.JokerId=="adaptive_memory")
+            Detail+=TEXT(" · 누적 +")+Factor(A.StoredMult)+TEXT(" 칩");
+        if (A.Level>1)
+        {
+            if (A.JokerId=="reverse_cpu") Detail.ReplaceInline(TEXT(" · +"),TEXT(" · 역방향 시 +"));
+            if (A.JokerId=="variable_bus") Detail.ReplaceInline(TEXT(" · +"),TEXT(" · 행 혼합 시 +"));
+            if (A.JokerId=="upper_sensor" || A.JokerId=="lower_sensor")
+                Detail.ReplaceInline(TEXT(" · +"),TEXT(" · 해당 줄 사용 시 +"));
+        }
+        return Detail;
+    }
     return FString(TEXT("현재 ×"))+Factor(A.StoredMult)+
         (A.JokerId=="vampire_reel"?TEXT("   강화 칸당 +"):TEXT("   정산당 +"))+
         Factor(D.Value*G.EffectiveLevel(A.Level));
@@ -1076,10 +1106,30 @@ void FTable::Machine()
     Box(X-10,Y-8,Width+20,Height+16,Edge,8);
     Box(X-6,Y-5,Width+12,Height+10,Ink,6);
     if (U.Drum && U.Drum->Panel) Image(U.Drum->Panel,X,Y,Width,Height,true);
-    Box(X,Y,Width,LineTop-Y,Ink,0,.24f);
-    Box(X,LineBottom,Width,Y+Height-LineBottom,Ink,0,.29f);
-    Shade(X,Y,Width,LineTop-Y,.74f);
-    Shade(X,LineBottom,Width,Y+Height-LineBottom,.78f,true);
+    // Illuminate the row being read. Auxiliary passes can use a different row.
+    auto ActiveRow=[&](int R)
+    {
+        if (Scoring && G.Display.Reel==R) return G.Display.Row;
+        return Nudge || Scoring?G.ReadRow(R):0;
+    };
+    auto Dim=[&](float Left,float Span,int Row)
+    {
+        if (Row!=-1)
+        {
+            Box(Left,Y,Span,LineTop-Y,Ink,0,.24f);
+            Shade(Left,Y,Span,LineTop-Y,.74f);
+        }
+        if (Row!=1)
+        {
+            Box(Left,LineBottom,Span,Y+Height-LineBottom,Ink,0,.29f);
+            Shade(Left,LineBottom,Span,Y+Height-LineBottom,.78f,true);
+        }
+        if (Row) Box(Left,LineTop,Span,LineBottom-LineTop,Ink,0,.56f);
+    };
+    bool CenterOnly=true;
+    for (int R=0;R<5;++R) CenterOnly&=ActiveRow(R)==0;
+    if (CenterOnly) Dim(X,Width,0);
+    else for (int R=0;R<5;++R) Dim(X+R*Pitch,Pitch,ActiveRow(R));
     constexpr float RowY=LineTop+6, RowH=LineBottom-LineTop-9;
     bool HasWild=false;
     for (int r=0;r<5;r++)
@@ -1092,9 +1142,10 @@ void FTable::Machine()
         }
         if(G.Phase!=Phase::Spinning)
         {
-            const auto& S=G.Symbol(G.Cell(r).SymbolId);
-            Box(x+14,LineBottom-44,64,31,0x153549,5);
-            Text(TEXT("+")+N(S.BaseChips),x+16,LineBottom-44,60,31,18,0xBAF0FF,ETypeFace::Bold);
+            const auto& S=G.Symbol(G.Cell(r,ActiveRow(r)).SymbolId);
+            const float ChipY=ActiveRow(r)<0?LineTop-42:LineBottom-44+ActiveRow(r)*Height/3;
+            Box(x+14,ChipY,64,31,0x153549,5);
+            Text(TEXT("+")+N(S.BaseChips),x+16,ChipY,60,31,18,0xBAF0FF,ETypeFace::Bold);
         }
         const bool Enabled=G.CanNudge(r);
         NudgeKey(r,true,Enabled);
@@ -1114,12 +1165,25 @@ void FTable::Machine()
             Text(TEXT("노이즈"),x+22,AxisY-43,Pitch-44,45,22,Violet,ETypeFace::Bold);
             Text(TEXT("심볼 무효"),x+22,AxisY+1,Pitch-44,37,18,Pearl);
         }
-        if (!Noise && Nudge && G.ScoresReel(r)) Rim(x+5,RowY,Pitch-10,RowH,Mint,4);
-        if (!Noise && (Nudge || Scoring) && ((G.Boss==ESlatroBossGimmick::NoCherry && G.Cell(r).SymbolId=="cherry") ||
+        const float SelectedY=RowY+ActiveRow(r)*Height/3;
+        if (!Noise && Nudge && G.ReadRow(r)!=0)
+        {
+            Rim(x+8,SelectedY+4,Pitch-16,RowH-8,Gold,5);
+            const float TagY=G.ReadRow(r)<0?LineTop-42:SelectedY+RowH-40;
+            Box(x+Pitch-75,TagY,61,31,Ink,6);
+            Text(TEXT("선택"),x+Pitch-75,TagY,61,31,17,Gold);
+        }
+        if ((Ready && (G.Drive.Held & (1<<r))) || (G.HeldThisSpin & (1<<r)))
+        {
+            Rim(x+7,RowY,Pitch-14,RowH,Gold,5);
+            Box(x+14,RowY+9,68,34,Ink,5); Text(TEXT("고정"),x+14,RowY+9,68,34,18,Gold);
+        }
+        if (!Noise && Nudge && G.ScoresReel(r)) Rim(x+5,SelectedY,Pitch-10,RowH,Mint,4);
+        if (!Noise && (Nudge || Scoring) && ((G.Boss==ESlatroBossGimmick::NoCherry && G.Cell(r,ActiveRow(r)).SymbolId=="cherry") ||
             (G.Boss==ESlatroBossGimmick::EdgeLock && (r==0 || r==4) && G.ScoredSpinsThisRound==(Scoring?1:0))))
         {
-            Box(x+7,RowY,Pitch-14,RowH,Ink,0,.62f);
-            Text(TEXT("무효"),x+20,AxisY-27,Pitch-40,54,22,Red);
+            Box(x+7,SelectedY,Pitch-14,RowH,Ink,0,.62f);
+            Text(TEXT("무효"),x+20,SelectedY+RowH/2-27,Pitch-40,54,22,Red);
         }
         // Boss suppression affects the face. WILD is still selectable above it.
         if (G.Phase!=Phase::Spinning)
@@ -1149,11 +1213,11 @@ void FTable::Machine()
             }
         }
         if (Noise) continue;
-        if (Scoring && G.Display.Reel==r) Rim(x+5,RowY,Pitch-10,RowH,Blue,5);
+        if (Scoring && G.Display.Reel==r) Rim(x+5,RowY+G.Display.Row*Height/3,Pitch-10,RowH,Blue,5);
         if (G.Phase!=Phase::Spinning)
             for (int j=-1;j<=1;j++)
             {
-                const auto& F=G.Cell(r,j);
+                const auto F=j==G.ReadRow(r)?G.ReadFace(r):G.Cell(r,j);
                 if (F.EnhancementId.IsNone() && !(j==0 && G.Copies.Contains(r))) continue;
                 const float Top=RowY+6+j*(Height/3);
                 Box(x+12,Top,73,27,Ink,6);
@@ -1188,7 +1252,8 @@ void FTable::Machine()
         Scoring?G.Display.Caption:G.Phase==Phase::Spinning?
             (G.NudgesLeft>0?TEXT("멈춘 뒤 너지를 쓸 수 있어요"):TEXT("멈춘 뒤 점수를 정산하세요")):TEXT("");
     if (G.Boost>1 && (Ready || Nudge)) Hint+=FString::Printf(TEXT("   ×%d"),G.Boost);
-    Text(Hint,779,944,333,58,20,Ready&&G.LastGain?Mint:Pearl);
+    if (G.ControlAvailable()) Btn("controls",0,TEXT("기계 제어   C"),790,946,308,48,Blue,Ink,20);
+    else Text(Hint,779,944,333,58,20,Ready&&G.LastGain?Mint:Pearl);
     const bool Enabled=G.CanSettle() && !G.Busy() && !U.bSettings && U.Modal.IsNone() && !U.bSwapping;
     const bool Hot=Enabled && Hover(1136,941,714,63);
     Btn(Enabled?FName("settle"):NAME_None,0,TEXT(""),1136,941,714,62,Mint,Ink);
@@ -1637,6 +1702,7 @@ void FTable::GearRail()
         const uint32 Color=Hot?Pearl:Blocked?Red:Toggle?Gold:GearColor(Link.Kind);
         FString Name=FSlatroGearTrain::Spec(Link.Kind).Label;
         if (Blocked) Name=TEXT("차단");
+        else if (G.Drive.Bypass & (1<<I)) Name=TEXT("우회");
         else if (Clutch) Name=Link.bEngaged?TEXT("연결"):TEXT("해제");
         else if (Link.bHalf) Name=TEXT("1/2");
         Box(X-64,842,128,60,Ink,10);
@@ -1644,7 +1710,7 @@ void FTable::GearRail()
         Box(X-58,848,116,46,Toggle?Gold:Well,5);
         Cog(X-37,871,30,Toggle?Ink:Color);
         Text(Name,X-16,850,70,42,18,Toggle?Ink:Color,ETypeFace::Bold);
-        if (Link.Transmits() && !Blocked) Box(X-45,892,90,3,Color,1);
+        if (G.LinkActive(I)) Box(X-45,892,90,3,Color,1);
         if (Hot && Active && U.Modal.IsNone())
         {
             Box(624,753,1040,63,Ink,8,.96f);
@@ -1654,6 +1720,102 @@ void FTable::GearRail()
             Text(FString(Info.Name)+TEXT("   ·   ")+Note,643,757,1002,54,19,Pearl);
         }
     }
+}
+
+void FTable::DrivePanel()
+{
+    const int32 R=U.DriveReel;
+    const bool Hold=G.Phase==Phase::Ready;
+    Panel(182,88,1556,895,Slate,Edge,22);
+    Box(199,105,1522,96,Deck,12);
+    Cog(251,153,54,Gold);
+    Text(TEXT("기계 제어"),304,112,383,73,32,Gold,ETypeFace::Bold,-1);
+    Text(Hold?TEXT("회전 전  ·  고정할 릴 선택"):TEXT("정산 전  ·  릴과 작동 방식 선택"),676,118,745,62,23,Pearl);
+    Btn("close",0,TEXT("취소   ESC"),1474,121,206,54);
+    const bool Memory=G.Drive.Previous.Num()==5 && (G.HasDrive("full_restore") || G.HasDrive("memory_core"));
+    for (int32 I=0;I<5;++I)
+    {
+        const float X=229+I*295;
+        const bool Lock=G.LockedForNudge(I);
+        const bool Hot=Hit("pickreel",I,X,228,280,261);
+        const uint32 C=I==R?Gold:Hot?Mint:Steel;
+        Box(X,228,280,261,C,10);
+        Box(X+4,232,272,253,Well,8);
+        Text(TEXT("릴  ")+N(I+1),X+13,238,121,47,23,C==Steel?Pearl:C,ETypeFace::Bold,-1);
+        const bool Fixed=(G.Drive.Held & (1<<I))!=0;
+        Text(Lock?TEXT("잠금"):Fixed?TEXT("고정"):G.Noisy(I)?TEXT("노이즈"):
+            G.ReadRow(I)<0?TEXT("상단"):G.ReadRow(I)>0?TEXT("하단"):TEXT("중앙"),X+121,241,139,43,19,Lock?Red:Fixed?Gold:Mint,ETypeFace::Bold,1);
+        for (int32 J=-1;J<=1;++J)
+        {
+            const int32 Left=X+16+(J+1)*84;
+            const bool Active=J==G.ReadRow(I);
+            Box(Left,301,79,83,Active?Gold:Slate,7);
+            Box(Left+4,305,71,75,Active?Pearl:Muted,5);
+            const auto Face=G.Cell(I,J);
+            Icon(*G.Symbol(Face.SymbolId).TextureName,Left+9,312,61);
+            Text(J<0?TEXT("상"):J>0?TEXT("하"):TEXT("중"),Left,386,79,39,17,Active?Gold:Pearl);
+        }
+        if (Memory)
+        {
+            Text(TEXT("이전"),X+54,430,96,42,18,Muted);
+            Icon(*G.Symbol(G.Drive.Previous[I].SymbolId).TextureName,X+157,426,44);
+        }
+        else Text(I==R?TEXT("선택 중"):TEXT("선택"),X+13,427,254,43,19,I==R?Gold:Muted);
+    }
+    int32 Count=0;
+    FString Caption=TEXT("릴을 고른 뒤 아래에서 제어 방식을 선택하세요");
+    auto Option=[&](FName Id,int32 Value,FString Label,bool Enabled=true,bool Meter=false)
+    {
+        if (!G.HasDrive(Id)) return;
+        const float X=230+(Count%4)*371, Y=523+(Count/4)*75;
+        ++Count;
+        if (Meter)
+        {
+            const int32 NLeft=G.UsesLeft(Id);
+            Label+=TEXT("   ")+N(NLeft)+TEXT("회");
+            Enabled&=NLeft>0;
+        }
+        const bool Chosen=Id==U.DrivePick && U.DriveOption==Value;
+        Btn(Enabled?Id:NAME_None,Value+1,Label,X,Y,347,54,Chosen?Gold:Steel,Chosen?Ink:Pearl,20);
+        if (Chosen) Caption=N(R+1)+TEXT("번 릴  ·  ")+G.Joker(Id).DisplayName+TEXT("  /  ")+Label;
+    };
+    const bool Locked=G.LockedForNudge(R);
+    if (Hold)
+    {
+        const bool Fixed=G.Drive.Held & (1<<R);
+        const int32 Remaining=G.Capacity("hold_control")-int32(FPlatformMath::CountBits(G.Drive.Held));
+        Option("hold_control",0,Fixed?TEXT("고정 풀기"):TEXT("릴 고정"),!Locked && (Fixed || Remaining>0));
+        Text(TEXT("추가 고정 가능  ")+N(FMath::Min(Remaining,5))+TEXT("개   ·   고정은 다음 스핀 한 번에만 적용됩니다"),227,636,1460,75,24,Mint);
+    }
+    else
+    {
+        Option("solo_drive",0,TEXT("이 릴 재회전"),!Locked,true);
+        Option("memory_core",0,TEXT("이전 심볼 복원"),Memory && !Locked,true);
+        Option("full_restore",0,TEXT("이전 줄 전체 복원"),Memory,true);
+        for (int D:{-1,1})
+        {
+            const bool Valid=G.ReelIndices.IsValidIndex(R+D) && !G.LockedForNudge(R+D) && !Locked && !G.Noisy(R);
+            Option("symbol_copier",D,D<0?TEXT("심볼 왼쪽 복사"):TEXT("심볼 오른쪽 복사"),
+                Valid && G.Cell(R).SymbolId!=G.Cell(R+D).SymbolId,true);
+            Option("enhance_copier",D,D<0?TEXT("강화 왼쪽 복제"):TEXT("강화 오른쪽 복제"),
+                Valid && G.EligibleFace(R) && !G.ReadFace(R).EnhancementId.IsNone() &&
+                G.ReadFace(R+D).EnhancementId!=G.ReadFace(R).EnhancementId,true);
+        }
+        Option("fine_clutch",0,(G.Drive.Bypass & (1<<R))?TEXT("오른쪽 기어 연결"):TEXT("오른쪽 기어 우회"),
+            R<4 && !G.BlockedLink(R) && G.Gears.Links[R].Transmits() && int32(FPlatformMath::CountBits(G.Drive.Bypass^(1<<R)))<=G.Capacity("fine_clutch"));
+        Option("reverse_cpu",0,G.Drive.bReverse?TEXT("왼쪽부터 정산"):TEXT("오른쪽부터 정산"));
+        Option("parallel_cpu",0,G.Drive.Auxiliary<0?TEXT("보조 줄   상 > 하"):TEXT("보조 줄   하 > 상"));
+        Option("upper_sensor",-1,TEXT("전체를 상단으로"));
+        Option("lower_sensor",1,TEXT("전체를 하단으로"));
+        if (G.HasDrive("upper_sensor") || G.HasDrive("lower_sensor"))
+            Option(G.HasDrive("upper_sensor")?"upper_sensor":"lower_sensor",0,TEXT("전체를 중앙으로"));
+        Option("variable_bus",-1,TEXT("이 릴만 상단"));
+        Option("variable_bus",0,TEXT("이 릴만 중앙"));
+        Option("variable_bus",1,TEXT("이 릴만 하단"));
+    }
+    Box(225,847,1468,100,Deck,10);
+    Text(Caption,254,862,1057,66,21,Pearl,ETypeFace::Body,-1);
+    Btn(U.DrivePick.IsNone()?NAME_None:FName("applydrive"),0,TEXT("적용"),1343,862,322,61,Mint,Ink,24);
 }
 
 void FTable::GearPanel()
@@ -1793,6 +1955,7 @@ void FTable::Dialog()
     if (Id.IsNone()) return;
     U.Hits.Reset();
     Box(28,14,1864,1034,0x030B12,26,.82f);
+    if(Id=="controls") {DrivePanel();return;}
     if(Id=="gears") {GearPanel();return;}
     if(Id=="wild") {WildPicker();return;}
     if(Id=="scores") {ScoreDetails(true);return;}
@@ -1997,7 +2160,7 @@ void FTable::Dialog()
         {
             const TCHAR* Keys[] = {TEXT("오른쪽 레버"),TEXT("방향키"),TEXT("ENTER"),TEXT("카트리지"),TEXT("티켓 · WILD"),TEXT("상점"),TEXT("단축키")};
             const TCHAR* Lines[]={
-                TEXT("오른쪽 레버를 클릭하거나 L로 레버를 선택한 뒤 Space로 당기세요."),
+                TEXT("오른쪽 레버를 클릭하거나 L로 선택한 뒤 Space로 당기세요. C는 기계 제어, G는 기어입니다."),
                 TEXT("좌우로 릴을 고르고 위아래로 한 칸씩 밉니다. 너지는 라운드 내내 나눠 씁니다."),
                 TEXT("릴이 멈춘 뒤 Enter 또는 점수 정산 버튼으로 확정하세요. I로 전체 점수를 봅니다."),
                 TEXT("장착해야 발동합니다. 같은 카트리지는 합성하고 대장간에서 회로를 융합하세요. 등급 표시등은 일반 1칸, 고급 2칸, 희귀 3칸, 전설 4칸입니다."),

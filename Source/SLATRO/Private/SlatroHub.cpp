@@ -252,6 +252,7 @@ void USlatroGameSubsystem::CombineAbility(FJokerAbilityInstance& Target,const FJ
     check(Target.JokerId==Source.JokerId);
     Target.Level=FMath::Min(10,Target.Level+Source.Level);
     // Combine the two earned increments, keeping the starting factor only once.
+    for (FName Learned:Source.Learned) Target.Learned.AddUnique(Learned);
     Target.StoredMult+=Source.StoredMult-Joker(Source.JokerId).InitialStoredMult;
 }
 

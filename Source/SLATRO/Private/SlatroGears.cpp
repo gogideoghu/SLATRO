@@ -133,7 +133,7 @@ void USlatroGameSubsystem::CopyGearStops()
     {
         auto& Link=Gears.Links[I];
         Link.bEngaged=false;
-        if (Link.Kind!=GearKind::Replica || BlockedLink(I)) continue;
+        if (Link.Kind!=GearKind::Replica || BlockedLink(I) || (HeldThisSpin & (1<<(I+1)))) continue;
         ReelIndices[I+1]=FSlatroGearTrain::MapStop(ReelIndices[I],ReelStrips[I].Num(),ReelStrips[I+1].Num());
         CopiedStops|=1<<(I+1);
     }
@@ -145,9 +145,11 @@ bool USlatroGameSubsystem::NudgeReel(int32 Reel,int32 Direction)
     TGuardValue<bool> Lock(bLinking,true);
     using Hook=ESlatroHook;
     using Cause=ESlatroCause;
-    --NudgesLeft;
+    if (!FreeNudge()) --NudgesLeft;
     ++UsedNudges;
     ++NudgesThisSpin;
+    if (Drive.LastDirection==Direction) ++Drive.Streak;
+    Drive.LastDirection=Direction;
     NextNudge=FPlatformTime::Seconds()+.175/Speed;
     MovedMask=0;
     for (int32& Step:NudgeSteps) Step=0;
@@ -170,6 +172,7 @@ bool USlatroGameSubsystem::NudgeReel(int32 Reel,int32 Direction)
             Links|=1<<Link;
             if (E.Gear==GearKind::Generator) Generators|=1<<Link;
         }
+        Drive.TempEnhancements.Remove(R);
         Copies.Remove(R);
         const int32 Size=ReelStrips[R].Num();
         E.To=ReelIndices[R]=(E.From+Steps+Size)%Size;
@@ -186,7 +189,7 @@ bool USlatroGameSubsystem::NudgeReel(int32 Reel,int32 Direction)
         {
             const int32 Source=R-Side, Link=FMath::Min(Source,R);
             auto& L=Gears.Links[Link];
-            if (!L.Transmits() || BlockedLink(Link) || (MovedMask & (1<<R))) break;
+            if (!LinkActive(Link) || (MovedMask & (1<<R))) break;
             if (L.Kind==GearKind::Reduce)
             {
                 L.bHalf=!L.bHalf;

@@ -216,6 +216,7 @@ void USlatroHUDWidget::ResetSelection()
     Selected.Invalidate(); Second.Invalidate(); bSwapping=false;
     Modal=StationId=NAME_None; Page=0;
     WildReel=GearSwapFrom=INDEX_NONE;
+    DrivePick=NAME_None; DriveOption=0;
 }
 
 void USlatroHUDWidget::PhaseChanged(EPlay Phase)
@@ -433,6 +434,39 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
     if (!Game) return;
     auto& G=*Game;
     if(G.Busy() || bQuitAfterWrite) return;
+    if (Action=="controls")
+    {
+        if (!Modal.IsNone() || bSwapping || bSettings || G.bAtMenu || !G.ControlAvailable()) return;
+        ResetSelection();
+        Modal="controls"; DriveReel=KeyboardReel;
+        Hits.Reset(); FX->Play(Sfx::UIClick,.19f);
+        return;
+    }
+    if (Modal=="controls" && Action!="close")
+    {
+        if (Action=="pickreel" && G.ReelIndices.IsValidIndex(Index))
+        {
+            DriveReel=Index;
+            DrivePick=NAME_None;
+        }
+        else if (Action=="applydrive")
+        {
+            if (!DrivePick.IsNone() && G.DriveAction(DrivePick,DriveReel,DriveOption))
+            {
+                KeyboardReel=DriveReel;
+                ResetSelection(); FX->Play(Sfx::DuplicateMerge,.22f);
+            }
+            else { G.Tell(TEXT("이 릴에는 적용할 수 없습니다")); DrivePick=NAME_None; }
+        }
+        else if (G.IsDriveId(Action) && G.HasDrive(Action))
+        {
+            DrivePick=Action;
+            DriveOption=Index-1;
+        }
+        Hits.Reset();
+        FX->Play(Sfx::UIClick,.16f);
+        return;
+    }
     if (Action=="gears")
     {
         if (!Modal.IsNone() || bSwapping || bSettings || G.bAtMenu || !G.Gears.Links.IsValidIndex(Index) ||
@@ -773,6 +807,7 @@ FReply USlatroHUDWidget::NativeOnKeyDown(const FGeometry& Geo,const FKeyEvent& E
     }
     // Only the focused lever's own OnKeyDown can turn Space into a pull.
     else if(K==EKeys::SpaceBar) return FReply::Handled();
+    else if (K==EKeys::C) Act("controls");
     else if (K==EKeys::G && (Game->Gears.Installed() || Game->AtService(EPlay::Workshop) ||
         !Game->Gears.Offers.IsEmpty())) Act("gears",FMath::Min(3,KeyboardReel));
     else if (K==EKeys::W) Act("wild",KeyboardReel);

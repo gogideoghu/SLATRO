@@ -103,10 +103,10 @@ bool USlatroGameSubsystem::LoadCatalog()
         ++Verified;
         UE_LOG(LogTemp,Display,TEXT("SLATRO v8 DT_Jokers[%s] -> %s OK"),*Id.ToString(),*File);
     }
-    UE_LOG(LogTemp,Display,TEXT("SLATRO v8 DT_Jokers: %d/90 verified (rows=%d)"),Verified,JokerIds.Num());
-    if (Verified!=90 || JokerIds.Num()!=90)
+    UE_LOG(LogTemp,Display,TEXT("SLATRO v8 DT_Jokers: %d/122 verified (rows=%d)"),Verified,JokerIds.Num());
+    if (Verified!=122 || JokerIds.Num()!=122)
     {
-        UE_LOG(LogTemp,Error,TEXT("SLATRO v8 requires 90 matching cartridge textures. Run SlatroBake -V90."));
+        UE_LOG(LogTemp,Error,TEXT("SLATRO v8 requires 122 matching cartridge textures. Run SlatroBake -V122."));
         return false;
     }
     for (FName Id : Tickets->GetRowNames()) LoadIcon(Tickets->FindRow<FSlatroTicketRow>(Id,TEXT("Ticket"))->TextureName);
@@ -115,6 +115,7 @@ bool USlatroGameSubsystem::LoadCatalog()
     Backgrounds.Reset();
     for (const TCHAR* Theme : {TEXT("Normal"),TEXT("Boss"),TEXT("Endless")})
         Backgrounds.Add(CatalogItem<UTexture2D>(TEXT("Textures"),FString::Printf(TEXT("T_BG_Felt_%s_1080p"),Theme)));
+    BindDrive();
     ComboOrder = {"jackpot","four","fullhouse","flush","triple","twopair","pair","high"};
     return true;
 }
@@ -259,12 +260,14 @@ void USlatroGameSubsystem::ChooseStops()
     const double Mean=ExpectedSamples(LuckMeter);
     SampleCount=int32(Mean);
     if(Mean>SampleCount && Dice.FRand()<Mean-SampleCount) ++SampleCount;
+    SampleCount+=ExtraSamples;
+    ExtraSamples=0;
     int32 Best=-1;
     TArray<int32> Candidate;
     Candidate.SetNum(5);
     for(int32 n=0;n<SampleCount;++n)
     {
-        for(int32 r=0;r<5;++r) Candidate[r]=Dice.RandRange(0,ReelStrips[r].Num()-1);
+        for(int32 r=0;r<5;++r) Candidate[r]=(HeldThisSpin & (1<<r))?PreviousStops[r]:Dice.RandRange(0,ReelStrips[r].Num()-1);
         const int32 Value=LuckScore(Candidate);
         if (Value>Best) { Best=Value; ReelIndices=Candidate; }
     }
@@ -287,6 +290,8 @@ void USlatroGameSubsystem::StartNewRun()
 {
     if (Machine.IsDispatching()) return;
     Machine.State=FSlatroMachineState{};
+    Drive=FSlatroDrive{};
+    HeldThisSpin=0;
     Gears=FSlatroGearTrain{};
     MovedMask=CopiedStops=0;
     GambleUses=Interest=0; bLastAnvilCursed=false;
@@ -388,6 +393,8 @@ void USlatroGameSubsystem::StartBlind(int32 Index)
     SpinsLeft=FMath::Max(1,MaxSpins-(Boss==Gimmick::LessSpin?1:0)-PendingSpinPenalty);
     PendingSpinPenalty=0;
     NudgesLeft=MaxNudges-(Boss==Gimmick::HeavyLever?1:0);
+    Drive=FSlatroDrive{};
+    HeldThisSpin=0;
     LastHandId=NAME_None;
     NudgesThisSpin=UsedNudges=ScoredSpinsThisRound=0;
     NextNudge=0;
@@ -414,6 +421,7 @@ void USlatroGameSubsystem::ChangePhase(PhaseType Next)
 
 bool USlatroGameSubsystem::Tell(const FString& Message, bool Result)
 {
+    if (Result && (Phase==PhaseType::Nudging || Phase==PhaseType::Ready)) SanitizeControls();
     Notice=Message;
     NoticeUntil=FPlatformTime::Seconds()+2.6;
     OnStateChanged.Broadcast();
@@ -424,6 +432,7 @@ bool USlatroGameSubsystem::Tell(const FString& Message, bool Result)
 bool USlatroGameSubsystem::Spin()
 {
     if (Machine.IsDispatching() || Phase!=PhaseType::Ready || SpinsLeft<=0) return false;
+    StartDriveSpin();
     Machine.Dispatch(*this,{ESlatroHook::BeforeSpin,ESlatroCause::Lever,Machine.State.BlindId});
     PreviousStops=ReelIndices;
     PreviousFaces.Reset(5);
@@ -447,6 +456,7 @@ void USlatroGameSubsystem::FinishSpin()
     if (Phase!=PhaseType::Spinning || Machine.IsDispatching()) return;
     for (int32 R=0;R<5;++R)
     {
+        if (HeldThisSpin & (1<<R)) continue;
         // One physical stop per reel, even after a full turn to the same index.
         FSlatroMachineEvent Move(ESlatroHook::ReelMoved,ESlatroCause::Lever,Machine.State.SpinId);
         Move.Reel=R;
@@ -469,13 +479,14 @@ void USlatroGameSubsystem::FinishSpin()
     FSlatroMachineEvent End(ESlatroHook::SpinEnded,ESlatroCause::Lever,Machine.State.SpinId);
     End.Detail=EvaluatePayline();
     Machine.Dispatch(*this,End);
+    HeldThisSpin=0;
     ShowPreview();
     ChangePhase(PhaseType::Nudging);
 }
 
 bool USlatroGameSubsystem::CanNudge(int32 Reel) const
 {
-    return !bLinking && !Machine.IsDispatching() && Phase==PhaseType::Nudging && Reel>=0 && Reel<5 && !LockedForNudge(Reel) && NudgesLeft>0;
+    return !bLinking && !Machine.IsDispatching() && Phase==PhaseType::Nudging && Reel>=0 && Reel<5 && !LockedForNudge(Reel) && (NudgesLeft>0 || FreeNudge());
 }
 
 bool USlatroGameSubsystem::UseTicket(int32 Index)

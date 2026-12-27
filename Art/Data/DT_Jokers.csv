@@ -89,3 +89,35 @@ first_xmult,기선 제압기,희귀,8,onEnd,라운드 첫 정산 시 배수 ×1.
 symmetry_xmult,완전 대칭 코어,희귀,8,onEnd,1·5번과 2·4번이 대칭이면 배수 ×2.3,1·5번과 2·4번이 대칭이면 배수 ×4.06,1·5번과 2·4번이 대칭이면 배수 ×5.62,T_Joker_symmetry_xmult_512,1.3,0,-1,False,False,0,1·5번과 2·4번이 대칭이면 배수 ×{x}
 rainbow_xmult,스펙트럼 릴,희귀,8,onEnd,중앙 줄 심볼 5종이면 배수 ×2,중앙 줄 심볼 5종이면 배수 ×3.35,중앙 줄 심볼 5종이면 배수 ×4.55,T_Joker_rainbow_xmult_512,1,5,-1,False,False,0,중앙 줄 심볼 5종이면 배수 ×{x}
 elite_slayer,엘리트 분쇄기,희귀,8,onEnd,엘리트·보스전에서 배수 ×1.75,엘리트·보스전에서 배수 ×2.76,엘리트·보스전에서 배수 ×3.66,T_Joker_elite_slayer_512,0.75,0,-1,False,False,0,엘리트·보스전에서 배수 ×{x}
+dual_motor,듀얼 모터,희귀,8,BlindStarted,라운드 시작 시 스핀 +1,라운드 시작 시 스핀 +1,라운드 시작 시 스핀 +1,T_Joker_dual_motor_512,1,0,-1,False,False,0,라운드 시작 시 스핀 +{n}
+turbo_motor,터보 모터,전설,11,ScoreEnded,잭팟 시 스핀 +1 · 회복 스핀 제외,잭팟 시 스핀 +1 · 회복 스핀 제외,잭팟 시 스핀 +1 · 회복 스핀 제외,T_Joker_turbo_motor_512,1,0,-1,False,False,0,잭팟 시 스핀 +{n} · 회복 스핀 제외
+fine_control,정밀 제어기,고급,6,BlindStarted,라운드 시작 시 너지 +2,라운드 시작 시 너지 +2,라운드 시작 시 너지 +2,T_Joker_fine_control_512,2,0,-1,False,False,0,라운드 시작 시 너지 +{n}
+solo_drive,독립 구동기,희귀,8,control,스핀 후 릴 하나 재회전 · 1회,스핀 후 릴 하나 재회전 · 1회,스핀 후 릴 하나 재회전 · 1회,T_Joker_solo_drive_512,1,0,-1,False,False,0,스핀 후 릴 하나 재회전 · {n}회
+hold_control,홀드 컨트롤러,희귀,8,control,스핀 전 릴 1개까지 고정,스핀 전 릴 1개까지 고정,스핀 전 릴 1개까지 고정,T_Joker_hold_control_512,1,0,-1,False,False,0,스핀 전 릴 {n}개까지 고정
+auto_lube,자동 윤활기,고급,5,NudgeUsed,라운드 첫 너지 1회 무료,라운드 첫 너지 1회 무료,라운드 첫 너지 1회 무료,T_Joker_auto_lube_512,1,0,-1,False,False,0,라운드 첫 너지 {n}회 무료
+inertia_motor,관성 모터,고급,5,onEnd,같은 방향 연속 너지마다 +25 칩,같은 방향 연속 너지마다 +58.75 칩,같은 방향 연속 너지마다 +88.75 칩,T_Joker_inertia_motor_512,25,0,-1,False,False,0,같은 방향 연속 너지마다 +{v} 칩
+backup_drive,예비 구동기,희귀,7,SpinEnded,마지막 스핀 정지 시 너지 +2,마지막 스핀 정지 시 너지 +2,마지막 스핀 정지 시 너지 +2,T_Joker_backup_drive_512,2,0,-1,False,False,0,마지막 스핀 정지 시 너지 +{n}
+gear_master,기어 마스터,희귀,8,onEnd,연결된 득점 릴마다 ×1.15,연결된 득점 릴마다 ×1.35,연결된 득점 릴마다 ×1.53,T_Joker_gear_master_512,0.15,0,-1,False,False,0,연결된 득점 릴마다 ×{x}
+resonance_amp,공진 증폭기,전설,11,read,연결된 같은 심볼 득점 시 오른쪽 1회 재발동,연결된 같은 심볼 득점 시 오른쪽 1회 재발동,연결된 같은 심볼 득점 시 오른쪽 1회 재발동,T_Joker_resonance_amp_512,1,0,-1,False,False,0,연결된 같은 심볼 득점 시 오른쪽 {n}회 재발동
+transmission,동력 전달기,고급,6,onEnd,연동 이동한 릴마다 +20 칩,연동 이동한 릴마다 +47 칩,연동 이동한 릴마다 +71 칩,T_Joker_transmission_512,20,0,-1,False,False,0,연동 이동한 릴마다 +{v} 칩
+gear_dynamo,기어 발전기,고급,5,GearLinked,연동 이동마다 전력 +1 · 생산 준비 중,연동 이동마다 전력 +1 · 생산 준비 중,연동 이동마다 전력 +1 · 생산 준비 중,T_Joker_gear_dynamo_512,1,0,-1,False,False,0,연동 이동마다 전력 +{n} · 생산 준비 중
+fine_clutch,정밀 클러치,희귀,8,control,스핀 후 연결 1곳 우회 또는 재연결,스핀 후 연결 1곳 우회 또는 재연결,스핀 후 연결 1곳 우회 또는 재연결,T_Joker_fine_clutch_512,1,0,-1,False,False,0,스핀 후 연결 {n}곳 우회 또는 재연결
+chain_drive,연쇄 구동기,전설,10,ScoreEnded,연결 릴로 잭팟 달성 시 너지 +1,연결 릴로 잭팟 달성 시 너지 +1,연결 릴로 잭팟 달성 시 너지 +1,T_Joker_chain_drive_512,1,0,-1,False,False,0,연결 릴로 잭팟 달성 시 너지 +{n}
+reverse_amp,역회전 증폭기,고급,6,onEnd,역회전 기어 이동마다 +4 배수,역회전 기어 이동마다 +9.4 배수,역회전 기어 이동마다 +14.2 배수,T_Joker_reverse_amp_512,4,0,-1,False,False,0,역회전 기어 이동마다 +{v} 배수
+island_circuit,독립 회로,고급,5,onEnd,미연결 득점 릴마다 +30 칩,미연결 득점 릴마다 +70.5 칩,미연결 득점 릴마다 +106.5 칩,T_Joker_island_circuit_512,30,0,-1,False,False,0,미연결 득점 릴마다 +{v} 칩
+reverse_cpu,역방향 프로세서,희귀,7,onEnd,정산 방향 선택,정산 방향 선택 · +13.5 칩,정산 방향 선택 · +25.5 칩,T_Joker_reverse_cpu_512,10,0,-1,False,False,0,정산 방향 선택{bonus}
+parallel_cpu,병렬 프로세서,전설,12,read,주 정산 후 보조 줄 1회 추가 정산,주 정산 후 보조 줄 1회 추가 정산,주 정산 후 보조 줄 1회 추가 정산,T_Joker_parallel_cpu_512,1,0,-1,False,False,0,주 정산 후 보조 줄 {n}회 추가 정산
+upper_sensor,상단 센서,희귀,7,onEnd,상단 줄 선택 가능,상단 줄 선택 가능 · +13.5 칩,상단 줄 선택 가능 · +25.5 칩,T_Joker_upper_sensor_512,10,0,-1,False,False,0,상단 줄 선택 가능{bonus}
+lower_sensor,하단 센서,희귀,7,onEnd,하단 줄 선택 가능,하단 줄 선택 가능 · +13.5 칩,하단 줄 선택 가능 · +25.5 칩,T_Joker_lower_sensor_512,10,0,-1,False,False,0,하단 줄 선택 가능{bonus}
+variable_bus,가변 회로,전설,12,onEnd,릴별 정산 행 선택,릴별 정산 행 선택 · +13.5 칩,릴별 정산 행 선택 · +25.5 칩,T_Joker_variable_bus_512,10,0,-1,False,False,0,릴별 정산 행 선택{bonus}
+center_focus,중앙 집중기,고급,6,onSymbol,중앙 릴 기본 칩 ×2,중앙 릴 기본 칩 ×3.35,중앙 릴 기본 칩 ×4.55,T_Joker_center_focus_512,1,0,-1,False,False,0,중앙 릴 기본 칩 ×{x}
+dual_reader,이중 판독기,전설,10,read,최고 기본 칩 득점 심볼 1회 재발동,최고 기본 칩 득점 심볼 1회 재발동,최고 기본 칩 득점 심볼 1회 재발동,T_Joker_dual_reader_512,1,0,-1,False,False,0,최고 기본 칩 득점 심볼 {n}회 재발동
+forecast_sensor,예측 센서,희귀,8,BeforeSpin,행운 정지 후보 +1,행운 정지 후보 +1,행운 정지 후보 +1,T_Joker_forecast_sensor_512,1,0,-1,False,False,0,행운 정지 후보 +{n}
+memory_core,메모리 코어,희귀,8,control,직전 정산 심볼 하나 복원 · 1회,직전 정산 심볼 하나 복원 · 1회,직전 정산 심볼 하나 복원 · 1회,T_Joker_memory_core_512,1,0,-1,False,False,0,직전 정산 심볼 하나 복원 · {n}회
+symbol_copier,심볼 복제기,전설,11,control,심볼을 이웃 릴에 복사 · 스핀당 1회,심볼을 이웃 릴에 복사 · 스핀당 1회,심볼을 이웃 릴에 복사 · 스핀당 1회,T_Joker_symbol_copier_512,1,0,-1,False,False,0,심볼을 이웃 릴에 복사 · 스핀당 {n}회
+wild_amp,와일드 증폭기,희귀,8,onSymbol,WILD로 바꾼 득점 심볼마다 ×1.3,WILD로 바꾼 득점 심볼마다 ×1.71,WILD로 바꾼 득점 심볼마다 ×2.07,T_Joker_wild_amp_512,0.3,0,-1,False,False,0,WILD로 바꾼 득점 심볼마다 ×{x}
+conversion_dynamo,변환 발전기,고급,5,SymbolCommitted,WILD 변경 확정 시 전력 +3 · 생산 준비 중,WILD 변경 확정 시 전력 +3 · 생산 준비 중,WILD 변경 확정 시 전력 +3 · 생산 준비 중,T_Joker_conversion_dynamo_512,3,0,-1,False,False,0,WILD 변경 확정 시 전력 +{n} · 생산 준비 중
+record_circuit,기록 회로,고급,6,onEnd,직전 정산과 같은 족보면 +8 배수,직전 정산과 같은 족보면 +18.8 배수,직전 정산과 같은 족보면 +28.4 배수,T_Joker_record_circuit_512,8,0,-1,False,False,0,직전 정산과 같은 족보면 +{v} 배수
+adaptive_memory,적응형 메모리,희귀,8,onEnd,새 족보마다 영구 +30 칩,새 족보마다 영구 +70.5 칩,새 족보마다 영구 +106.5 칩,T_Joker_adaptive_memory_512,30,0,-1,False,False,0,새 족보마다 영구 +{v} 칩
+enhance_copier,강화 복제기,전설,11,control,득점 강화를 이웃에 임시 복제 · 1회,득점 강화를 이웃에 임시 복제 · 1회,득점 강화를 이웃에 임시 복제 · 1회,T_Joker_enhance_copier_512,1,0,-1,False,False,0,득점 강화를 이웃에 임시 복제 · {n}회
+full_restore,완전 복원기,전설,12,control,직전 정산 줄 복원 · 라운드당 1회,직전 정산 줄 복원 · 라운드당 1회,직전 정산 줄 복원 · 라운드당 1회,T_Joker_full_restore_512,1,0,-1,False,False,0,직전 정산 줄 복원 · 라운드당 {n}회

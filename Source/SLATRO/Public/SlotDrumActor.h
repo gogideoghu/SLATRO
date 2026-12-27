@@ -35,6 +35,7 @@ private:
     struct FMotion
     {
         float From=0, To=0, Angle=0, Elapsed=0, Length=0, Pulse=0;
+        int32 PulsePlate=0;
         bool bSpin=false;
     };
     FMotion Motion[5];

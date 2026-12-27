@@ -6,6 +6,7 @@
 #include "SlatroDataTypes.h"
 #include "SlatroMachine.h"
 #include "SlatroGears.h"
+#include "SlatroDrive.h"
 #include "SlatroGameSubsystem.generated.h"
 
 class USlatroRunSaveGame;
@@ -43,6 +44,8 @@ struct SLATRO_API FScoringStep
     UPROPERTY(BlueprintReadOnly) double Mult = 1;
     UPROPERTY(BlueprintReadOnly) int32 Money = 0;
     UPROPERTY(BlueprintReadOnly) bool bBroken = false;
+    int32 Row=0;
+    bool bTemporary=false;
     uint64 BreakCause=0; // Playback only. No pending score steps are saved.
 };
 
@@ -63,12 +66,13 @@ public:
     bool CheckExpansion();
     bool CheckMachine();
     bool CheckGears();
+    bool CheckDrive();
     bool MeasureGears();
     int32 GearPreviews=0, GearSaveRequests=0;
     bool CheckWild();
     bool MeasureWild();
     bool AutoWild();
-    bool SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWild=false,bool bChooseGears=false);
+    bool SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWild=false,bool bChooseGears=false,bool bPreferDrive=false);
 #endif
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Symbols;
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Enhancements;
@@ -170,6 +174,20 @@ public:
     bool bOverloading=false;
     FSlatroMachine Machine;
     FSlatroGearTrain Gears;
+    FSlatroDrive Drive;
+    bool HasDrive(FName Id) const;
+    bool ControlAvailable() const;
+    int32 Capacity(FName Id);
+    int32 UsesLeft(FName Id);
+    bool DriveAction(FName Id,int32 Reel,int32 Option=0);
+    bool LinkActive(int32 Link) const;
+    int32 ReadRow(int32 Reel) const;
+    FReelCell ReadFace(int32 Reel) const;
+    bool EligibleFace(int32 Reel) const;
+    bool FreeNudge() const;
+    int32 PendingPower(FName Id) const;
+    int32 HeldThisSpin=0;
+    bool IsDriveId(FName Id) const;
     bool ClaimGear(int32 Offer,int32 Link);
     bool FitGear(int32 Link,ESlatroGear Kind);
     bool SwapGears(int32 A,int32 B);
@@ -278,6 +296,13 @@ private:
     TArray<int32> PreviousStops;
     TArray<FReelCell> PreviousFaces;
     bool Spin();
+    static constexpr int32 PrimaryRows=9;
+    int32 ReadOverride=PrimaryRows, ExtraSamples=0;
+    bool bLinkedJackpot=false;
+    void BindDrive();
+    void SanitizeControls();
+    void StartDriveSpin();
+    TArray<FReelCell> PendingLine;
     void CopyGearStops();
     bool bLinking=false;
     uint8 MovedMask=0, CopiedStops=0;

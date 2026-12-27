@@ -75,7 +75,7 @@ void ASlotDrumActor::SyncFaces()
         if (!M) continue;
         // The physical drum is a moving window onto a variable-length reel.
         const int32 Offset=(i-CenterPlate[r]+18)%12-6;
-        const auto& Face=Game->Cell(r,Offset);
+        const auto Face=Offset==Game->ReadRow(r)?Game->ReadFace(r):Game->Cell(r,Offset);
         const FName TextureName(*Game->Symbol(Face.SymbolId).TextureName);
         M->SetTextureParameterValue("Icon",Game->Textures.FindRef(TextureName));
         FLinearColor Border=FLinearColor::Black;
@@ -111,6 +111,7 @@ void ASlotDrumActor::SpinReels(const TArray<int32>& Indices, float SpeedMultipli
     for (int r=0;r<5;r++)
     {
         auto& M=Motion[r];
+        if (Game->HeldThisSpin & (1<<r)) continue;
         M.From=FMath::Fmod(M.Angle,360.f);
         CenterPlate[r]=Indices[r]%12;
         M.To=M.From-720.f-FMath::Fmod(M.From+CenterPlate[r]*30.f+720.f,360.f);
@@ -136,7 +137,7 @@ void ASlotDrumActor::MoveReel(int32 Index, int32 Direction)
         M.From=M.Length>0?M.To:M.Angle;
         M.To=M.From-30.f*Steps;
         M.Elapsed=0;
-        M.Length=.18f/Game->Speed;
+        M.Length=(Steps>=12?.32f:.18f)/Game->Speed;
         M.bSpin=false;
     }
     GetGameInstance()->GetSubsystem<USlatroAudioFXSubsystem>()->Play(ESlatroSfx::Nudge);
@@ -145,8 +146,17 @@ void ASlotDrumActor::MoveReel(int32 Index, int32 Direction)
 void ASlotDrumActor::PulseReelCell(int32 Index,FLinearColor PopColor)
 {
     if (Index<0 || Index>=5) return;
-    Motion[Index].Pulse=1;
-    auto* Face=Faces[Index*12+CenterPlate[Index]].Get();
+    auto& M=Motion[Index];
+    if (M.Pulse>0.f)
+    {
+        auto* Previous=Plates[Index*12+M.PulsePlate].Get();
+        Previous->SetRelativeLocation(FRotator(M.PulsePlate*30.,0,0).RotateVector(FVector(0,0,120)));
+        Previous->SetRelativeScale3D(FVector(.644,.981,1));
+    }
+    const int32 Row=Game && Game->Display.Reel==Index?Game->Display.Row:0;
+    M.PulsePlate=(CenterPlate[Index]+Row+12)%12;
+    M.Pulse=1;
+    auto* Face=Faces[Index*12+M.PulsePlate].Get();
     if (Face) Face->SetVectorParameterValue("Rim",PopColor);
 }
 
@@ -185,7 +195,7 @@ void ASlotDrumActor::Tick(float DeltaSeconds)
         {
             M.Pulse=FMath::Max(0.f,M.Pulse-DeltaSeconds*Game->Speed/.24f);
             const float P=FMath::Sin(PI*M.Pulse);
-            const int I=CenterPlate[r];
+            const int I=M.PulsePlate;
             auto* Plate=Plates[r*12+I].Get();
             Plate->SetRelativeLocation(FRotator(I*30.,0,0).RotateVector(FVector(0,0,120+7*P)));
             Plate->SetRelativeScale3D(FVector(.644,.981,1)*(1+.09*P));

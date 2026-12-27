@@ -26,7 +26,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         }
     };
     G.StartNewRun(); G.EnterNode(0);
-    Test(G.Textures.Num()==104 && G.Jokers->GetRowNames().Num()==90,TEXT("asset inventory"));
+    Test(G.Textures.Num()==136 && G.Jokers->GetRowNames().Num()==122,TEXT("asset inventory"));
     for (const auto& Tex:G.Textures)
         Test(IsValid(Tex.Value) && Tex.Value->Source.GetSizeX()==512 && Tex.Value->Source.GetSizeY()==512,Tex.Key.ToString());
     Test(G.Backgrounds.Num()==3,TEXT("three felt backgrounds"));
@@ -302,11 +302,12 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     Begin("rainbow_xmult"); High(); Expect(50,2); Pair(); Expect(44,2);
     for (FName Id:G.Jokers->GetRowNames())
     {
-        Test(Triggered.Contains(Id),TEXT("observed trigger ")+Id.ToString());
+        if (!G.IsDriveId(Id)) Test(Triggered.Contains(Id),TEXT("observed trigger ")+Id.ToString());
         const auto& D=G.Joker(Id);
         Test(G.Describe(Id,1)==D.DescLv1 && G.Describe(Id,2)==D.DescLv2 && G.Describe(Id,3)==D.DescLv3,
                  TEXT("level descriptions ")+Id.ToString());
     }
+    Test(Triggered.Num()==90,TEXT("all original score triggers"));
     UE_LOG(LogTemp,Display,TEXT("SLATRO 90 observed trigger IDs=%d"),Triggered.Num());
     Begin("cherry_pop"); Same("cherry"); G.Boss=ESlatroBossGimmick::NoCherry; Expect(180,12);
     Begin("lemon_battery"); G.Boss=ESlatroBossGimmick::EdgeLock; Expect(216,27); Expect(240,37);
@@ -621,12 +622,12 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         }
     }
     Test(LegacyRestored==36,TEXT("all v1 identifiers resumed"));
-    UE_LOG(LogTemp,Display,TEXT("SLATRO 90 forge=%d restored=%d legacy=%d upgraded=%d"),Fusions,Restored,LegacyRestored,Upgrades);
+    UE_LOG(LogTemp,Display,TEXT("SLATRO 122 forge=%d restored=%d legacy=%d upgraded=%d"),Fusions,Restored,LegacyRestored,Upgrades);
 
     constexpr int32 Expected[4][4]={{56,28,12,4},{36,30,22,12},{22,26,30,22},{0,35,40,25}};
     int32 Tiers[4]={};
     for (FName Id:G.Jokers->GetRowNames()) ++Tiers[int32(G.Joker(Id).Tier())];
-    Test(Tiers[0]==34 && Tiers[1]==19 && Tiers[2]==25 && Tiers[3]==12,TEXT("tier inventory"));
+    Test(Tiers[0]==34 && Tiers[1]==29 && Tiers[2]==38 && Tiers[3]==21,TEXT("tier inventory"));
     for (int32 A=1;A<=4;++A)
     {
         G.StartNewRun(); G.EnterNode(0);
@@ -649,12 +650,12 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
                 ++Counts[int32(G.Joker(Id).Tier())];
             }
         }
-        Test(PoolIds.Num()==(A==4?56:90),TEXT("every eligible raw draw ID observed"));
+        Test(PoolIds.Num()==(A==4?88:122),TEXT("every eligible raw draw ID observed"));
         Test(!Invalid,TEXT("four distinct, purchasable offers"));
         for(int32 i=0;i<4;++i)
             Test(FMath::Abs(100.*Counts[i]/(4*Shops)-Expected[A-1][i])<1.,TEXT("seeded tier within one percentage point"));
         if (A==4) Test(Counts[0]==0,TEXT("elite excludes common"));
-        UE_LOG(LogTemp,Display,TEXT("SLATRO 90 pool=%s seed=%d slots=%d tiers=%d/%d/%d/%d invalid=%d"),
+        UE_LOG(LogTemp,Display,TEXT("SLATRO 122 pool=%s seed=%d slots=%d tiers=%d/%d/%d/%d invalid=%d"),
             A==4?TEXT("elite"):*FString::FromInt(A),602400+A,4*Shops,Counts[0],Counts[1],Counts[2],Counts[3],Invalid);
     }
     G.StartNewRun(); G.EnterNode(0);
@@ -670,7 +671,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     }
     const double Ratio=OwnedHits*(Tiers[2]-1.)/FMath::Max(1,OtherHits);
     Test(FMath::Abs(Ratio-1.9)<.10,TEXT("1.9x mergeable within rare tier"));
-    UE_LOG(LogTemp,Display,TEXT("SLATRO 90 rare merge ratio %.4f (%d vs %d other)"),Ratio,OwnedHits,OtherHits);
+    UE_LOG(LogTemp,Display,TEXT("SLATRO 122 rare merge ratio %.4f (%d vs %d other)"),Ratio,OwnedHits,OtherHits);
     // Check reachability in both directions independently of save validation.
     using Node=ESlatroMapNodeType;
     int32 Graphs=0,StockOK=0,Trips=0;
@@ -1125,6 +1126,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     Test(RoundTrip() && G.TargetScore==650 && G.RoundScore==640,TEXT("preserve legacy active threshold"));
     G.StartBlind(1);
     Test(G.TargetScore==1600 && G.BlindReward==6,TEXT("next blind adopts the new balance"));
+    Test(G.CheckDrive(),TEXT("all 32 drive cartridges in solo, fused and copied configurations"));
     Test(G.CheckMachine(),TEXT("machine order, ownership, recursion, settlement and save boundaries"));
     Test(G.CheckGears(),TEXT("gear links, settlement, event, workshop and migration"));
     Test(G.MeasureGears(),TEXT("gear draws and matched one-nudge scenarios"));
@@ -1135,6 +1137,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     Test(G.SimulateRuns(800,6),TEXT("paired workshop reserve policy"));
     Test(G.SimulateRuns(800,0,true),TEXT("campaign with WILD selection"));
     Test(G.SimulateRuns(800,6,true),TEXT("reserve campaign with WILD selection"));
+    Test(G.SimulateRuns(800,6,true,false,true),TEXT("campaign with automatic drive priority"));
     Test(G.SimulateRuns(800,6,true,true),TEXT("campaign with WILD, gears and original nudge policy"));
     UE_LOG(LogTemp,Display,TEXT("SLATRO tests: %d passed, %d failed"),Count-Failed,Failed);
     return Failed>0?1:0;

@@ -55,6 +55,11 @@ uint64 FSlatroMachine::Dispatch(USlatroGameSubsystem& Game,FSlatroMachineEvent E
     }
     if (Event.Hook==ESlatroHook::BlindStarted) {State.BlindId=Event.Id; State.SpinId=0;}
     if (Event.Hook==ESlatroHook::BeforeSpin) State.SpinId=Event.Id;
+    if (Event.Hook==ESlatroHook::GearLinked && Event.Cause==ESlatroCause::Gear)
+    {
+        ++Game.Drive.Linked;
+        Game.Drive.Reversed+=Event.Gear==ESlatroGear::Reverse;
+    }
     const FActive Frame{Game,Event,nullptr,Current};
     TGuardValue<const FActive*> Guard(Current,&Frame);
     OnTrace.Broadcast(Event,ESlatroTrace::Event,FSlatroEffectSource{});
@@ -120,6 +125,7 @@ bool FSlatroMachine::MoveReel(int32 Reel,int32 Direction)
     Move.From=G.ReelIndices[Reel];
     Move.Before=G.Cell(Reel);
     const int32 Size=G.ReelStrips[Reel].Num();
+    G.Drive.TempEnhancements.Remove(Reel);
     G.Copies.Remove(Reel);
     Move.To=G.ReelIndices[Reel]=(Move.From+Direction+Size)%Size;
     Move.After=G.Cell(Reel);

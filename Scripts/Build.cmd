@@ -25,6 +25,10 @@ if /i "%~1"=="v8" (
     "%EDITOR%" "%PROJECT%" -run=SlatroBake -V8 -nullrhi -nosound -unattended -nop4 -NoLiveCoding -stdout
     if errorlevel 1 exit /b 1
 )
+if /i "%~1"=="v122" (
+    "%EDITOR%" "%PROJECT%" -run=SlatroBake -V122 -nullrhi -nosound -unattended -nop4 -NoLiveCoding -stdout
+    if errorlevel 1 exit /b 1
+)
 if /i "%~1"=="v90" (
     "%EDITOR%" "%PROJECT%" -run=SlatroBake -V90 -nullrhi -nosound -unattended -nop4 -NoLiveCoding -stdout
     if errorlevel 1 exit /b 1
