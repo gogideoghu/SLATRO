@@ -1,4 +1,6 @@
 #include "SlatroHUDWidget.h"
+#include "SlotDrumActor.h"
+#include "Components/SceneComponent.h"
 #include "SlatroRunSaveGame.h"
 #include "SlatroAudioSubsystem.h"
 #include "SlatroAudioFXSubsystem.h"
@@ -214,7 +216,7 @@ bool USlatroGameSubsystem::CheckExpansion()
     return Unique.Num()==54 && Matches==162 && Spin() && NudgesThisSpin==0 && UsedNudges==2;
 }
 
-bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWild)
+bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWild,bool bChooseGears)
 {
     using P=ESlatroGamePhase;
     using namespace SlatroRunTest;
@@ -222,6 +224,7 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWil
     int32 Arrivals[4]={}, Visits[3]={}, Spent[3]={}, Poor[3]={};
     int32 Battles=0, Spins=0, FirstWin=0, Resumes=0, Most=0, AtCap=0;
     int32 WildRuns=0,WildSpins=0,WildPicks=0;
+    int32 Forged=0, WithGear=0, Complete=0, JointMoves=0;
     TSet<ESlatroBossGimmick> Bosses;
     TSet<FName> SeenCards;
     TArray<int32> Wallets[4];
@@ -281,6 +284,7 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWil
                 for (int32 Reel=Nudge(*this,Dir);Reel!=INDEX_NONE;Reel=Nudge(*this,Dir))
                 {
                     if (!NudgeReel(Reel,Dir)) return false;
+                    JointMoves+=(MovedMask & (MovedMask-1))!=0;
                     NextNudge=0; // No real-time pause between simulated inputs.
                 }
                 for (int32 R=0;R<5;++R) if (CanChooseWild(R)) {++WildSpins; break;}
@@ -323,6 +327,22 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWil
                 if (K==1) Poor[1]+=Gold<EditCost("replace","cherry");
                 const int32 Before=Gold;
                 if (!Service(*this,Reserve)) return false;
+                if (bChooseGears && K==2 && !Gears.Offers.IsEmpty())
+                {
+                    // Fill links from the left. Keep the old independent-reel nudge
+                    // policy to make the cost of a poor coupling observable.
+                    const int32 Link=Gears.Links.IndexOfByPredicate([](const auto& L){return L.Kind==ESlatroGear::None;});
+                    if (Link>=0)
+                    {
+                        int32 Pick=0;
+                        for (int32 I=1;I<Gears.Offers.Num();++I)
+                            if (int32(Gears.Offers[I])>int32(Gears.Offers[Pick])) Pick=I;
+                        if (!ClaimGear(Pick,Link)) return false;
+                        ++Forged;
+                        WithGear+=Link==0;
+                        Complete+=Link==3;
+                    }
+                }
                 if (!HasWild && K==2)
                 {
                     for (const auto& Strip:ReelStrips) for (const auto& F:Strip) HasWild|=F.bWild;
@@ -341,6 +361,9 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWil
             else return false;
         }
     }
+    if (bChooseGears)
+        UE_LOG(LogTemp,Display,TEXT("SLATRO GEARS campaign reserve=%d runs=%d owners=%d forged=%d filled=%d linkedInputs=%d endless=%d"),
+            Reserve,Runs,WithGear,Forged,Complete,JointMoves,Arrivals[3]);
     UE_LOG(LogTemp,Display,TEXT("SLATRO WILD campaign reserve=%d choose=%d runs=%d acquired=%d spins=%d available=%d changed=%d endless=%d"),
         Reserve,int(bChooseWild),Runs,WildRuns,Spins,WildSpins,WildPicks,Arrivals[3]);
     UE_LOG(LogTemp,Display,TEXT("SLATRO RUN reserve=%d seeds=1..%d firstWin=%d battles=%d spins=%d bosses=%d cards=%d resumes=%d"),
@@ -374,7 +397,7 @@ void USlatroHUDWidget::TestSession()
     };
     auto Finish=[&]()
     {
-        if (Campaign || SessionMode.ToString().StartsWith(TEXT("Wild")) || SessionMode.ToString().StartsWith(TEXT("Map")) || SessionMode.ToString().StartsWith(TEXT("Circuit")))
+        if (Campaign || SessionMode.ToString().StartsWith(TEXT("Gear")) || SessionMode.ToString().StartsWith(TEXT("Wild")) || SessionMode.ToString().StartsWith(TEXT("Map")) || SessionMode.ToString().StartsWith(TEXT("Circuit")))
             Expect(!bLayoutWarning,TEXT("session text bounds and minimum size"));
         UE_LOG(LogTemp,Display,TEXT("SLATRO SESSION %s errors=%d"),*SessionMode.ToString(),SessionErrors);
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(SessionMode.ToString()+(SessionErrors?TEXT("Fail.png"):TEXT("Pass.png"))),true,false);
@@ -434,6 +457,142 @@ void USlatroHUDWidget::TestSession()
         if (!Match) {Expect(false,*FString(TEXT("missing ")).Append(Name.ToString())); return;}
         ClickAt(FVector2f(Match->Rect.GetCenter()),HoverOnly);
     };
+    if (SessionMode=="GearForge" || SessionMode=="GearWrite" || SessionMode=="GearRead")
+    {
+        using K=ESlatroGear;
+        using Node=ESlatroMapNodeType;
+        auto Visit=[&](Node Type)
+        {
+            for (int32 Seed=1;Seed<=200;++Seed)
+            {
+                G.Route.Generate(Seed);
+                const int32 Id=G.Route.Nodes.IndexOfByPredicate([&](const auto& N){return N.Type==Type;});
+                if (Id<0) continue;
+                G.Route.TraceTo(Id); G.Route.Path.Pop(); G.Route.Current=G.Route.Path.Last();
+                G.Phase=Phase::MapSelect;
+                G.Dice.Initialize(27);
+                return G.EnterNode(Id);
+            }
+            return false;
+        };
+        if (SessionMode=="GearForge")
+        {
+            switch (SessionStep++)
+            {
+            case 0: if (G.bHasSlot) G.DeleteRun();break;
+            case 1: Click("play");break;
+            case 2: Expect(Visit(Node::Event) && G.Gears.Offers.Num()==3,TEXT("three forge options"));break;
+            case 3: Click("gears");break;
+            case 4: Click("gearlink",2);break;
+            case 5: Shot(TEXT("GearOffers"));break;
+            case 6: Click("claimgear",0);break;
+            case 7:
+                Expect(G.Gears.bClaimed && G.SavedRun && G.SavedRun->Gears.bClaimed &&
+                    !G.ClaimGear(1,0) && G.Gold==6,TEXT("one free connection saved"));break;
+            default: Finish();
+            }
+            return;
+        }
+        const TArray<int32> Expected={4,5,0,1,12};
+        if (SessionMode=="GearRead")
+        {
+            switch (SessionStep++)
+            {
+            case 0: Click("resume");break;
+            case 1:
+                Expect(G.Phase==Phase::Nudging && G.ReelIndices==Expected && G.Hand=="jackpot" &&
+                    G.NudgesLeft==3 && G.WildSelections.FindRef(42)=="seven" && G.RunSpins==1 &&
+                    !G.Gears.Links[3].bEngaged,TEXT("restore one linked input and hidden WILD"));
+                Shot(TEXT("GearRestored"));break;
+            case 2: Click("clutch",3);break;
+            case 3:
+                Expect(G.Gears.Links[3].bEngaged && G.SavedRun && G.SavedRun->Gears.Links[3].bEngaged &&
+                    G.NudgesLeft==3,TEXT("clutch closes for free")); Click("clutch",3);break;
+            case 4: Click("settle");Expect(!G.Settle() && !G.ToggleClutch(3),TEXT("frozen score"));break;
+            case 5:
+                Expect(G.Phase==Phase::Ready && G.RoundScore==8880 && G.ScoredSpinsThisRound==1 &&
+                    G.RunSpins==1 && !G.Settle(),TEXT("battery pays once, no extra spin"));
+                Shot(TEXT("GearPaid"));break;
+            default: Finish();
+            }
+            return;
+        }
+        // Timestamps and actor rotations are sampled from the live world.
+        static FQuat Start[5];
+        if (SessionStep==19)
+        {
+            ++SessionStep;
+            Shot(TEXT("GearMotion"));
+            SessionNext=Clock+.30f;
+            return;
+        }
+        switch (SessionStep++)
+        {
+        case 0: Click("resume");break;
+        case 1:
+            Expect(G.Phase==Phase::Event && G.Gears.bClaimed && G.Gears.Offers.Num()==3 &&
+                G.Gears.Links[2].Kind==G.Gears.Offers[0] && !G.ClaimGear(1,0),TEXT("restore forge without reroll"));
+            Click("next"); break;
+        case 2: Expect(Visit(Node::Workshop),TEXT("workshop entry"));break;
+        case 3: Click("gears");break;
+        case 4: Click("gearlink",2);break;
+        case 5: Click("swapgear");break;
+        case 6: Click("gearlink",0);break;
+        case 7:
+            Expect(G.Gears.Links[0].Kind!=K::None && G.Gears.Links[2].Kind==K::None,TEXT("relocated"));
+            Click("fitgear",0);break;
+        case 8:
+            Expect(!G.Gears.Installed(),TEXT("dismounted"));
+            Shot(TEXT("GearWorkshop"));break;
+        case 9:
+            for (int32 I=1;I<=8;++I) if (G.Gears.Available(K(I))) { Click("fitgear",I);break; }
+            break;
+        case 10:
+            Expect(G.Gears.Installed() && G.SavedRun && G.SavedRun->Gears.Installed(),TEXT("refitted"));
+            Click("close");break;
+        case 11:
+            G.BeginRun(); G.EnterNode(0); G.AddCard("lemon_battery");
+            for (int32 I=0;I<4;++I)
+            {
+                const K Types[]={K::Sync,K::Reverse,K::Accelerate,K::Clutch};
+                G.Gears.Links[I].Kind=Types[I];
+                ++G.Gears.Earned[int32(Types[I])];
+            }
+            G.TargetScore=1.e8; G.Speed=1;
+            for (int32 R=0;R<5;++R)
+            {
+                G.ReelStrips[R].SetNum(5+2*R);
+                for (auto& F:G.ReelStrips[R]) F.SymbolId="bell";
+                G.ReelStrips[R][Expected[R]].SymbolId="lemon";
+            }
+            G.ReelStrips[2][8].bWild=true;
+            break;
+        case 12: Click("lever");break;
+        case 13:
+            // Force only the starting positions of the specified unequal-strip fixture.
+            G.ReelIndices={0,6,8,10,12}; G.ShowPreview(); G.OnStateChanged.Broadcast();
+            Expect(G.Phase==Phase::Nudging && G.RunSpins==1,TEXT("one lever pull"));break;
+        case 14: Click("wild",2);break;
+        case 15: Click("wildpick",G.Symbols->GetRowNames().IndexOfByKey("seven"));break;
+        case 16: Click("gears",1);break;
+        case 17: Shot(TEXT("GearTrain")); Click("close");break;
+        case 18:
+            if (!Drum || Drum->Pivots.Num()!=5) {Expect(false,TEXT("five drum pivots"));Finish();return;}
+            for (int32 R=0;R<5;++R) Start[R]=Drum->Pivots[R]->GetRelativeRotation().Quaternion();
+            Click("up",2); SessionNext=Clock+.035f;break;
+        case 20:
+            Expect(G.ReelIndices==Expected && G.NudgesLeft==3 && G.SavedRun && G.SavedRun->ReelIndices==Expected &&
+                G.WildSelections.FindRef(42)=="seven" && !G.Cell(2).bWild,TEXT("one physical transaction"));
+            for (int32 R=0;R<5;++R)
+            {
+                const double Degrees=FMath::RadiansToDegrees(Start[R].AngularDistance(Drum->Pivots[R]->GetRelativeRotation().Quaternion()));
+                Expect(FMath::Abs(Degrees-(R==3?60.:R==4?0.:30.))<.1,TEXT("drum angular displacement"));
+            }
+            Shot(TEXT("GearShift"));break;
+        default: Finish();
+        }
+        return;
+    }
     if (SessionMode=="WildWrite")
     {
         G.Speed=4;

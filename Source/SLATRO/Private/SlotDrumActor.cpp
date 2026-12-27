@@ -127,13 +127,18 @@ bool ASlotDrumActor::NudgeReel(int32 Index, int32 Direction)
 
 void ASlotDrumActor::MoveReel(int32 Index, int32 Direction)
 {
-    auto& M=Motion[Index];
-    CenterPlate[Index]=(CenterPlate[Index]+Direction+12)%12;
-    M.From=M.Length>0 ? M.To : M.Angle;
-    M.To=M.From-30.f*Direction;
-    M.Elapsed=0;
-    M.Length=.18f/Game->Speed;
-    M.bSpin=false;
+    for (int32 R=0;R<5;++R)
+    {
+        const int32 Steps=R==Index?Direction:Game->NudgeSteps[R];
+        if (!Steps) continue;
+        auto& M=Motion[R];
+        CenterPlate[R]=(CenterPlate[R]+Steps%12+12)%12;
+        M.From=M.Length>0?M.To:M.Angle;
+        M.To=M.From-30.f*Steps;
+        M.Elapsed=0;
+        M.Length=.18f/Game->Speed;
+        M.bSpin=false;
+    }
     GetGameInstance()->GetSubsystem<USlatroAudioFXSubsystem>()->Play(ESlatroSfx::Nudge);
 }
 

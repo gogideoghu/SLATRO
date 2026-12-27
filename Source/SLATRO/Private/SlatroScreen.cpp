@@ -191,7 +191,7 @@ struct FTable
             while(Size.X>w && Font.Size>1) { Font.Size-=1; Size=Measure->Measure(S,Font); }
         }
         if(U.SessionStep>0 && !U.bLayoutWarning && (Size.X>w+.5f || Size.Y>h+3.5f || Font.Size<14.f) &&
-           (U.SessionMode=="BayProof" || U.SessionMode.ToString().StartsWith(TEXT("Wild")) || U.SessionMode.ToString().StartsWith(TEXT("Map")) || U.SessionMode.ToString().StartsWith(TEXT("Circuit"))))
+           (U.SessionMode=="BayProof" || U.SessionMode.ToString().StartsWith(TEXT("Gear")) || U.SessionMode.ToString().StartsWith(TEXT("Wild")) || U.SessionMode.ToString().StartsWith(TEXT("Map")) || U.SessionMode.ToString().StartsWith(TEXT("Circuit"))))
         {
             U.bLayoutWarning=true;
             UE_LOG(LogTemp,Warning,TEXT("SLATRO text check %s %.1fx%.1f in %.1fx%.1f size=%.1f"),*S,Size.X,Size.Y,w,h,float(Font.Size));
@@ -419,6 +419,9 @@ struct FTable
     void Lever(bool Ready);
     void NudgeKey(int r,bool Up,bool Enabled);
     void WildPicker();
+    void GearPanel();
+    void GearRail();
+    void Cog(float X,float Y,float Size,uint32 Color);
     void Meter(double Score)
     {
         if (Score>=1.e7 || Score<0) {Text(ShortScore(Score),94,338,361,79,44,Mint,ETypeFace::Bold,1);return;}
@@ -1036,6 +1039,16 @@ void FTable::Lever(bool Ready)
 void FTable::NudgeKey(int r,bool Up,bool Enabled)
 {
     const float x=ReelCenter(r), y=Up?397:871;
+    if (!Up && G.Gears.Installed())
+    {
+        const bool Over=Hit(Enabled?FName("down"):NAME_None,r,x-45,y-29,90,58);
+        const uint32 Tint=Over?Gold:Enabled?Mint:Steel;
+        Box(x-44,y-25,88,54,Ink,7);
+        Box(x-40,y-23,80,44,Tint,6);
+        if (G.LockedForNudge(r)) Text(TEXT("잠금"),x-40,y-21,80,40,18,Ink,ETypeFace::Bold);
+        else Chevron(x,y-1,0,1,Enabled?Ink:Muted,16,6);
+        return;
+    }
     const bool Hot=Hit(Enabled?(Up?FName("up"):FName("down")):NAME_None,r,x-88,y-29,176,58);
     const bool Chosen=Enabled && U.KeyboardReel==r;
     const uint32 Face=Hot?Gold:Chosen?Mint:Enabled?0x356965:Slate;
@@ -1164,6 +1177,7 @@ void FTable::Machine()
         Bolt(a,AxisY-58); Bolt(a,AxisY+58);
         Chevron(a,AxisY,d,0,Gold,15,6);
     }
+    GearRail();
     Lever(Ready);
     Panel(540,932,1324,84,Slate,Edge,12);
     Inset(552,942,566,61,8);
@@ -1380,7 +1394,9 @@ void FTable::Hub()
     else
     {
         Text(Workshop?TEXT("릴 작업장"):ShowEvent?TEXT("이벤트 스테이션"):TEXT("카트리지 상점"),573,368,550,68,30,Workshop?Mint:ShowEvent?Violet:Gold,ETypeFace::Bold,-1);
-        Text(Workshop?TEXT("원하는 릴과 칸을 직접 편집합니다"):ShowEvent?TEXT("두 시설을 자유롭게 이용하세요"):
+        if (ShowEvent && !G.Gears.Offers.IsEmpty())
+            Btn("gears",0,G.Gears.bClaimed?TEXT("기어 제작소  ·  완료"):TEXT("기어 제작소  ·  무료 1회"),1310,371,509,55,G.Gears.bClaimed?Steel:Gold,G.Gears.bClaimed?Pearl:Ink);
+        else Text(Workshop?TEXT("원하는 릴과 칸을 직접 편집합니다"):ShowEvent?TEXT("두 시설을 자유롭게 이용하세요"):
             G.Ante==1?TEXT("첫 칸  ·  고급 이상 보장"):TEXT("첫 칸  ·  희귀 이상 보장"),1125,372,694,62,21,Muted,ETypeFace::Body,1);
     }
     Box(560,448,1283,3,Steel);
@@ -1395,7 +1411,8 @@ void FTable::Hub()
             Icon(*G.Symbol(G.Cell(i).SymbolId).TextureName,x+60,558,100);
             Text(N(G.ReelStrips[i].Num())+TEXT(" / 20칸"),x,657,220,47,19,Pearl);
         }
-        Btn("reels",0,TEXT("릴 커스텀 열기"),846,749,708,78,Mint,Ink,24);
+        Btn("reels",0,TEXT("릴 커스텀 열기"),627,749,547,78,Mint,Ink,24);
+        Btn("gears",0,TEXT("기어 작업대"),1215,749,547,78,Gold,Ink,24);
     }
     else if (ShowEvent)
     {
@@ -1583,6 +1600,140 @@ void FTable::Scanlines()
     }
 }
 
+namespace
+{
+    uint32 GearColor(ESlatroGear Kind)
+    {
+        const uint32 Colors[]={Muted,Mint,Blue,Gold};
+        return Colors[FSlatroGearTrain::Spec(Kind).Tier];
+    }
+}
+
+void FTable::Cog(float X,float Y,float Size,uint32 Color)
+{
+    const float R=Size*.5f;
+    for (int32 I=0;I<8;++I)
+    {
+        const float A=I*PI*.25f;
+        Box(X+FMath::Cos(A)*R*.82f-R*.17f,Y+FMath::Sin(A)*R*.82f-R*.17f,R*.34f,R*.34f,Color,2);
+    }
+    Box(X-R*.82f,Y-R*.82f,R*1.64f,R*1.64f,Color,R);
+    Box(X-R*.52f,Y-R*.52f,R*1.04f,R*1.04f,Ink,R);
+    Box(X-R*.24f,Y-R*.24f,R*.48f,R*.48f,Color,3);
+}
+
+void FTable::GearRail()
+{
+    if (!G.Gears.Installed()) return;
+    for (int32 I=0;I<4;++I)
+    {
+        const auto& Link=G.Gears.Links[I];
+        const float X=ReelLeft+Pitch*(I+1);
+        const bool Clutch=Link.Kind==ESlatroGear::Clutch;
+        const bool Blocked=G.BlockedLink(I);
+        const bool Toggle=Clutch && !Blocked && G.Phase==Phase::Nudging;
+        const bool Active=G.Phase==Phase::Ready || G.Phase==Phase::Nudging;
+        const bool Hot=Hit(Active?FName(Toggle?"clutch":"gears"):NAME_None,I,X-63,840,126,62);
+        const uint32 Color=Hot?Pearl:Blocked?Red:Toggle?Gold:GearColor(Link.Kind);
+        FString Name=FSlatroGearTrain::Spec(Link.Kind).Label;
+        if (Blocked) Name=TEXT("차단");
+        else if (Clutch) Name=Link.bEngaged?TEXT("연결"):TEXT("해제");
+        else if (Link.bHalf) Name=TEXT("1/2");
+        Box(X-64,842,128,60,Ink,10);
+        Box(X-61,845,122,52,Color,7);
+        Box(X-58,848,116,46,Toggle?Gold:Well,5);
+        Cog(X-37,871,30,Toggle?Ink:Color);
+        Text(Name,X-16,850,70,42,18,Toggle?Ink:Color,ETypeFace::Bold);
+        if (Link.Transmits() && !Blocked) Box(X-45,892,90,3,Color,1);
+        if (Hot && Active && U.Modal.IsNone())
+        {
+            Box(624,753,1040,63,Ink,8,.96f);
+            const auto& Info=FSlatroGearTrain::Spec(Link.Kind);
+            const FString Note=Blocked?FString(TEXT("잠긴 중앙 릴에서 연동이 멈춥니다")):
+                Toggle?FString(Link.bEngaged?TEXT("클릭하면 연결 해제"):TEXT("클릭하면 연결")):FString(Info.Rule);
+            Text(FString(Info.Name)+TEXT("   ·   ")+Note,643,757,1002,54,19,Pearl);
+        }
+    }
+}
+
+void FTable::GearPanel()
+{
+    const bool Forge=G.Phase==Phase::Event;
+    const bool Workshop=G.AtService(Phase::Workshop);
+    const bool Swapping=U.GearSwapFrom!=INDEX_NONE;
+    const auto& Train=G.Gears;
+    const auto& Link=Train.Links[U.GearLink];
+    Panel(172,107,1576,858,Slate,Edge,21);
+    Box(190,122,1540,101,Deck,13);
+    Cog(250,172,60,Gold);
+    Text(Forge?TEXT("기어 제작소"):Workshop?TEXT("기어 작업대"):TEXT("릴 연결 상태"),306,129,480,79,33,Gold,ETypeFace::Bold,-1);
+    Text(Forge?TEXT("한 곳에 한 개 장착  ·  방문당 1회"):Workshop?TEXT("장착과 이동은 무료입니다"):TEXT("한 번에 너지 1회 소모"),775,136,667,70,21,Muted,ETypeFace::Body,1);
+    Btn("close",0,TEXT("닫기"),1485,140,207,56);
+    Box(277,350,1348,10,Ink,5);
+    for (int32 I=0;I<4;++I)
+    {
+        const auto& L=Train.Links[I];
+        const float X=228+I*371;
+        const bool Hot=Hit("gearlink",I,X,255,347,173);
+        const bool Pick=I==U.GearLink;
+        const uint32 Accent=Pick?Gold:Hot?Pearl:Steel;
+        Panel(X,255,347,173,Pick?Deck:Well,Accent,12);
+        Text(N(I+1)+TEXT("  –  ")+N(I+2)+TEXT("번 릴"),X+9,265,329,52,22,Accent,ETypeFace::Bold);
+        Cog(X+53,356,56,GearColor(L.Kind));
+        Text(FSlatroGearTrain::Spec(L.Kind).Name,X+92,317,241,58,22,Pearl,ETypeFace::Bold);
+        const TCHAR* Status=L.Kind==ESlatroGear::None?TEXT("비어 있음"):
+            !Forge && !Workshop && G.BlockedLink(I)?TEXT("중앙 잠금"):
+            L.Kind==ESlatroGear::Clutch?(L.bEngaged?TEXT("연결"):TEXT("해제")):
+            L.Kind==ESlatroGear::Reduce?(L.bHalf?TEXT("1 / 2"):TEXT("0 / 2")):TEXT("장착 중");
+        Text(Status,X+95,375,232,38,18,Accent);
+    }
+    if (Forge)
+    {
+        Text(Train.bClaimed?TEXT("이번 제작소에서 이미 장착했습니다"):TEXT("위에서 연결 지점을 고른 뒤 아래 기어 하나를 선택하세요"),225,442,1470,60,23,Pearl,ETypeFace::Bold);
+        for (int32 I=0;I<Train.Offers.Num();++I)
+        {
+            const float X=228+I*495;
+            const auto Kind=Train.Offers[I];
+            const auto& Info=FSlatroGearTrain::Spec(Kind);
+            const uint32 Color=GearColor(Kind);
+            const TCHAR* Tier[]={TEXT("일반"),TEXT("고급"),TEXT("희귀"),TEXT("전설")};
+            Panel(X,517,471,319,Deck,Color,14);
+            Cog(X+59,579,63,Color);
+            Text(Tier[Info.Tier],X+105,534,330,36,18,Color,ETypeFace::Body,-1);
+            Text(Info.Name,X+105,570,330,53,26,Pearl,ETypeFace::Bold,-1);
+            Paragraph(Info.Rule,X+23,628,425,106,20,Pearl,3,0);
+            Btn(Train.bClaimed?NAME_None:FName("claimgear"),I,Train.bClaimed?TEXT("이용 완료"):TEXT("획득 · 장착"),X+24,750,423,58,Color,Ink);
+        }
+        Text(TEXT("이전 기어는 작업장에서 다시 장착할 수 있습니다"),223,859,1474,60,21,Muted);
+        return;
+    }
+    const auto& Info=FSlatroGearTrain::Spec(Link.Kind);
+    Inset(228,460,1460,88);
+    Text(Info.Rule,254,470,1410,68,22,Pearl);
+    if (Workshop)
+    {
+        Text(Swapping?TEXT("위에서 옮겨 갈 연결 지점을 선택하세요"):TEXT("남은 수량  ·  사용할 기어를 누르면 현재 위치에 장착됩니다"),252,557,1416,63,21,Mint);
+        for (int32 I=0;I<8;++I)
+        {
+            const auto Kind=ESlatroGear(I+1);
+            const int32 Left=Train.Available(Kind);
+            const float X=234+(I%4)*370, Y=633+90*(I/4);
+            const bool Enabled=!Swapping && Left>0 && Kind!=Link.Kind;
+            Btn(Enabled?FName("fitgear"):NAME_None,I+1,FString(FSlatroGearTrain::Spec(Kind).Name)+TEXT("   ")+N(Left),X,Y,337,64,GearColor(Kind),Ink,20);
+        }
+        const bool Mounted=Link.Kind!=ESlatroGear::None;
+        Btn(Mounted?FName("swapgear"):NAME_None,0,Swapping?TEXT("이동 취소"):TEXT("이동 · 맞교환"),474,837,465,68,Mint,Ink);
+        Btn(Mounted && !Swapping?FName("fitgear"):NAME_None,0,TEXT("장착 해제"),974,837,465,68,Steel,Pearl);
+    }
+    else
+    {
+        const bool Switch=G.Phase==Phase::Nudging && !G.BlockedLink(U.GearLink) && Link.Kind==ESlatroGear::Clutch;
+        Text(TEXT("가속은 다음 릴에만 적용됩니다. 감속은 양방향의 이동을 함께 셉니다."),245,581,1430,61,22,Pearl);
+        Text(TEXT("잠긴 중앙 릴을 지나갈 수 없습니다. 아래쪽 기어를 눌러 클러치를 연결하거나 해제하세요."),245,651,1430,61,21,Muted);
+        Btn(Switch?FName("clutch"):NAME_None,U.GearLink,Link.bEngaged?TEXT("클러치 해제"):TEXT("클러치 연결"),710,785,500,78,Gold,Ink);
+    }
+}
+
 void FTable::WildPicker()
 {
     const int32 R=U.WildReel;
@@ -1642,6 +1793,7 @@ void FTable::Dialog()
     if (Id.IsNone()) return;
     U.Hits.Reset();
     Box(28,14,1864,1034,0x030B12,26,.82f);
+    if(Id=="gears") {GearPanel();return;}
     if(Id=="wild") {WildPicker();return;}
     if(Id=="scores") {ScoreDetails(true);return;}
     if(Id=="stats")

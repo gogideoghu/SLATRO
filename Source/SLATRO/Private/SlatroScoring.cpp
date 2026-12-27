@@ -94,6 +94,9 @@ bool USlatroGameSubsystem::ScoresReel(int32 Reel) const
 
 void USlatroGameSubsystem::ShowPreview()
 {
+#if WITH_EDITOR
+    if (bLinking) ++GearPreviews;
+#endif
     Hand=EvaluatePayline();
     const auto& C=Combo(Hand);
     const int L=ComboLevels.FindRef(Hand)-1;
@@ -399,18 +402,23 @@ void USlatroGameSubsystem::BuildQueue()
         }
         Context.Scored[r]=true;
         uint64 Original=ScoreId;
-        auto ScoreFace=[&](const FSlatroTrigger* Trigger,int32 Repeat)
+        auto ScoreFace=[&](const FSlatroTrigger* Trigger,int32 Repeat,bool Resonance=false)
         {
             const int32 Slot=Trigger?Trigger->Source.Slot:INDEX_NONE;
-            FSlatroMachineEvent Event(Trigger?ESlatroHook::SymbolRetriggered:ESlatroHook::SymbolScored,
-                Trigger?ESlatroCause::Cartridge:ESlatroCause::Settlement,Original);
+            FSlatroMachineEvent Event(Repeat?ESlatroHook::SymbolRetriggered:ESlatroHook::SymbolScored,
+                Resonance?ESlatroCause::Gear:Trigger?ESlatroCause::Cartridge:ESlatroCause::Settlement,Original);
+            if (Resonance)
+            {
+                Event.Link=Event.SourceReel=r-1;
+                Event.Gear=ESlatroGear::Resonance;
+            }
             if (Trigger) Event.Origin=Trigger->Source;
             Event.Reel=r;
             Event.Repeat=Repeat;
             Event.To=ReelIndices[r];
             Event.After=Face;
             Event.Id=Machine.Dispatch(*this,Event);
-            if (!Trigger) Original=Event.Id;
+            if (!Repeat) Original=Event.Id;
             const auto& Base=Symbol(Face.SymbolId);
             const auto& Enh=Enhancement(Face.EnhancementId);
             S.Chips+=Base.BaseChips+Enh.Chips;
@@ -418,7 +426,7 @@ void USlatroGameSubsystem::BuildQueue()
             if(Enh.Factor!=1) S.Mult=DecimalRound(Product(S.Mult,Enh.Factor),10.);
             S.Money+=Enh.Gold;
             const bool Broken=Enh.BreakChance>0 && Dice.FRand()<Enh.BreakChance;
-            FString Label=Slot>=0 ? TEXT("재발동 · ") : TEXT("");
+            FString Label=Resonance?TEXT("공진 · "):Slot>=0 ? TEXT("재발동 · ") : TEXT("");
             if (!Face.EnhancementId.IsNone()) Label+=Enh.Label+TEXT(" ");
             Push(Label+Base.DisplayName+(Broken?TEXT(" · 파괴"):TEXT("")),r,Slot,Broken);
             if (Broken) Queue.Last().BreakCause=Event.Id;
@@ -432,6 +440,11 @@ void USlatroGameSubsystem::BuildQueue()
             if (T.Row->bRetriggerAll || T.Row->RetriggerReel==r)
                 for (int32 k=0;k<T.Ability->Level && Remaining>0;++k,--Remaining) ScoreFace(&T,7-Remaining);
         }
+        // Both base faces must really have scored. A resonance repeat cannot
+        // start another link and does not use the cartridge repeat budget.
+        if (r>0 && Gears.Links[r-1].Kind==ESlatroGear::Resonance && Context.Scored[r-1] &&
+            Context.CenterLine[r-1].SymbolId==Face.SymbolId)
+            ScoreFace(nullptr,7-Remaining,true);
     }
     FSlatroMachineEvent Modifiers(ESlatroHook::EndModifiers,ESlatroCause::Settlement,ScoreId);
     Modifiers.Detail=Hand;
@@ -462,7 +475,7 @@ void USlatroGameSubsystem::BuildQueue()
 
 bool USlatroGameSubsystem::CanSettle() const
 {
-    return !Machine.IsDispatching() && Phase==ESlatroGamePhase::Nudging && FPlatformTime::Seconds()>=NextNudge;
+    return !bLinking && !Machine.IsDispatching() && Phase==ESlatroGamePhase::Nudging && FPlatformTime::Seconds()>=NextNudge;
 }
 
 bool USlatroGameSubsystem::Settle()

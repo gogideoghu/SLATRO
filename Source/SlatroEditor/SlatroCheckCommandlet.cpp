@@ -1126,6 +1126,8 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     G.StartBlind(1);
     Test(G.TargetScore==1600 && G.BlindReward==6,TEXT("next blind adopts the new balance"));
     Test(G.CheckMachine(),TEXT("machine order, ownership, recursion, settlement and save boundaries"));
+    Test(G.CheckGears(),TEXT("gear links, settlement, event, workshop and migration"));
+    Test(G.MeasureGears(),TEXT("gear draws and matched one-nudge scenarios"));
     Test(G.CheckWild(),TEXT("WILD controls, acquisition, boss parity and migration"));
     Test(G.MeasureWild(),TEXT("WILD matched stop benchmarks"));
     Test(G.CheckExpansion(),TEXT("54 independent and fused cartridge effects"));
@@ -1133,6 +1135,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     Test(G.SimulateRuns(800,6),TEXT("paired workshop reserve policy"));
     Test(G.SimulateRuns(800,0,true),TEXT("campaign with WILD selection"));
     Test(G.SimulateRuns(800,6,true),TEXT("reserve campaign with WILD selection"));
+    Test(G.SimulateRuns(800,6,true,true),TEXT("campaign with WILD, gears and original nudge policy"));
     UE_LOG(LogTemp,Display,TEXT("SLATRO tests: %d passed, %d failed"),Count-Failed,Failed);
     return Failed>0?1:0;
 }

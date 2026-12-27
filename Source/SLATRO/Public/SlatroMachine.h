@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "SlatroDataTypes.h"
+#include "SlatroGears.h"
 #include "SlatroMachine.generated.h"
 
 class USlatroGameSubsystem;
@@ -34,7 +35,7 @@ enum class ESlatroHook : uint8
 
 enum class ESlatroCause : uint8
 {
-    Blind, Lever, Nudge, Ticket, Workshop, Station, Settlement, Breakage, Cartridge, WildSelection
+    Blind, Lever, Nudge, Ticket, Workshop, Station, Settlement, Breakage, Cartridge, WildSelection, Gear
 };
 
 // Slot owns the animation. Card + AbilityIndex owns persistent growth, including
@@ -63,6 +64,11 @@ struct FSlatroMachineEvent
     FSlatroEffectSource Origin;
     FName Detail;
     int32 Reel=INDEX_NONE, From=INDEX_NONE, To=INDEX_NONE, Direction=0, Repeat=0;
+    // For a nudge, the masks on NudgeUsed describe the whole input. Future
+    // producers can credit the popcount in one guarded Transfer per owner.
+    int32 Link=INDEX_NONE, SourceReel=INDEX_NONE;
+    uint8 LinkedMask=0, GeneratorMask=0;
+    ESlatroGear Gear=ESlatroGear::None;
     FReelCell Before, After;
     int64 Amount=0;
     bool bWon=false;

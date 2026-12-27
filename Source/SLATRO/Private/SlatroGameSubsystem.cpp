@@ -165,7 +165,7 @@ FReelCell USlatroGameSubsystem::Cell(int32 Reel, int32 Offset) const
 
 bool USlatroGameSubsystem::CanChooseWild(int32 Reel) const
 {
-    return Phase==PhaseType::Nudging && !bAtMenu && !Busy() && !Machine.IsDispatching() &&
+    return !bLinking && Phase==PhaseType::Nudging && !bAtMenu && !Busy() && !Machine.IsDispatching() &&
         ReelIndices.IsValidIndex(Reel) && ReelStrips.IsValidIndex(Reel) &&
         ReelStrips[Reel].IsValidIndex(ReelIndices[Reel]) && ReelStrips[Reel][ReelIndices[Reel]].bWild;
 }
@@ -287,6 +287,8 @@ void USlatroGameSubsystem::StartNewRun()
 {
     if (Machine.IsDispatching()) return;
     Machine.State=FSlatroMachineState{};
+    Gears=FSlatroGearTrain{};
+    MovedMask=CopiedStops=0;
     GambleUses=Interest=0; bLastAnvilCursed=false;
     FreeAdds=FreeCuts=0;
     Gold=6;
@@ -430,6 +432,7 @@ bool USlatroGameSubsystem::Spin()
     NudgesThisSpin=0;
     ++RunSpins;
     ChooseStops();
+    CopyGearStops();
     RollNoise();
     Copies.Reset(); ResetPlayback(); Notice.Reset(); Hand=NAME_None; Display=FScoringStep();
     LastGain=0;
@@ -451,6 +454,15 @@ void USlatroGameSubsystem::FinishSpin()
         Move.To=ReelIndices[R];
         Move.Before=PreviousFaces[R];
         Move.After=Cell(R);
+        if (CopiedStops & (1<<R))
+        {
+            Move.Link=Move.SourceReel=R-1;
+            Move.Gear=ESlatroGear::Replica;
+            Move.Cause=ESlatroCause::Gear;
+            Move.Hook=ESlatroHook::GearLinked;
+            Move.Root=Move.Parent=Machine.Dispatch(*this,Move);
+            Move.Hook=ESlatroHook::ReelMoved;
+        }
         const uint64 Stop=Machine.Dispatch(*this,Move);
         CommitCell(Move.Cause,R,Move.To,Move.Before,Move.After,Stop,NAME_None,Stop);
     }
@@ -463,34 +475,7 @@ void USlatroGameSubsystem::FinishSpin()
 
 bool USlatroGameSubsystem::CanNudge(int32 Reel) const
 {
-    return !Machine.IsDispatching() && Phase==PhaseType::Nudging && Reel>=0 && Reel<5 && !LockedForNudge(Reel) && NudgesLeft>0;
-}
-
-bool USlatroGameSubsystem::NudgeReel(int32 Reel, int32 Direction)
-{
-    if (!CanNudge(Reel) || FMath::Abs(Direction)!=1 || FPlatformTime::Seconds()<NextNudge) return false;
-    FSlatroMachineEvent Move(ESlatroHook::NudgeUsed,ESlatroCause::Nudge,Machine.State.SpinId);
-    Move.Reel=Reel;
-    Move.Direction=Direction;
-    Move.From=ReelIndices[Reel];
-    Move.Before=Cell(Reel);
-    --NudgesLeft;
-    ++UsedNudges;
-    ++NudgesThisSpin;
-    Copies.Remove(Reel);
-    NextNudge=FPlatformTime::Seconds()+.175/Speed;
-    ReelIndices[Reel]=(ReelIndices[Reel]+Direction+ReelStrips[Reel].Num())%ReelStrips[Reel].Num();
-    Move.To=ReelIndices[Reel];
-    Move.After=Cell(Reel);
-    Move.Root=Move.Parent=Machine.Dispatch(*this,Move);
-    Move.Hook=ESlatroHook::ReelMoved;
-    const uint64 Stop=Machine.Dispatch(*this,Move);
-    CommitCell(Move.Cause,Reel,Move.To,Move.Before,Move.After,Stop,NAME_None,Move.Root);
-    ShowPreview();
-    OnNudge.Broadcast(Reel,Direction);
-    SaveRun();
-    OnStateChanged.Broadcast();
-    return true;
+    return !bLinking && !Machine.IsDispatching() && Phase==PhaseType::Nudging && Reel>=0 && Reel<5 && !LockedForNudge(Reel) && NudgesLeft>0;
 }
 
 bool USlatroGameSubsystem::UseTicket(int32 Index)

@@ -10,6 +10,7 @@ void USlatroRunSaveGame::Capture(const USlatroGameSubsystem& G)
 {
     Version=CurrentVersion;
     Machine=G.Machine.Snapshot();
+    Gears=G.Gears;
     BossDeck=G.BossDeck;
     BossCycle=G.BossCycle;
     NoiseReel=G.NoiseReel;
@@ -97,6 +98,7 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
     const bool Shop=GamePhase==ERunPhase::Shop;
     const bool Event=GamePhase==ERunPhase::Event;
     const bool Workshop=GamePhase==ERunPhase::Workshop;
+    if (Version>=8 && !Gears.Valid(Event)) return false;
     const bool Reward=GamePhase==ERunPhase::Reward;
     if (Boss>ESlatroBossGimmick::LockedReel || (Version<4 && Boss>ESlatroBossGimmick::EdgeLock)) return false;
     if (Version>=4)
@@ -193,6 +195,7 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
 void USlatroRunSaveGame::Restore(USlatroGameSubsystem& G) const
 {
     G.ResetPlayback();
+    G.Gears=Version>=8?Gears:FSlatroGearTrain{};
     G.Machine.State=Version>=6?Machine:FSlatroMachineState{};
     G.TargetScore=Version==1 && TargetScore>=double(MAX_int64)
         ? G.ComputeTargetScore(Ante,BlindIndex%3) : TargetScore;
@@ -343,6 +346,9 @@ void USlatroGameSubsystem::BeginRun()
 
 void USlatroGameSubsystem::SaveRun(bool bManual,bool bReturn)
 {
+#if WITH_EDITOR
+    if (bLinking) ++GearSaveRequests;
+#endif
     if(bNoSave || bAtMenu || bDeleting || Phase==ERunPhase::GameOver) return;
     bReturnPending|=bReturn;
     bManualPending|=bManual;

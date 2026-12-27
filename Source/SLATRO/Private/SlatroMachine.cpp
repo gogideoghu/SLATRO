@@ -108,6 +108,12 @@ bool FSlatroMachine::MoveReel(int32 Reel,int32 Direction)
 
     auto& G=Current->Game;
     if (!G.ReelIndices.IsValidIndex(Reel) || G.LockedForNudge(Reel)) return false;
+    if (G.bLinking)
+    {
+        if (G.MovedMask & (1<<Reel)) return false;
+        G.MovedMask|=1<<Reel;
+        G.NudgeSteps[Reel]=Direction;
+    }
     FSlatroMachineEvent Move(ESlatroHook::ReelMoved,ESlatroCause::Cartridge);
     Move.Reel=Reel;
     Move.Direction=Direction;

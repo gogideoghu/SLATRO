@@ -215,7 +215,7 @@ void USlatroHUDWidget::ResetSelection()
 {
     Selected.Invalidate(); Second.Invalidate(); bSwapping=false;
     Modal=StationId=NAME_None; Page=0;
-    WildReel=INDEX_NONE;
+    WildReel=GearSwapFrom=INDEX_NONE;
 }
 
 void USlatroHUDWidget::PhaseChanged(EPlay Phase)
@@ -433,6 +433,42 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
     if (!Game) return;
     auto& G=*Game;
     if(G.Busy() || bQuitAfterWrite) return;
+    if (Action=="gears")
+    {
+        if (!Modal.IsNone() || bSwapping || bSettings || G.bAtMenu || !G.Gears.Links.IsValidIndex(Index) ||
+            !(G.Phase==EPlay::Ready || G.Phase==EPlay::Nudging || G.AtService(EPlay::Workshop) || G.Phase==EPlay::Event)) return;
+        ResetSelection();
+        Modal="gears"; GearLink=Index;
+        Hits.Reset();
+        FX->Play(Sfx::UIClick,.18f);
+        return;
+    }
+    if (Action=="clutch" && (Modal=="gears" || Modal.IsNone()))
+    {
+        if (G.ToggleClutch(Index)) { FX->Play(Sfx::UIClick,.23f); Hits.Reset(); }
+        return;
+    }
+    if (Modal=="gears" && Action!="close")
+    {
+        bool Changed=false;
+        if (Action=="gearlink" && G.Gears.Links.IsValidIndex(Index))
+        {
+            if (GearSwapFrom!=INDEX_NONE) Changed=G.SwapGears(GearSwapFrom,Index);
+            GearSwapFrom=INDEX_NONE;
+            GearLink=Index;
+        }
+        else if (Action=="swapgear") GearSwapFrom=GearSwapFrom==INDEX_NONE?GearLink:INDEX_NONE;
+        else if (Action=="claimgear")
+        {
+            Changed=G.ClaimGear(Index,GearLink);
+            if (Changed) ResetSelection();
+        }
+        else if (Action=="fitgear" && Index>=0 && Index<=FSlatroGearTrain::Count)
+            Changed=G.FitGear(GearLink,ESlatroGear(Index));
+        Hits.Reset();
+        FX->Play(Changed?Sfx::DuplicateMerge:Sfx::UIClick,.22f);
+        return;
+    }
     if (Action=="wild")
     {
         if (Modal.IsNone() && !bSettings && !bSwapping && G.CanChooseWild(Index))
@@ -737,6 +773,8 @@ FReply USlatroHUDWidget::NativeOnKeyDown(const FGeometry& Geo,const FKeyEvent& E
     }
     // Only the focused lever's own OnKeyDown can turn Space into a pull.
     else if(K==EKeys::SpaceBar) return FReply::Handled();
+    else if (K==EKeys::G && (Game->Gears.Installed() || Game->AtService(EPlay::Workshop) ||
+        !Game->Gears.Offers.IsEmpty())) Act("gears",FMath::Min(3,KeyboardReel));
     else if (K==EKeys::W) Act("wild",KeyboardReel);
     else if (K==EKeys::L) FocusLever();
     else if (K==EKeys::I && Game->Phase!=EPlay::GameOver && Game->Phase!=EPlay::VictoryEndlessPrompt) Act("details");

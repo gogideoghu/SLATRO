@@ -5,6 +5,7 @@
 #include "GameFramework/SaveGame.h"
 #include "SlatroDataTypes.h"
 #include "SlatroMachine.h"
+#include "SlatroGears.h"
 #include "SlatroGameSubsystem.generated.h"
 
 class USlatroRunSaveGame;
@@ -61,10 +62,13 @@ public:
 #if WITH_EDITOR
     bool CheckExpansion();
     bool CheckMachine();
+    bool CheckGears();
+    bool MeasureGears();
+    int32 GearPreviews=0, GearSaveRequests=0;
     bool CheckWild();
     bool MeasureWild();
     bool AutoWild();
-    bool SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWild=false);
+    bool SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWild=false,bool bChooseGears=false);
 #endif
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Symbols;
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Enhancements;
@@ -165,6 +169,13 @@ public:
     int32 ShownJokers=0, FastJokers=0;
     bool bOverloading=false;
     FSlatroMachine Machine;
+    FSlatroGearTrain Gears;
+    bool ClaimGear(int32 Offer,int32 Link);
+    bool FitGear(int32 Link,ESlatroGear Kind);
+    bool SwapGears(int32 A,int32 B);
+    bool ToggleClutch(int32 Link);
+    bool BlockedLink(int32 Link) const;
+    int32 NudgeSteps[5]={};
     void ResetPlayback();
     TArray<FScoringStep> Queue;
     FName Hand;
@@ -267,6 +278,9 @@ private:
     TArray<int32> PreviousStops;
     TArray<FReelCell> PreviousFaces;
     bool Spin();
+    void CopyGearStops();
+    bool bLinking=false;
+    uint8 MovedMask=0, CopiedStops=0;
     void ExecuteJokerAbility(FJokerAbilityInstance& Ability, const FSlatroJokerRow& Data,
         const FReelCell* Face, FSlatroScoreContext& Context, FScoringStep& Score) const;
     void CombineAbility(FJokerAbilityInstance& Target, const FJokerAbilityInstance& Source) const;

@@ -167,6 +167,7 @@ ESlatroBossGimmick USlatroGameSubsystem::UpcomingBoss() const
 void USlatroGameSubsystem::OpenMap(int32 NewAnte)
 {
     WildSelections.Reset();
+    Gears.Leave();
     Ante=NewAnte;
     PrepareBossDeck(Dice.GetCurrentSeed());
     NoiseReel=INDEX_NONE; ResolvedChoices.Reset();
@@ -201,6 +202,8 @@ bool USlatroGameSubsystem::EnterNode(int32 Id)
     }
     Phase=Type==Node::Shop?State::Shop:Type==Node::Workshop?State::Workshop:State::Event;
     GenerateHubOffers();
+    // A local draw preserves the existing two stations and the gameplay stream.
+    if (Phase==State::Event) Gears.Draw(Dice.GetCurrentSeed());
     ChangePhase(Phase);
     return true;
 }
@@ -247,6 +250,7 @@ void USlatroGameSubsystem::ContinueRun()
         ChangePhase(State::HubShopAndEvents); // Legacy endless prompt with unspent purchases.
         return;
     }
+    Gears.Leave();
     Offers.Reset(); ComboOffers.Reset(); ActiveEventStations.Reset(); ModOffers.Reset();
     PurchasedMask=0; Notice.Reset(); ResolvedChoices.Reset();
     if (Route.Current!=INDEX_NONE && Route.Nodes[Route.Current].Type==Node::Boss) OpenMap(Ante+1);
