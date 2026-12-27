@@ -376,6 +376,21 @@ void USlatroHUDWidget::TestSession()
         return;
     }
     if(Clock>(Campaign?100:55)) {Expect(false,TEXT("timeout")); Finish();return;}
+    auto Shot=[&](FString Name)
+    {
+        FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(Name+TEXT(".png")),true,false);
+        UE_LOG(LogTemp,Display,TEXT("SLATRO SNAP %s | phase %d, gold %d, score %.17g, hits %d"),*Name,int(Game->Phase),Game->Gold,Game->RoundScore,Hits.Num());
+    };
+    if(SessionMode=="StreakRead" && SessionStep==5 && G.Phase==Phase::Scoring)
+    {
+        SessionNext=Clock;
+        if(G.Display.JokerIndex==0)
+        {
+            Shot(TEXT("CapacitorScoring"));
+            ++SessionStep;
+        }
+        return;
+    }
     if(!Proof && (G.Writing() || G.Phase==Phase::Scoring || G.Phase==Phase::Spinning)) return;
     auto& App=FSlateApplication::Get();
     auto ClickAt=[&](FVector2f Center,bool HoverOnly=false)
@@ -408,11 +423,6 @@ void USlatroHUDWidget::TestSession()
         if (!Match) {Expect(false,*FString(TEXT("missing ")).Append(Name.ToString())); return;}
         ClickAt(FVector2f(Match->Rect.GetCenter()),HoverOnly);
     };
-    auto Shot=[&](FString Name)
-    {
-        FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(Name+TEXT(".png")),true,false);
-        UE_LOG(LogTemp,Display,TEXT("SLATRO SNAP %s | phase %d, gold %d, score %.17g, hits %d"),*Name,int(Game->Phase),Game->Gold,Game->RoundScore,Hits.Num());
-    };
     if (SessionMode=="StreakWrite" || SessionMode=="StreakRead")
     {
         const bool Read=SessionMode=="StreakRead";
@@ -439,13 +449,16 @@ void USlatroHUDWidget::TestSession()
         case 3: Click("lever"); break;
         case 4:
             Expect(G.Phase==Phase::Nudging && G.Hand=="jackpot",TEXT("lemon payline"));
+            if(Read) { G.Speed=1.f; SessionNext=Clock; }
             Click("settle"); break;
         case 5:
+        case 6:
+            Expect(SessionStep==(Read?7:6),TEXT("capacitor appears during the repeated hand only"));
             Expect(G.Phase==Phase::Ready && G.LastGain==(Read?7920:2880) &&
                 G.RoundScore==(Read?10800:2880) && G.SavedRun && G.SavedRun->Version==5 &&
                 G.SavedRun->LastHandId=="jackpot" && G.SavedRun->RoundScore==G.RoundScore,
                 TEXT("capacitor payout persisted once"));
-            Shot(Read?TEXT("RepeatedHand"):TEXT("FirstHand")); break;
+            Shot(Read?TEXT("RepeatedHand"):TEXT("FirstHand")); SessionStep=7;break;
         default: Finish();
         }
         return;
@@ -1040,7 +1053,6 @@ void USlatroHUDWidget::TestSession()
             {
             case 0:
                 if(G.bHasSlot) G.DeleteRun();
-                if(!Settings.bInstantSpin) Settings.bInstantSpin=true;
                 G.Speed=4.f;Settings.bMuted=false;Settings.Machine=78; Settings.Scoring=64;
                 G.SaveSettings();Mixer->Apply(Settings);break;
             case 1: Click("play");break;
@@ -1056,15 +1068,20 @@ void USlatroHUDWidget::TestSession()
                 Click("settings");break;
             case 3:
                 Press(EKeys::SpaceBar);
-                Expect(bSettings && G.Phase==Phase::Ready && G.RunSpins==0,TEXT("modal blocks instant spin"));
-                Shot(TEXT("InstantOn")); break;
+                Expect(bSettings && G.Phase==Phase::Ready && G.RunSpins==0,TEXT("settings block spin"));
+                Shot(TEXT("LeverSettings")); break;
             case 4: Click("done"); break;
             case 5:
-                Press(EKeys::SpaceBar,true);
-                Expect(G.RunSpins==0,TEXT("held Space cannot start"));
-                Press(EKeys::SpaceBar);Press(EKeys::SpaceBar);Press(EKeys::SpaceBar,true);
-                Expect(G.RunSpins==1 && G.Phase==Phase::Spinning && G.SpinsLeft==3,TEXT("Space pulls once"));
+            {
+                const auto Indices=G.ReelIndices;
+                const int32 Seed=G.Dice.GetCurrentSeed();
+                Press(EKeys::SpaceBar,true); Press(EKeys::SpaceBar); Press(EKeys::SpaceBar);
+                Expect(!LeverFocused() && G.RunSpins==0 && G.Phase==Phase::Ready && G.SpinsLeft==4 &&
+                    G.ReelIndices==Indices && G.Dice.GetCurrentSeed()==Seed,TEXT("global Space cannot move the reels or consume a draw"));
+                Click("lever"); Press(EKeys::SpaceBar);
+                Expect(G.RunSpins==1 && G.Phase==Phase::Spinning && G.SpinsLeft==3,TEXT("lever pulls once"));
                 break;
+            }
             case 6:
                 Press(EKeys::SpaceBar);
                 Expect(G.Phase==Phase::Nudging && G.RunSpins==1,TEXT("Space ignored before settlement"));
@@ -1106,8 +1123,7 @@ void USlatroHUDWidget::TestSession()
                     R->ActiveBag[0].IsFused() && R->ActiveBag[1].Abilities[0].Level==2,TEXT("forge and altar disk snapshot"));
                 Click("settings");break;
             }
-            case 11: Click("instant"); break;
-            case 12: Expect(!Settings.bInstantSpin,TEXT("Space toggle off"));Shot(TEXT("InstantOff"));break;
+            case 11: Expect(bSettings,TEXT("open in-game settings"));Click("done");break;
             default: Finish();
             }
         }
@@ -1116,7 +1132,7 @@ void USlatroHUDWidget::TestSession()
             switch(SessionStep++)
             {
             case 0:
-                Expect(!Settings.bInstantSpin && G.Speed==4 && G.Records.BestSpinScore>double(MAX_int64),TEXT("reload high and toggle"));
+                Expect(Settings.Machine==78 && Settings.Scoring==64 && G.Speed==4 && G.Records.BestSpinScore>double(MAX_int64),TEXT("reload high and mix"));
                 Shot(TEXT("LargeRecord"));break;
             case 1: Click("resume");break;
             case 2:
@@ -1164,9 +1180,9 @@ void USlatroHUDWidget::TestSession()
                 break;
             }
             case 2:
-                Press(EKeys::SpaceBar);Expect(G.Phase==Phase::Ready && !Settings.bInstantSpin,TEXT("persisted OFF"));
+                Press(EKeys::SpaceBar);Expect(G.Phase==Phase::Ready && !LeverFocused() && G.SpinsLeft==1,TEXT("global Space ignored on resume"));
                 Press(EKeys::L);Press(EKeys::SpaceBar);
-                Expect(G.Phase==Phase::Spinning && G.SpinsLeft==0,TEXT("focused lever works with OFF"));break;
+                Expect(G.Phase==Phase::Spinning && G.SpinsLeft==0,TEXT("focused lever works on resume"));break;
             case 3: Press(EKeys::Enter);break;
             case 4:
                 Expect(G.Phase==Phase::GameOver && !HasSlot(TEXT("ActiveRun")) &&
@@ -1179,7 +1195,7 @@ void USlatroHUDWidget::TestSession()
         {
             Expect(G.bAtMenu && !G.SavedRun && !G.bHasSlot && !HasSlot(TEXT("ActiveRun")) &&
                 G.Records.BestSpinScore>double(MAX_int64) && Settings.Machine==78 &&
-                Settings.Scoring==64 && !Settings.bInstantSpin && G.Speed==4,TEXT("cold restart after game over"));
+                Settings.Scoring==64 && G.Speed==4,TEXT("cold restart after game over"));
             Finish();
         }
         return;
@@ -1405,13 +1421,12 @@ void USlatroHUDWidget::TestSession()
                 G.StartNewRun(); G.EnterNode(0);
                 G.Speed=Mode==0?1.f:Mode==1?4.f:2.f;
                 bReducedMotion=Mode==2;
-                G.Settings->bInstantSpin=Mode!=2;
                 G.Dice.Initialize(51);
             }
             if(Frame==3)
             {
                 if(Mode==0) ClickAt(Handle);
-                else { if(Mode==2) Press(EKeys::L); Press(EKeys::SpaceBar); }
+                else { Press(EKeys::L); Press(EKeys::SpaceBar); }
                 Expect(G.Phase==Phase::Spinning && LeverPhase()==0.f,TEXT("lever starts on accepted input"));
             }
             if(Frame==5)
@@ -1439,22 +1454,26 @@ void USlatroHUDWidget::TestSession()
             G.Records.BestAnte=8;
             G.Records.BestBlindsCleared=23;
             G.TargetScore=9500;
-            Expect(G.Settings->bInstantSpin,TEXT("instant spin default on"));
-            G.Settings->bInstantSpin=false;
             G.Speed=1.f;
             break;
         case 1:
             Expect(Available("lever") && !Available("settle") && !LeverFocused(),TEXT("ready lever only"));
             Shot(TEXT("ScoreReady")); break;
         case 2:
+        {
+            const auto Indices=G.ReelIndices;
+            const int32 Seed=G.Dice.GetCurrentSeed();
             Press(EKeys::SpaceBar); Press(EKeys::Enter); Press(EKeys::Up);
             ClickAt(Bottom); Press(EKeys::SpaceBar,true);
-            Expect(G.RunSpins==0 && G.NudgesLeft==4 && G.Phase==Phase::Ready && !G.ScoredSpinsThisRound,TEXT("global space, enter, arrow and bottom cannot start"));
+            Expect(G.RunSpins==0 && G.SpinsLeft==4 && G.NudgesLeft==4 && G.Phase==Phase::Ready &&
+                !G.ScoredSpinsThisRound && G.ReelIndices==Indices && G.Dice.GetCurrentSeed()==Seed,
+                TEXT("global Space, Enter, arrow and bottom cannot start or move reels"));
             Press(EKeys::L);
             Expect(LeverFocused() && G.RunSpins==0,TEXT("L selects actual lever without pulling"));
             Press(EKeys::SpaceBar,true);
             Expect(G.RunSpins==0,TEXT("held space ignored while focused"));
             break;
+        }
         case 3: Shot(TEXT("LeverFocus"));break;
         case 4:
             Press(EKeys::Escape); Press(EKeys::SpaceBar);

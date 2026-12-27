@@ -553,10 +553,10 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         "stash_hoarder","fusion_reactor","curse_eater","debt_collector","crown_tax","lemon_battery",
         "flush_painter","edge_sniper","minimalist","first_strike","foil_smith","vampire_reel"
     };
-    int32 Fusions=0, Restored=0, LegacyRestored=0;
+    int32 Upgrades=0, Fusions=0, Restored=0, LegacyRestored=0;
     for (FName Id:G.Jokers->GetRowNames())
     {
-        Begin(Id,3);
+        Begin(Id,2);
         const FName Other=Id=="compound_wizard"?"vampire_reel":"compound_wizard";
         const FGuid First=G.ActiveBag[0].InstanceUid, Second=G.AddCard(Other);
         G.FindCard(Second)->Abilities[0].StoredMult=2.75;
@@ -564,6 +564,11 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         G.GenerateHubOffers();
         G.ActiveEventStations={"fusion_forge","upgrade_altar"};
         G.Offers[0]=Id;
+        G.Gold+=4;
+        const bool Upgraded=G.UseUpgradeAltar(First) && G.ActiveBag[0].Abilities[0].Level==3 &&
+            G.Gold==6 && G.AltarUseCount==1;
+        Test(Upgraded,TEXT("upgrade before fusion ")+Id.ToString());
+        Upgrades+=Upgraded;
         const bool Fused=G.UseFusionForge(First,Second) && G.ActiveBag.Num()==1 && G.ActiveBag[0].IsFused();
         Test(Fused,TEXT("forge ")+Id.ToString());
         if (!Fused) continue;
@@ -610,7 +615,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         }
     }
     Test(LegacyRestored==36,TEXT("all v1 identifiers resumed"));
-    UE_LOG(LogTemp,Display,TEXT("SLATRO 90 forge=%d restored=%d legacy=%d"),Fusions,Restored,LegacyRestored);
+    UE_LOG(LogTemp,Display,TEXT("SLATRO 90 forge=%d restored=%d legacy=%d upgraded=%d"),Fusions,Restored,LegacyRestored,Upgrades);
 
     constexpr int32 Expected[4][4]={{56,28,12,4},{36,30,22,12},{22,26,30,22},{0,35,40,25}};
     int32 Tiers[4]={};

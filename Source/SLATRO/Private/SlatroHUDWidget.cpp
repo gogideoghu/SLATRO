@@ -446,7 +446,6 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
     if(Action=="eraseyes" && Modal=="erase") { bSettings=false; ResetSelection(); G.DeleteRun(); return; }
     if(Action=="manual") {G.SaveRun(true);return;}
     if(Action=="testaudio") {Mixer->Test();return;}
-    if(Action=="instant" && bSettings && Modal.IsNone()) {G.Settings->bInstantSpin=!G.Settings->bInstantSpin;G.SaveSettings();return;}
     if(Action=="crt") {G.Settings->bCRT=!G.Settings->bCRT; G.SaveSettings();return;}
     if(Action=="volume") {ChangeVolume(Index,FMath::RoundToInt((Mouse.X-820.f)/4.6f));return;}
     if(Action=="less" || Action=="more")
@@ -701,11 +700,8 @@ FReply USlatroHUDWidget::NativeOnKeyDown(const FGeometry& Geo,const FKeyEvent& E
         if(K==EKeys::M) Act("sound");
         else if(K==EKeys::Enter && !bSettings) Act(Game->SavedRun?"resume":"play");
     }
-    else if(K==EKeys::SpaceBar)
-    {
-        if(Game->Settings->bInstantSpin && CanPull() && !Event.IsControlDown() && !Event.IsAltDown() &&
-           !Event.IsShiftDown() && !Event.IsCommandDown()) PullLever();
-    }
+    // Only the focused lever's own OnKeyDown can turn Space into a pull.
+    else if(K==EKeys::SpaceBar) return FReply::Handled();
     else if (K==EKeys::L) FocusLever();
     else if (K==EKeys::I && Game->Phase!=EPlay::GameOver && Game->Phase!=EPlay::VictoryEndlessPrompt) Act("details");
     else if (K==EKeys::Enter)

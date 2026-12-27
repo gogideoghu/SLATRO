@@ -1139,7 +1139,7 @@ void FTable::Machine()
     Inset(552,942,566,61,8);
     Text(TEXT("행운 ")+N(G.LuckMeter)+TEXT(" / 100")+(G.LuckMeter>=60?TEXT("  MAX"):TEXT("")),556,940,223,51,19,G.LuckMeter>=60?Gold:Mint);
     Box(577,987,181,6,Steel,3); Box(577,987,181*G.LuckMeter/100.f,6,Mint,3);
-    FString Hint=Ready ? (G.LastGain ? TEXT("이번 스핀  +")+ShortScore(G.LastGain) : (G.Settings->bInstantSpin?TEXT("레버 클릭 또는 SPACE"):TEXT("오른쪽 레버를 당기세요"))) :
+    FString Hint=Ready ? (G.LastGain ? TEXT("이번 스핀  +")+ShortScore(G.LastGain) : TEXT("오른쪽 레버를 당기세요")) :
         Nudge?(G.NudgesLeft>0?TEXT("화살표로 릴을 밀어보세요"):TEXT("너지를 모두 사용했습니다")) :
         Scoring?G.Display.Caption:G.Phase==Phase::Spinning?
             (G.NudgesLeft>0?TEXT("멈춘 뒤 너지를 쓸 수 있어요"):TEXT("멈춘 뒤 점수를 정산하세요")):TEXT("");
@@ -1530,7 +1530,7 @@ void FTable::SettingsModal()
         Text(N(Volume[I])+TEXT("%"),1386,Y,136,68,21,Accent,ETypeFace::Bold);
     }
     Text(TEXT("조작과 연출"),387,596,400,69,21,Muted,ETypeFace::Body,-1);
-    Btn("instant",0,S.bInstantSpin?TEXT("스페이스바 즉시 스핀  ON"):TEXT("스페이스바 즉시 스핀  OFF"),907,598,640,55,Steel,S.bInstantSpin?Mint:Pearl,20);
+    Text(TEXT("레버 선택  L   ·   당기기  SPACE   ·   정산  ENTER"),774,596,773,69,19,Pearl,ETypeFace::Body,1);
     Btn("speed",0,FString(TEXT("연출 속도  "))+N(int(G.Speed))+TEXT("×"),374,666,358,76,Steel,Mint,21);
     Btn("crt",0,S.bCRT?TEXT("CRT 스캔라인  ON"):TEXT("CRT 스캔라인  OFF"),750,666,417,76,Steel,S.bCRT?Mint:Pearl,20);
     Btn("motion",0,S.bReduced?TEXT("모션 감소  ON"):TEXT("모션 감소  OFF"),1185,666,362,76,Steel,S.bReduced?Mint:Pearl,20);
@@ -1763,7 +1763,7 @@ void FTable::Dialog()
         {
             const TCHAR* Keys[] = {TEXT("오른쪽 레버"),TEXT("방향키"),TEXT("ENTER"),TEXT("카트리지"),TEXT("티켓"),TEXT("상점"),TEXT("단축키")};
             const TCHAR* Lines[]={
-                G.Settings->bInstantSpin?TEXT("레버를 클릭하거나 대기 중 Space를 누르세요. 설정에서 즉시 스핀을 끌 수 있습니다."):TEXT("오른쪽 레버를 클릭하거나 L로 레버를 선택한 뒤 Space로 당기세요."),
+                TEXT("오른쪽 레버를 클릭하거나 L로 레버를 선택한 뒤 Space로 당기세요."),
                 TEXT("좌우로 릴을 고르고 위아래로 한 칸씩 밉니다. 너지는 라운드 내내 나눠 씁니다."),
                 TEXT("릴이 멈춘 뒤 Enter 또는 점수 정산 버튼으로 확정하세요. I로 전체 점수를 봅니다."),
                 TEXT("장착해야 발동합니다. 같은 카트리지는 합성하고 대장간에서 회로를 융합하세요. 등급 표시등은 일반 1칸, 고급 2칸, 희귀 3칸, 전설 4칸입니다."),

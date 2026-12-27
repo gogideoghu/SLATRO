@@ -94,7 +94,6 @@ public:
     UPROPERTY(SaveGame) int32 Master=100;
     UPROPERTY(SaveGame) int32 Machine=100;
     UPROPERTY(SaveGame) int32 Scoring=100;
-    UPROPERTY(SaveGame) bool bInstantSpin=true;
     UPROPERTY(SaveGame) bool bMuted=false;
     UPROPERTY(SaveGame) bool bCRT=false;
     UPROPERTY(SaveGame) bool bReduced=false;
