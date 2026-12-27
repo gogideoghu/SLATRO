@@ -16,7 +16,8 @@ class SLATRO_API USlatroRunSaveGame : public USaveGame
 {
     GENERATED_BODY()
 public:
-    static constexpr int32 CurrentVersion=9;
+    static constexpr int32 CurrentVersion=10;
+    UPROPERTY(SaveGame) FSlatroEnergy Energy;
     UPROPERTY(SaveGame) FSlatroDrive Drive;
     UPROPERTY(SaveGame) FSlatroGearTrain Gears;
     UPROPERTY(SaveGame) int32 Version=1;

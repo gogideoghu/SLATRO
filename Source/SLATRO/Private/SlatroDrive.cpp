@@ -162,8 +162,8 @@ void USlatroGameSubsystem::BindDrive()
     Bind(H::ScoreEnded,"turbo_motor"); Bind(H::ScoreEnded,"chain_drive");
 }
 
-// Preview the amount available to a future producer. No power balance, payout
-// or spending is enabled here. Only distinct committed WILD cells qualify.
+// Inspect gross production from equipped gear and the current WILD choices.
+// Only RouteEnergy mutates the resource ledger.
 int32 USlatroGameSubsystem::PendingPower(FName Id) const
 {
     int32 N=0;

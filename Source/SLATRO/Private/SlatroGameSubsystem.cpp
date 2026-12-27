@@ -103,10 +103,10 @@ bool USlatroGameSubsystem::LoadCatalog()
         ++Verified;
         UE_LOG(LogTemp,Display,TEXT("SLATRO v8 DT_Jokers[%s] -> %s OK"),*Id.ToString(),*File);
     }
-    UE_LOG(LogTemp,Display,TEXT("SLATRO v8 DT_Jokers: %d/122 verified (rows=%d)"),Verified,JokerIds.Num());
-    if (Verified!=122 || JokerIds.Num()!=122)
+    UE_LOG(LogTemp,Display,TEXT("SLATRO v8 DT_Jokers: %d/146 verified (rows=%d)"),Verified,JokerIds.Num());
+    if (Verified!=146 || JokerIds.Num()!=146)
     {
-        UE_LOG(LogTemp,Error,TEXT("SLATRO v8 requires 122 matching cartridge textures. Run SlatroBake -V122."));
+        UE_LOG(LogTemp,Error,TEXT("SLATRO v8 requires 146 matching cartridge textures. Run SlatroBake -V146."));
         return false;
     }
     for (FName Id : Tickets->GetRowNames()) LoadIcon(Tickets->FindRow<FSlatroTicketRow>(Id,TEXT("Ticket"))->TextureName);
@@ -290,6 +290,7 @@ void USlatroGameSubsystem::StartNewRun()
 {
     if (Machine.IsDispatching()) return;
     Machine.State=FSlatroMachineState{};
+    Energy=FSlatroEnergy{};
     Drive=FSlatroDrive{};
     HeldThisSpin=0;
     Gears=FSlatroGearTrain{};

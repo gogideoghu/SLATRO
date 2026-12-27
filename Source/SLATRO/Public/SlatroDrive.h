@@ -20,7 +20,7 @@ struct SLATRO_API FSlatroDrive
     UPROPERTY(SaveGame) bool bReverse=false;
     UPROPERTY(SaveGame) int32 LastDirection=0;
     UPROPERTY(SaveGame) int32 Streak=0;
-    // Eligibility only. No resource is produced or spent by these counters.
+    // Eligibility only. RouteEnergy owns the balance and transfer ledger.
     uint64 LastGeneratorEvent=0;
     UPROPERTY(SaveGame) int32 GeneratorMoves=0;
     UPROPERTY(SaveGame) TSet<int32> Converted;

@@ -434,6 +434,21 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
     if (!Game) return;
     auto& G=*Game;
     if(G.Busy() || bQuitAfterWrite) return;
+    if (Action=="energy")
+    {
+        if (!Modal.IsNone() || bSwapping || bSettings || G.bAtMenu || !G.EnergyVisible() ||
+            (G.Phase!=EPlay::Ready && G.Phase!=EPlay::Nudging)) return;
+        ResetSelection();
+        Modal="energy";
+        Hits.Reset(); FX->Play(Sfx::UIClick,.19f);
+        return;
+    }
+    if (Modal=="energy" && Action!="close")
+    {
+        if (G.ToggleEnergy(Action)) FX->Play(Sfx::UIClick,.16f);
+        Hits.Reset();
+        return;
+    }
     if (Action=="controls")
     {
         if (!Modal.IsNone() || bSwapping || bSettings || G.bAtMenu || !G.ControlAvailable()) return;
@@ -807,6 +822,7 @@ FReply USlatroHUDWidget::NativeOnKeyDown(const FGeometry& Geo,const FKeyEvent& E
     }
     // Only the focused lever's own OnKeyDown can turn Space into a pull.
     else if(K==EKeys::SpaceBar) return FReply::Handled();
+    else if (K==EKeys::P) Act("energy");
     else if (K==EKeys::C) Act("controls");
     else if (K==EKeys::G && (Game->Gears.Installed() || Game->AtService(EPlay::Workshop) ||
         !Game->Gears.Offers.IsEmpty())) Act("gears",FMath::Min(3,KeyboardReel));

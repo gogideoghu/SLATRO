@@ -191,7 +191,7 @@ struct FTable
             while(Size.X>w && Font.Size>1) { Font.Size-=1; Size=Measure->Measure(S,Font); }
         }
         if(U.SessionStep>0 && !U.bLayoutWarning && (Size.X>w+.5f || Size.Y>h+3.5f || Font.Size<14.f) &&
-           (U.SessionMode=="BayProof" || U.SessionMode.ToString().StartsWith(TEXT("Drive")) || U.SessionMode.ToString().StartsWith(TEXT("Gear")) || U.SessionMode.ToString().StartsWith(TEXT("Wild")) || U.SessionMode.ToString().StartsWith(TEXT("Map")) || U.SessionMode.ToString().StartsWith(TEXT("Circuit"))))
+           (U.SessionMode=="BayProof" || U.SessionMode.ToString().StartsWith(TEXT("Energy")) || U.SessionMode.ToString().StartsWith(TEXT("Drive")) || U.SessionMode.ToString().StartsWith(TEXT("Gear")) || U.SessionMode.ToString().StartsWith(TEXT("Wild")) || U.SessionMode.ToString().StartsWith(TEXT("Map")) || U.SessionMode.ToString().StartsWith(TEXT("Circuit"))))
         {
             U.bLayoutWarning=true;
             UE_LOG(LogTemp,Warning,TEXT("SLATRO text check %s %.1fx%.1f in %.1fx%.1f size=%.1f"),*S,Size.X,Size.Y,w,h,float(Font.Size));
@@ -249,10 +249,32 @@ struct FTable
             Lines={TEXT("직전 정산"),TEXT("한 줄 복원"),Amount};
         else if ((Id=="gear_dynamo" || Id=="conversion_dynamo") && S.Split(TEXT(" +"),&Prefix,&Amount))
         {
-            FString Count,Status;
-            Amount.Split(TEXT(" · "),&Count,&Status);
-            Lines={Id=="gear_dynamo"?TEXT("연동 이동당"):TEXT("WILD 변경당"),TEXT("전력 +")+Count,Status};
+            Lines={Id=="gear_dynamo"?TEXT("연동 이동당"):TEXT("WILD 변경당"),TEXT("전력 +")+Amount};
         }
+        else if ((Id=="heat_gen" || Id=="friction_gear" || Id=="overvoltage") && S.Split(TEXT(" 열 +"),&Prefix,&Amount))
+            Lines={Prefix,TEXT("열 +")+Amount};
+        else if (Id=="reel_gen" && S.Split(TEXT(" 전력 +"),&Prefix,&Amount))
+            Lines={TEXT("주 정산"),TEXT("득점 릴마다"),TEXT("전력 +")+Amount};
+        else if (Id=="electric_control" && S.Split(TEXT(" · "),&Prefix,&Amount))
+            Lines={Prefix,Amount};
+        else if (Id=="electric_motor" && S.Split(TEXT(" · "),&Prefix,&Amount))
+        {
+            FString Gain,Rule;
+            Amount.Split(TEXT(" · "),&Gain,&Rule);
+            Lines={Prefix,Gain,Rule};
+        }
+        else if (Id=="compound_plant" && S.Split(TEXT(" 영구 "),&Prefix,&Amount))
+            Lines={TEXT("전력 소비 시"),TEXT("스핀 발전량"),TEXT("영구 ")+Amount};
+        else if (Id=="immortal_engine" && S.Split(TEXT(" 배율 "),&Prefix,&Amount))
+            Lines={TEXT("소비한 열당"),TEXT("영구 배율"),Amount};
+        else if (Id=="critical_mass" && S.Split(TEXT(" · "),&Prefix,&Amount))
+            Lines={TEXT("열 100 이상"),TEXT("전부 방출"),Amount};
+        else if (Id=="runaway" && S.Split(TEXT(" ×"),&Prefix,&Amount))
+            Lines={TEXT("열 50 이상"),TEXT("득점 심볼마다"),TEXT("×")+Amount};
+        else if (Id=="overclock" && S.Split(TEXT(" 릴 "),&Prefix,&Amount))
+            Lines={TEXT("열 20 소비"),TEXT("주 득점 릴"),Amount};
+        else if (Id=="discharge" && S.Split(TEXT(" ×"),&Prefix,&Amount))
+            Lines={TEXT("전력 전부 소비"),TEXT("전력당"),TEXT("×")+Amount};
         else if (Id=="interest_coil" && S.Split(TEXT(" +"),&Prefix,&Amount))
             Lines={TEXT("$10 이상"),TEXT("보유하고 통과"),TEXT("+")+Amount};
         else if (S.Split(TEXT(" 배수 ×"),&Prefix,&Amount))
@@ -628,6 +650,25 @@ void FTable::Score()
         Text(k==2?Dollars(G.Gold):N(k?G.NudgesLeft:G.SpinsLeft),X+6,746,117,55,30,Colors[k],ETypeFace::Bold);
     }
     Inset(72,823,405,175);
+    if ((G.Phase==Phase::Ready || G.Phase==Phase::Nudging || G.Phase==Phase::Spinning || G.Phase==Phase::Scoring) && G.EnergyVisible())
+    {
+        const auto& E=G.Energy;
+        const float Pulse=U.bReducedMotion?0.f:FMath::Clamp(1.f-float(FPlatformTime::Seconds()-E.ChangedAt)*1.6f,0.f,1.f);
+        for (int i=0;i<2;++i)
+        {
+            const float X=88+i*192;
+            const uint32 Color=i?Gold:Blue;
+            const int64 Gain=i?E.Heated:E.Produced,Cost=i?E.Cooled:E.Spent;
+            Box(X,836,6,31,Color,2);
+            Text(i?TEXT("열"):TEXT("전력"),X+12,831,58,40,19,Color,ETypeFace::Bold,-1);
+            Text(ShortScore(i?E.Heat:E.Power),X+70,831,108,40,23,Pearl,ETypeFace::Bold,1);
+            Box(X,876,178,3+4*Pulse,Color,1,.3f+.7f*Pulse);
+            Text(TEXT("+")+ShortScore(Gain)+TEXT("  -")+ShortScore(Cost),X,886,178,38,19,Muted,ETypeFace::Bold);
+        }
+        Btn(G.Busy()?NAME_None:FName("energy"),0,TEXT("자원 제어  P"),91,935,221,45,Blue,Ink,19);
+        Btn("details",0,TEXT("기록  I"),326,935,132,45,Steel,Pearl,17);
+        return;
+    }
     Text(TEXT("최고 단일 스핀"),92,833,234,40,20,Gold,ETypeFace::Bold,-1);
     Btn("details",0,TEXT("상세  I"),337,835,117,35,Steel,Pearl,16);
     Text(ShortScore(G.Records.BestSpinScore),93,874,361,55,29,Pearl,ETypeFace::Bold,1);
@@ -685,6 +726,10 @@ void FTable::ScoreDetails(bool Pinned)
 FString FTable::AbilityText(const FJokerAbilityInstance& A) const
 {
     const auto& D=G.Joker(A.JokerId);
+    if (A.JokerId=="immortal_engine") return G.Describe(A.JokerId,A.Level)+TEXT(" · 현재 ×")+Factor(A.StoredMult);
+    if (A.JokerId=="compound_plant") return G.Describe(A.JokerId,A.Level)+TEXT(" · 현재 +")+Factor(A.StoredMult);
+    if (A.JokerId=="super_bank" && A.Level>1)
+        return TEXT("전력 전부 보존 · 전력이 있으면 +")+Factor(10.*(G.EffectiveLevel(A.Level)-1.))+TEXT(" 칩");
     if (D.InitialStoredMult<=0)
     {
         FString Detail=G.Describe(A.JokerId,A.Level);
@@ -1955,6 +2000,42 @@ void FTable::Dialog()
     if (Id.IsNone()) return;
     U.Hits.Reset();
     Box(28,14,1864,1034,0x030B12,26,.82f);
+    if (Id=="energy")
+    {
+        Panel(296,108,1328,857,Slate,Edge,22);
+        Cog(367,178,48,Mint);
+        Text(TEXT("자원 제어"),423,138,330,75,33,Pearl,ETypeFace::Bold,-1);
+        Text(TEXT("전력과 열이 없어도 스핀과 너지는 그대로 작동합니다."),693,141,686,70,20,Muted);
+        Btn("close",0,TEXT("닫기  ESC"),1413,149,160,52);
+        const auto& E=G.Energy;
+        const FName Switches[]={"electric_motor","electric_control","discharge","critical_mass","cooling_fan","overclock"};
+        const TCHAR* Costs[]={TEXT("10"),TEXT("5"),TEXT("전부"),TEXT("100 이상 전부"),TEXT("10"),TEXT("20")};
+        for (int i=0;i<2;++i)
+        {
+            const float X=344+634*i;
+            const uint32 Color=i?Gold:Blue;
+            Inset(X,241,598,167);
+            Text(i?TEXT("열   HEAT"):TEXT("전력   POWER"),X+27,259,283,56,25,Color,ETypeFace::Bold,-1);
+            Text(ShortScore(i?E.Heat:E.Power),X+311,254,255,64,32,Pearl,ETypeFace::Bold,1);
+            Box(X+26,327,546,3,Steel);
+            Text(TEXT("이번 스핀   +")+ShortScore(i?E.Heated:E.Produced)+TEXT(" 생산    -")+ShortScore(i?E.Cooled:E.Spent)+TEXT(" 소비"),X+20,336,558,58,21,Muted);
+            for (int j=0;j<3;++j)
+            {
+                const int k=i*3+j;
+                const FName Item=Switches[k];
+                const float Y=435+j*103;
+                const bool Equipped=G.HasDrive(Item),On=Equipped && !E.Paused.Contains(Item);
+                Box(X,Y,598,90,Deck,10);
+                Text(G.Joker(Item).DisplayName,X+20,Y+16,206,54,23,Equipped?Pearl:Muted,ETypeFace::Bold,-1);
+                Text(FString(i?TEXT("열 "):TEXT("전력 "))+Costs[k],X+227,Y+16,195,54,19,Equipped?Color:Muted);
+                Btn(Equipped?Item:NAME_None,0,!Equipped?TEXT("미연결"):On?TEXT("켜짐"):TEXT("꺼짐"),X+438,Y+16,141,53,On?Color:Steel,On?Ink:Pearl,20);
+            }
+        }
+        Inset(344,762,1232,154);
+        Text(TEXT("정산마다 켜진 효과만 자동 소비합니다. 같은 효과의 복사본도 함께 바뀝니다."),372,775,1176,54,22,Mint);
+        Text(TEXT("전력은 장착 순서대로 소비합니다. 열은 임계점이 우선이며 터빈이 만든 전력은 다음 정산에 씁니다."),368,839,1184,52,20,Pearl);
+        return;
+    }
     if(Id=="controls") {DrivePanel();return;}
     if(Id=="gears") {GearPanel();return;}
     if(Id=="wild") {WildPicker();return;}
@@ -2160,7 +2241,7 @@ void FTable::Dialog()
         {
             const TCHAR* Keys[] = {TEXT("오른쪽 레버"),TEXT("방향키"),TEXT("ENTER"),TEXT("카트리지"),TEXT("티켓 · WILD"),TEXT("상점"),TEXT("단축키")};
             const TCHAR* Lines[]={
-                TEXT("오른쪽 레버를 클릭하거나 L로 선택한 뒤 Space로 당기세요. C는 기계 제어, G는 기어입니다."),
+                TEXT("오른쪽 레버 클릭 또는 L 선택 후 Space로 회전합니다. C 기계 제어 · G 기어 · P 전력과 열"),
                 TEXT("좌우로 릴을 고르고 위아래로 한 칸씩 밉니다. 너지는 라운드 내내 나눠 씁니다."),
                 TEXT("릴이 멈춘 뒤 Enter 또는 점수 정산 버튼으로 확정하세요. I로 전체 점수를 봅니다."),
                 TEXT("장착해야 발동합니다. 같은 카트리지는 합성하고 대장간에서 회로를 융합하세요. 등급 표시등은 일반 1칸, 고급 2칸, 희귀 3칸, 전설 4칸입니다."),
@@ -2417,8 +2498,11 @@ int32 USlatroHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& Geo,
     else D.Machine();
     D.Tray();
     if(bSettings || Modal=="reels") {Hits.Reset();return D.Z;}
+    // A just-completed payout may still be emitting sparks when the
+    // operator opens the resource controls. Keep the switches legible.
+    if (Modal=="energy") D.Effects();
     D.Dialog();
-    D.Effects();
+    if (Modal!="energy") D.Effects();
     D.PartTip();
     D.ScoreDetails(false);
     D.Scanlines();

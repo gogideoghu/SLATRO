@@ -63,6 +63,7 @@ uint64 FSlatroMachine::Dispatch(USlatroGameSubsystem& Game,FSlatroMachineEvent E
     const FActive Frame{Game,Event,nullptr,Current};
     TGuardValue<const FActive*> Guard(Current,&Frame);
     OnTrace.Broadcast(Event,ESlatroTrace::Event,FSlatroEffectSource{});
+    if (Outer) Game.RouteEnergy(Event);
     const auto* Table=Handlers.Find(Event.Hook);
     if (!Table) return Event.Id;
 

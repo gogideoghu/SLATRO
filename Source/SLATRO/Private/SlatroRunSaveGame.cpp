@@ -12,6 +12,7 @@ void USlatroRunSaveGame::Capture(const USlatroGameSubsystem& G)
     Machine=G.Machine.Snapshot();
     Gears=G.Gears;
     Drive=G.Drive;
+    Energy=G.Energy;
     BossDeck=G.BossDeck;
     BossCycle=G.BossCycle;
     NoiseReel=G.NoiseReel;
@@ -154,6 +155,7 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
         if(Cells.Num()<5 || Cells.Num()>20 || !Cells.IsValidIndex(ReelIndices[i])) return false;
         for(const auto& Cell:Cells) if(!Valid(Cell)) return false;
     }
+    if (Version>=10 && !Energy.Valid()) return false;
     if (Version>=9)
     {
         if (Drive.Rows.Num()!=5 || Drive.Held<0 || Drive.Held>31 || Drive.Bypass<0 || Drive.Bypass>15 ||
@@ -214,6 +216,10 @@ void USlatroRunSaveGame::Restore(USlatroGameSubsystem& G) const
 {
     G.ResetPlayback();
     G.Drive=Version>=9?Drive:FSlatroDrive{};
+    G.Energy=Version>=10?Energy:FSlatroEnergy{};
+    G.Energy.Paid.Reset();
+    G.Energy.LastRoot=0;
+    G.Energy.ChangedAt=-1.;
     G.HeldThisSpin=0;
     G.Gears=Version>=8?Gears:FSlatroGearTrain{};
     G.Machine.State=Version>=6?Machine:FSlatroMachineState{};

@@ -163,8 +163,8 @@ bool USlatroGameSubsystem::CheckGears()
         for (int32 Try=0;Try<2;++Try)
             Bus.Transfer(H::PowerProduced,Amount,[&](){Credits+=int32(Amount);return true;});
     });
-    Check(Step(0,1) && Events[0].GeneratorMask==11 && Credits==3 && Count(H::PowerProduced)==1 &&
-        Count(H::ReelMoved)==5,TEXT("synthetic aggregate producer credits three distinct links once"));
+    Check(Step(0,1) && Events[0].GeneratorMask==11 && Credits==3 && Energy.Power==3 && Count(H::PowerProduced)==2 &&
+        Count(H::ReelMoved)==5,TEXT("three real generator links and separate synthetic owner each credit once"));
     Machine.Handlers.Reset();
     Reset(); Fit({K::Resonance,K::Resonance,K::Resonance,K::Resonance});
     AddCard("lemon_battery"); AddCard("center_amp");

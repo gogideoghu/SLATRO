@@ -34,8 +34,29 @@ namespace SlatroRunTest
         return Best;
     }
 
-    int32 Value(FName Id,bool bPreferDrive)
+    int32 Value(const Game& G,FName Id,bool bPreferDrive,int32 EnergyPolicy)
     {
+        if (EnergyPolicy && FSlatroEnergy::Owns(Id))
+        {
+            // Policy 2 keeps the same ranks and budgets but waits for a
+            // compatible source before taking a dependent resource card.
+            if (EnergyPolicy==2)
+            {
+                const bool Supply=Id=="micro_gen" || Id=="reel_gen" || Id=="nudge_gen" || Id=="jackpot_gen" || Id=="heat_gen";
+                if (!Supply)
+                {
+                    const bool Power=G.HasDrive("micro_gen") || G.HasDrive("reel_gen") || G.HasDrive("nudge_gen") || G.HasDrive("jackpot_gen");
+                    const bool Heat=G.HasDrive("heat_gen") || (Power && G.HasDrive("overvoltage"));
+                    const bool Thermal=Id=="heat_amp" || Id=="heat_bank" || Id=="thermo_gen" || Id=="cooling_fan" ||
+                        Id=="cooling_turbine" || Id=="overclock" || Id=="runaway" || Id=="immortal_engine" || Id=="critical_mass";
+                    if (Id=="friction_gear" ? !G.Gears.Installed() : Thermal ? !Heat : !(Power || (Heat && G.HasDrive("thermo_gen"))))
+                        return 0;
+                }
+            }
+            if (Id=="heat_amp" || Id=="power_amp" || Id=="runaway" || Id=="power_chip") return 6;
+            if (Id=="micro_gen" || Id=="heat_gen" || Id=="reel_gen" || Id=="nudge_gen") return 5;
+            return 4;
+        }
         // The alternate QA policy buys automatic effects. It does not inspect
         // future stops, spend free resources or alter the live draw weights.
         if (bPreferDrive)
@@ -54,13 +75,13 @@ namespace SlatroRunTest
         return 1;
     }
 
-    int32 Reward(const Game& G,bool bPreferDrive=false)
+    int32 Reward(const Game& G,bool bPreferDrive=false,int32 EnergyPolicy=0)
     {
         if (G.ActiveBag.Num()>=G.MaxBagSlots) return INDEX_NONE;
         int32 Best=INDEX_NONE, Rank=G.ActiveBag.Num()<2?0:1;
         for (int32 I=0;I<G.RewardChoices.Num();++I)
         {
-            const int32 V=Value(G.RewardChoices[I],bPreferDrive);
+            const int32 V=Value(G,G.RewardChoices[I],bPreferDrive,EnergyPolicy);
             if (V>Rank) {Best=I; Rank=V;}
         }
         return Best;
@@ -93,7 +114,7 @@ namespace SlatroRunTest
         return BestRank>=300?Best:INDEX_NONE;
     }
 
-    bool Service(Game& G,int32 Reserve=0,bool bPreferDrive=false)
+    bool Service(Game& G,int32 Reserve=0,bool bPreferDrive=false,int32 EnergyPolicy=0)
     {
         if (G.Phase==Phase::Shop)
         {
@@ -102,7 +123,7 @@ namespace SlatroRunTest
             for (int32 Rank=6;Rank>=3;--Rank)
                 for (int32 I=0;I<5;++I)
                 {
-                    if (Value(G.Offers[I],bPreferDrive)!=Rank || (G.ActiveBag.Num()>=G.MaxBagSlots && !G.UpgradeLevel(G.Offers[I]))) continue;
+                    if (Value(G,G.Offers[I],bPreferDrive,EnergyPolicy)!=Rank || (G.ActiveBag.Num()>=G.MaxBagSlots && !G.UpgradeLevel(G.Offers[I]))) continue;
                     const int32 Price=G.OfferPrice(I), Before=G.Gold;
                     if (Price>Before) continue;
                     if (!G.Buy(I) || !G.Sold(I) || G.Gold!=Before-Price || G.Buy(I)) return false;
@@ -224,7 +245,7 @@ bool USlatroGameSubsystem::CheckExpansion()
     return Unique.Num()==54 && Matches==162 && Spin() && NudgesThisSpin==0 && UsedNudges==2;
 }
 
-bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWild,bool bChooseGears,bool bPreferDrive)
+bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWild,bool bChooseGears,bool bPreferDrive,int32 EnergyPolicy)
 {
     using P=ESlatroGamePhase;
     using namespace SlatroRunTest;
@@ -235,6 +256,9 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWil
     int32 Forged=0, WithGear=0, Complete=0, JointMoves=0;
     int32 DriveRewardOffers=0,DriveClaims=0,DriveStock=0,DriveBuys=0,DriveCost=0,DriveWins=0;
     int32 FirstDrive[3]={};
+    int32 Presented=0,Claims=0,Stock=0,Bought=0,PricePaid=0,FirstUse[3]={};
+    int64 Generated=0,Debited=0,Heated=0,Cooled=0;
+    int32 Idle=0,Live=0;
     TSet<ESlatroBossGimmick> Bosses;
     TSet<FName> SeenCards;
     TArray<int32> Wallets[4];
@@ -243,7 +267,7 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWil
         Dice.Initialize(Seed);
         BeginRun();
         int32 Steps=0;
-        bool HasWild=false,UsedDrive=false;
+        bool HasWild=false,UsedDrive=false,UsedEnergy=false;
         while (Phase!=P::GameOver)
         {
             if (++Steps>160 || Ante<1 || Ante>4 || Gold<0) return false;
@@ -306,10 +330,19 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWil
                 }
                 for (int32 R=0;R<5;++R) if (CanChooseWild(R)) {++WildSpins; break;}
                 if (bChooseWild && AutoWild()) ++WildPicks;
+                const bool Active=EnergyVisible();
+                if (Active && !UsedEnergy) {UsedEnergy=true;++FirstUse[Ante-1];}
                 const int32 Count=ScoredSpinsThisRound;
                 if (!Settle() || Queue.IsEmpty() || ScoredSpinsThisRound!=Count+1) return false;
                 while (Cursor<Queue.Num()) AdvanceScore();
                 AdvanceScore();
+                if (Active)
+                {
+                    ++Live;
+                    Idle+=!(Energy.Produced || Energy.Heated || Energy.Spent || Energy.Cooled || Energy.Power || Energy.Heat);
+                    Generated+=Energy.Produced; Debited+=Energy.Spent;
+                    Heated+=Energy.Heated; Cooled+=Energy.Cooled;
+                }
                 const int32 Before=Gold, Prize=BlindReward+SpinsLeft+(SpinsLeft>=2?2:0)+ClearBonus;
                 const int32 BaseInterest=FMath::Min(5,Before/5);
                 const bool Won=RoundScore>=TargetScore;
@@ -324,8 +357,9 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWil
             }
             else if (Phase==P::Reward)
             {
-                for (FName Id:RewardChoices) {SeenCards.Add(Id); DriveRewardOffers+=IsDriveId(Id);}
-                const int32 Chosen=Reward(*this,bPreferDrive);
+                for (FName Id:RewardChoices) {SeenCards.Add(Id); DriveRewardOffers+=IsDriveId(Id); Presented+=FSlatroEnergy::Owns(Id);}
+                const int32 Chosen=Reward(*this,bPreferDrive,EnergyPolicy);
+                Claims+=RewardChoices.IsValidIndex(Chosen) && FSlatroEnergy::Owns(RewardChoices[Chosen]);
                 DriveClaims+=RewardChoices.IsValidIndex(Chosen) && IsDriveId(RewardChoices[Chosen]);
                 if (!ClaimReward(Chosen)) return false;
             }
@@ -347,14 +381,21 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWil
                 }
                 if (K==1) Poor[1]+=Gold<EditCost("replace","cherry");
                 const int32 Before=Gold;
-                if (!Service(*this,Reserve,bPreferDrive)) return false;
+                if (!Service(*this,Reserve,bPreferDrive,EnergyPolicy)) return false;
                 if (K==0)
+                {
                     for (int32 Slot=0;Slot<5;++Slot)
                         if (IsDriveId(Offers[Slot]))
                         {
                             ++DriveStock;
                             if (Sold(Slot)) {++DriveBuys; DriveCost+=Prices[Slot];}
                         }
+                        else if (FSlatroEnergy::Owns(Offers[Slot]))
+                        {
+                            ++Stock;
+                            if (Sold(Slot)) {++Bought; PricePaid+=Prices[Slot];}
+                        }
+                }
                 if (bChooseGears && K==2 && !Gears.Offers.IsEmpty())
                 {
                     // Fill links from the left. Keep the old independent-reel nudge
@@ -389,6 +430,10 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWil
             else return false;
         }
     }
+    UE_LOG(LogTemp,Display,TEXT("SLATRO POWER policy=%d drive=%d reserve=%d wild=%d gears=%d rewards=%d/%d buys=%d/%d spent=%d first=%d/%d/%d active=%d idle=%d power=%lld/%lld heat=%lld/%lld endless=%d"),
+        EnergyPolicy,int(bPreferDrive),Reserve,int(bChooseWild),int(bChooseGears),Claims,Presented,Bought,Stock,PricePaid,
+        FirstUse[0],FirstUse[1],FirstUse[2],Live,Idle,Generated,Debited,Heated,Cooled,Arrivals[3]);
+    if (EnergyPolicy && (!Bought || !Claims || !Generated || !Debited || !Heated || !Cooled)) return false;
     if (bChooseGears)
         UE_LOG(LogTemp,Display,TEXT("SLATRO GEARS campaign reserve=%d runs=%d owners=%d forged=%d filled=%d linkedInputs=%d endless=%d"),
             Reserve,Runs,WithGear,Forged,Complete,JointMoves,Arrivals[3]);
@@ -429,7 +474,7 @@ void USlatroHUDWidget::TestSession()
     };
     auto Finish=[&]()
     {
-        if (Campaign || SessionMode.ToString().StartsWith(TEXT("Drive")) || SessionMode.ToString().StartsWith(TEXT("Gear")) || SessionMode.ToString().StartsWith(TEXT("Wild")) || SessionMode.ToString().StartsWith(TEXT("Map")) || SessionMode.ToString().StartsWith(TEXT("Circuit")))
+        if (Campaign || SessionMode.ToString().StartsWith(TEXT("Energy")) || SessionMode.ToString().StartsWith(TEXT("Drive")) || SessionMode.ToString().StartsWith(TEXT("Gear")) || SessionMode.ToString().StartsWith(TEXT("Wild")) || SessionMode.ToString().StartsWith(TEXT("Map")) || SessionMode.ToString().StartsWith(TEXT("Circuit")))
             Expect(!bLayoutWarning,TEXT("session text bounds and minimum size"));
         UE_LOG(LogTemp,Display,TEXT("SLATRO SESSION %s errors=%d"),*SessionMode.ToString(),SessionErrors);
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(SessionMode.ToString()+(SessionErrors?TEXT("Fail.png"):TEXT("Pass.png"))),true,false);
@@ -489,6 +534,66 @@ void USlatroHUDWidget::TestSession()
         if (!Match) {Expect(false,*FString(TEXT("missing ")).Append(Name.ToString())); return;}
         ClickAt(FVector2f(Match->Rect.GetCenter()),HoverOnly);
     };
+    if (SessionMode=="EnergyWrite" || SessionMode=="EnergyRead")
+    {
+        auto Press=[&](FKey Key)
+        {
+            const FKeyEvent Event(Key,FModifierKeysState(),0,false,0,0);
+            App.ProcessKeyDownEvent(Event);
+            App.ProcessKeyUpEvent(Event);
+        };
+        if (SessionMode=="EnergyRead")
+        {
+            switch (SessionStep++)
+            {
+            case 0: Click("resume");break;
+            case 1:
+                Expect(G.Phase==Phase::Nudging && G.Energy.Power==2 && G.Energy.Produced==2 && G.RunSpins==1 &&
+                    G.Energy.Paused.Contains("electric_control"),TEXT("restored production and disabled switch"));
+                Click("energy");break;
+            case 2:
+                Press(EKeys::Enter);
+                Expect(Modal=="energy" && G.Phase==Phase::Nudging && !G.ScoredSpinsThisRound,TEXT("panel blocks pending settlement"));
+                Click("electric_control");break;
+            case 3: Expect(!G.Energy.Paused.Num(),TEXT("enable debit")); Click("close");break;
+            case 4: Click("settle");break;
+            case 5:
+                Expect(G.ScoredSpinsThisRound==1 && G.RunSpins==1 && G.Phase==Phase::Ready &&
+                    G.LastGain==2880 && G.RoundScore==2880 && !G.Settle(),TEXT("one payment after cold resume"));
+                Expect(G.Energy.Power==2 && G.Energy.Produced==7 && G.Energy.Spent==5 &&
+                    G.Energy.Heat==10 && G.Energy.Heated==10 && G.NudgesLeft==6,TEXT("5 scoring reels, control and overvoltage"));
+                Shot(TEXT("EnergyPaid"));break;
+            case 6: Press(EKeys::P);break;
+            case 7:
+                Press(EKeys::SpaceBar); Press(EKeys::Enter);
+                Expect(Modal=="energy" && G.RunSpins==1 && G.ScoredSpinsThisRound==1 &&
+                    G.Energy.Power==2 && G.Energy.Heat==10,TEXT("P opens panel and blocks spin and duplicate payment"));
+                Shot(TEXT("EnergyFlow"));break;
+            default: Finish();
+            }
+            return;
+        }
+        switch (SessionStep++)
+        {
+        case 0:
+            G.BeginRun(); G.MaxBagSlots=5;
+            for (FName Id:{"micro_gen","reel_gen","electric_control","overvoltage","heat_gen"}) G.AddCard(Id);
+            G.EnterNode(0); G.TargetScore=1.e9; G.Speed=4;
+            for (auto& Strip:G.ReelStrips) for (auto& F:Strip) F.SymbolId="lemon";
+            G.OnStateChanged.Broadcast();break;
+        case 1: Expect(!G.Settle() && !G.RunSpins && !G.Energy.Power,TEXT("settle cannot spin")); Click("energy");break;
+        case 2: Click("electric_control");break;
+        case 3: Expect(G.Energy.Paused.Contains("electric_control"),TEXT("disable control")); Shot(TEXT("EnergyPanel"));break;
+        case 4: Click("close");break;
+        case 5: Click("lever");break;
+        case 6:
+            Expect(G.RunSpins==1 && G.Energy.Power==2 && !G.Energy.Spent && G.Phase==Phase::Nudging &&
+                G.SavedRun && G.SavedRun->Energy.Power==2,TEXT("one spin ending, persisted"));
+            Shot(TEXT("EnergySpin"));break;
+        default: Finish();
+        }
+        return;
+    }
     if (SessionMode=="DriveWrite" || SessionMode=="DriveRead")
     {
         auto Pick=[&](FName Id,int32 Value=0){ Click(Id,Value+1); };
@@ -548,7 +653,7 @@ void USlatroHUDWidget::TestSession()
         case 21: Click("applydrive");break;
         case 22:
             Expect(G.SavedRun && G.SavedRun->Drive.bReverse && G.SavedRun->Drive.Rows==G.Drive.Rows &&
-                G.SavedRun->Version==9 && G.SavedRun->Drive.Spent.FindRef("solo_drive")==1,TEXT("save selected machine state"));
+                G.SavedRun->Version==USlatroRunSaveGame::CurrentVersion && G.SavedRun->Drive.Spent.FindRef("solo_drive")==1,TEXT("save selected machine state"));
             Shot(TEXT("DriveSelected"));break;
         default: Finish();
         }
@@ -889,7 +994,7 @@ void USlatroHUDWidget::TestSession()
         if (SessionStep==1)
         {
             ++SessionStep;
-            // First winning seed of the 122-card sweep. Seed 1 is still tested by SimulateRuns.
+            // First winning seed of the 146-card sweep. Seed 1 is still tested by SimulateRuns.
             if (Stage==1) {G.Dice.Initialize(2); Click("play");}
             else {Expect(G.bHasSlot,TEXT("cold start save")); Click("resume");}
             return;
@@ -912,7 +1017,7 @@ void USlatroHUDWidget::TestSession()
             else
             {
                 Expect(G.Phase==Phase::MapSelect && G.Ante==Stage && G.Route.HasSingleStart() && G.Route.Path.IsEmpty() &&
-                    G.MaxBagSlots==3+Stage && G.Jokers->GetRowNames().Num()==122 && G.BossDeck.Num()==9,
+                    G.MaxBagSlots==3+Stage && G.Jokers->GetRowNames().Num()==146 && G.BossDeck.Num()==9,
                     TEXT("fresh ante map and slot count"));
                 Shot(FString::Printf(TEXT("RunMap%d"),Stage));
             }
@@ -1802,9 +1907,9 @@ void USlatroHUDWidget::TestSession()
                 const int32 Pages=(Items.Num()+4)/5;
                 const bool bTray=Batch>=Pages;
                 const int32 First=(Batch%Pages)*5;
-                if(Batch>=Pages*2 || Items.Num()!=122)
+                if(Batch>=Pages*2 || Items.Num()!=146)
                 {
-                    Expect(Items.Num()==122 && !bLayoutWarning,TEXT("122 shop and tray entries, text bounds and minimum size"));
+                    Expect(Items.Num()==146 && !bLayoutWarning,TEXT("146 shop and tray entries, text bounds and minimum size"));
                     Finish();break;
                 }
                 G.Notice.Reset();

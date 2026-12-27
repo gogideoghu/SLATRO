@@ -100,7 +100,7 @@ backup_drive,예비 구동기,희귀,7,SpinEnded,마지막 스핀 정지 시 너
 gear_master,기어 마스터,희귀,8,onEnd,연결된 득점 릴마다 ×1.15,연결된 득점 릴마다 ×1.35,연결된 득점 릴마다 ×1.53,T_Joker_gear_master_512,0.15,0,-1,False,False,0,연결된 득점 릴마다 ×{x}
 resonance_amp,공진 증폭기,전설,11,read,연결된 같은 심볼 득점 시 오른쪽 1회 재발동,연결된 같은 심볼 득점 시 오른쪽 1회 재발동,연결된 같은 심볼 득점 시 오른쪽 1회 재발동,T_Joker_resonance_amp_512,1,0,-1,False,False,0,연결된 같은 심볼 득점 시 오른쪽 {n}회 재발동
 transmission,동력 전달기,고급,6,onEnd,연동 이동한 릴마다 +20 칩,연동 이동한 릴마다 +47 칩,연동 이동한 릴마다 +71 칩,T_Joker_transmission_512,20,0,-1,False,False,0,연동 이동한 릴마다 +{v} 칩
-gear_dynamo,기어 발전기,고급,5,GearLinked,연동 이동마다 전력 +1 · 생산 준비 중,연동 이동마다 전력 +1 · 생산 준비 중,연동 이동마다 전력 +1 · 생산 준비 중,T_Joker_gear_dynamo_512,1,0,-1,False,False,0,연동 이동마다 전력 +{n} · 생산 준비 중
+gear_dynamo,기어 발전기,고급,5,GearLinked,연동 이동마다 전력 +1,연동 이동마다 전력 +1,연동 이동마다 전력 +1,T_Joker_gear_dynamo_512,1,0,-1,False,False,0,연동 이동마다 전력 +{n}
 fine_clutch,정밀 클러치,희귀,8,control,스핀 후 연결 1곳 우회 또는 재연결,스핀 후 연결 1곳 우회 또는 재연결,스핀 후 연결 1곳 우회 또는 재연결,T_Joker_fine_clutch_512,1,0,-1,False,False,0,스핀 후 연결 {n}곳 우회 또는 재연결
 chain_drive,연쇄 구동기,전설,10,ScoreEnded,연결 릴로 잭팟 달성 시 너지 +1,연결 릴로 잭팟 달성 시 너지 +1,연결 릴로 잭팟 달성 시 너지 +1,T_Joker_chain_drive_512,1,0,-1,False,False,0,연결 릴로 잭팟 달성 시 너지 +{n}
 reverse_amp,역회전 증폭기,고급,6,onEnd,역회전 기어 이동마다 +4 배수,역회전 기어 이동마다 +9.4 배수,역회전 기어 이동마다 +14.2 배수,T_Joker_reverse_amp_512,4,0,-1,False,False,0,역회전 기어 이동마다 +{v} 배수
@@ -116,8 +116,32 @@ forecast_sensor,예측 센서,희귀,8,BeforeSpin,행운 정지 후보 +1,행운
 memory_core,메모리 코어,희귀,8,control,직전 정산 심볼 하나 복원 · 1회,직전 정산 심볼 하나 복원 · 1회,직전 정산 심볼 하나 복원 · 1회,T_Joker_memory_core_512,1,0,-1,False,False,0,직전 정산 심볼 하나 복원 · {n}회
 symbol_copier,심볼 복제기,전설,11,control,심볼을 이웃 릴에 복사 · 스핀당 1회,심볼을 이웃 릴에 복사 · 스핀당 1회,심볼을 이웃 릴에 복사 · 스핀당 1회,T_Joker_symbol_copier_512,1,0,-1,False,False,0,심볼을 이웃 릴에 복사 · 스핀당 {n}회
 wild_amp,와일드 증폭기,희귀,8,onSymbol,WILD로 바꾼 득점 심볼마다 ×1.3,WILD로 바꾼 득점 심볼마다 ×1.71,WILD로 바꾼 득점 심볼마다 ×2.07,T_Joker_wild_amp_512,0.3,0,-1,False,False,0,WILD로 바꾼 득점 심볼마다 ×{x}
-conversion_dynamo,변환 발전기,고급,5,SymbolCommitted,WILD 변경 확정 시 전력 +3 · 생산 준비 중,WILD 변경 확정 시 전력 +3 · 생산 준비 중,WILD 변경 확정 시 전력 +3 · 생산 준비 중,T_Joker_conversion_dynamo_512,3,0,-1,False,False,0,WILD 변경 확정 시 전력 +{n} · 생산 준비 중
+conversion_dynamo,변환 발전기,고급,5,SymbolCommitted,WILD 변경 확정 시 전력 +3,WILD 변경 확정 시 전력 +3,WILD 변경 확정 시 전력 +3,T_Joker_conversion_dynamo_512,3,0,-1,False,False,0,WILD 변경 확정 시 전력 +{n}
 record_circuit,기록 회로,고급,6,onEnd,직전 정산과 같은 족보면 +8 배수,직전 정산과 같은 족보면 +18.8 배수,직전 정산과 같은 족보면 +28.4 배수,T_Joker_record_circuit_512,8,0,-1,False,False,0,직전 정산과 같은 족보면 +{v} 배수
 adaptive_memory,적응형 메모리,희귀,8,onEnd,새 족보마다 영구 +30 칩,새 족보마다 영구 +70.5 칩,새 족보마다 영구 +106.5 칩,T_Joker_adaptive_memory_512,30,0,-1,False,False,0,새 족보마다 영구 +{v} 칩
 enhance_copier,강화 복제기,전설,11,control,득점 강화를 이웃에 임시 복제 · 1회,득점 강화를 이웃에 임시 복제 · 1회,득점 강화를 이웃에 임시 복제 · 1회,T_Joker_enhance_copier_512,1,0,-1,False,False,0,득점 강화를 이웃에 임시 복제 · {n}회
 full_restore,완전 복원기,전설,12,control,직전 정산 줄 복원 · 라운드당 1회,직전 정산 줄 복원 · 라운드당 1회,직전 정산 줄 복원 · 라운드당 1회,T_Joker_full_restore_512,1,0,-1,False,False,0,직전 정산 줄 복원 · 라운드당 {n}회
+micro_gen,소형 발전기,일반,4,SpinEnded,스핀 종료 시 전력 +2,스핀 종료 시 전력 +2,스핀 종료 시 전력 +2,T_Joker_micro_gen_512,2,0,-1,False,False,0,스핀 종료 시 전력 +{u}
+reel_gen,릴 발전기,고급,6,ScoreStarted,주 정산 득점 릴당 전력 +1,주 정산 득점 릴당 전력 +1,주 정산 득점 릴당 전력 +1,T_Joker_reel_gen_512,1,0,-1,False,False,0,주 정산 득점 릴당 전력 +{u}
+nudge_gen,너지 발전기,고급,5,NudgeUsed,너지 사용 시 전력 +2,너지 사용 시 전력 +2,너지 사용 시 전력 +2,T_Joker_nudge_gen_512,2,0,-1,False,False,0,너지 사용 시 전력 +{u}
+jackpot_gen,잭팟 발전기,희귀,7,ScoreStarted,주 정산 잭팟 시 전력 +10,주 정산 잭팟 시 전력 +12,주 정산 잭팟 시 전력 +14,T_Joker_jackpot_gen_512,10,0,-1,False,False,0,주 정산 잭팟 시 전력 +{u}
+power_bank,축전기,고급,5,BlindEnded,통과 시 전력 50% 보존,통과 시 전력 55% 보존,통과 시 전력 60% 보존,T_Joker_power_bank_512,50,0,-1,False,False,0,통과 시 전력 {keep}% 보존
+super_bank,초전도 축전기,전설,10,onEnd,전력 전부 보존,전력 전부 보존 · +13.5 칩,전력 전부 보존 · +25.5 칩,T_Joker_super_bank_512,10,0,-1,False,False,0,전력 전부 보존{bonus}
+power_amp,전력 증폭기,희귀,8,onEnd,소비 전 전력당 +2 배수,소비 전 전력당 +4.7 배수,소비 전 전력당 +7.1 배수,T_Joker_power_amp_512,2,0,-1,False,False,0,소비 전 전력당 +{v} 배수
+power_chip,전력 변환기,고급,6,onEnd,소비 전 전력당 +15 칩,소비 전 전력당 +35.25 칩,소비 전 전력당 +53.25 칩,T_Joker_power_chip_512,15,0,-1,False,False,0,소비 전 전력당 +{v} 칩
+electric_motor,전기 모터,희귀,8,ScoreStarted,전력 10 소비 · 스핀 +1 · 회복 스핀 제외,전력 10 소비 · 스핀 +1 · 회복 스핀 제외,전력 10 소비 · 스핀 +1 · 회복 스핀 제외,T_Joker_electric_motor_512,1,0,-1,False,False,0,전력 10 소비 · 스핀 +{u} · 회복 스핀 제외
+electric_control,전기 제어기,고급,5,ScoreStarted,전력 5 소비 · 너지 +2,전력 5 소비 · 너지 +2,전력 5 소비 · 너지 +2,T_Joker_electric_control_512,2,0,-1,False,False,0,전력 5 소비 · 너지 +{u}
+discharge,방전 코어,전설,12,onEnd,전력 전부 소비 · 전력당 ×1.08,전력 전부 소비 · 전력당 ×1.19,전력 전부 소비 · 전력당 ×1.28,T_Joker_discharge_512,0.08,0,-1,False,False,0,전력 전부 소비 · 전력당 ×{x}
+compound_plant,복리 발전소,전설,11,SpinEnded,전력 소비 시 스핀 발전량 영구 +1,전력 소비 시 스핀 발전량 영구 +1,전력 소비 시 스핀 발전량 영구 +1,T_Joker_compound_plant_512,1,0,-1,False,False,0,전력 소비 시 스핀 발전량 영구 +{u}
+heat_gen,열 발생기,일반,4,ScoreStarted,정산 시 열 +5,정산 시 열 +6,정산 시 열 +7,T_Joker_heat_gen_512,5,0,-1,False,False,0,정산 시 열 +{u}
+friction_gear,마찰 기어,고급,5,GearLinked,기어 연동당 열 +2,기어 연동당 열 +2,기어 연동당 열 +2,T_Joker_friction_gear_512,2,0,-1,False,False,0,기어 연동당 열 +{u}
+overvoltage,과전압 회로,고급,6,PowerConsumed,소비한 전력당 열 +1,소비한 전력당 열 +1,소비한 전력당 열 +1,T_Joker_overvoltage_512,1,0,-1,False,False,0,소비한 전력당 열 +{u}
+heat_amp,열 증폭기,희귀,8,onEnd,방열 전 열 10당 ×1.1,방열 전 열 10당 ×1.24,방열 전 열 10당 ×1.36,T_Joker_heat_amp_512,0.1,0,-1,False,False,0,방열 전 열 10당 ×{x}
+thermo_gen,열전 발전기,희귀,7,ScoreStarted,정산 시 열 5당 전력 +1,정산 시 열 5당 전력 +1,정산 시 열 5당 전력 +1,T_Joker_thermo_gen_512,1,0,-1,False,False,0,정산 시 열 5당 전력 +{u}
+cooling_fan,냉각 팬,일반,4,onEnd,열 10 제거 · +100 칩,열 10 제거 · +235 칩,열 10 제거 · +355 칩,T_Joker_cooling_fan_512,100,0,-1,False,False,0,열 10 제거 · +{v} 칩
+cooling_turbine,냉각 터빈,희귀,8,HeatConsumed,제거한 열당 전력 +1,제거한 열당 전력 +1,제거한 열당 전력 +1,T_Joker_cooling_turbine_512,1,0,-1,False,False,0,제거한 열당 전력 +{u}
+overclock,오버클럭,전설,11,read,열 20 소비 · 주 득점 릴 1회 재발동,열 20 소비 · 주 득점 릴 1회 재발동,열 20 소비 · 주 득점 릴 1회 재발동,T_Joker_overclock_512,1,0,-1,False,False,0,열 20 소비 · 주 득점 릴 {u}회 재발동
+runaway,열폭주,전설,11,onSymbol,열 50 이상 · 득점 심볼마다 ×1.25,열 50 이상 · 득점 심볼마다 ×1.59,열 50 이상 · 득점 심볼마다 ×1.89,T_Joker_runaway_512,0.25,0,-1,False,False,0,열 50 이상 · 득점 심볼마다 ×{x}
+heat_bank,열 저장고,희귀,7,BlindEnded,통과 시 열 50% 보존,통과 시 열 55% 보존,통과 시 열 60% 보존,T_Joker_heat_bank_512,50,0,-1,False,False,0,통과 시 열 {keep}% 보존
+immortal_engine,불멸의 엔진,전설,12,onEnd,소비한 열당 영구 배율 +1%p,소비한 열당 영구 배율 +2.35%p,소비한 열당 영구 배율 +3.55%p,T_Joker_immortal_engine_512,1,0,-1,False,False,1,소비한 열당 영구 배율 +{v}%p
+critical_mass,임계점,전설,12,onEnd,열 100 이상 전부 방출 · ×3,열 100 이상 전부 방출 · ×5.7,열 100 이상 전부 방출 · ×8.1,T_Joker_critical_mass_512,2,0,-1,False,False,0,열 100 이상 전부 방출 · ×{x}

@@ -7,6 +7,7 @@
 #include "SlatroMachine.h"
 #include "SlatroGears.h"
 #include "SlatroDrive.h"
+#include "SlatroEnergy.h"
 #include "SlatroGameSubsystem.generated.h"
 
 class USlatroRunSaveGame;
@@ -67,12 +68,13 @@ public:
     bool CheckMachine();
     bool CheckGears();
     bool CheckDrive();
+    bool CheckEnergy();
     bool MeasureGears();
     int32 GearPreviews=0, GearSaveRequests=0;
     bool CheckWild();
     bool MeasureWild();
     bool AutoWild();
-    bool SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWild=false,bool bChooseGears=false,bool bPreferDrive=false);
+    bool SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWild=false,bool bChooseGears=false,bool bPreferDrive=false,int32 EnergyPolicy=0);
 #endif
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Symbols;
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Enhancements;
@@ -174,6 +176,9 @@ public:
     bool bOverloading=false;
     FSlatroMachine Machine;
     FSlatroGearTrain Gears;
+    FSlatroEnergy Energy;
+    bool EnergyVisible() const;
+    bool ToggleEnergy(FName Id);
     FSlatroDrive Drive;
     bool HasDrive(FName Id) const;
     bool ControlAvailable() const;
@@ -299,6 +304,7 @@ private:
     static constexpr int32 PrimaryRows=9;
     int32 ReadOverride=PrimaryRows, ExtraSamples=0;
     bool bLinkedJackpot=false;
+    void RouteEnergy(const FSlatroMachineEvent& E);
     void BindDrive();
     void SanitizeControls();
     void StartDriveSpin();

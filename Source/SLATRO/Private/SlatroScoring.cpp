@@ -68,6 +68,8 @@ FString USlatroGameSubsystem::Describe(FName Id,int32 Level) const
     auto Value=[](double X){return FString::SanitizeFloat(DecimalRound(X,100.),0);};
     if (Id=="clover_coin" && Level==1) return D.DescLv1;
     FString Desc=D.DescPattern;
+    Desc.ReplaceInline(TEXT("{u}"),*FString::FromInt(FSlatroEnergy::Units(Id,Level)));
+    Desc.ReplaceInline(TEXT("{keep}"),*FString::FromInt(FSlatroEnergy::Retention(Level)));
     Desc.ReplaceInline(TEXT("{n}"),*FString::FromInt(FSlatroDrive::Units(Id,Level)));
     const FString Bonus=Level<2?FString():TEXT(" · +")+Value(10.*(L-1.))+TEXT(" 칩");
     Desc.ReplaceInline(TEXT("{bonus}"),*Bonus);
@@ -117,6 +119,7 @@ struct FSlatroScoreContext
     int32 Distinct=0, Enhanced=0, StripEnhancements=0, Fused=0, Cursed=0;
     bool Scored[5]={};
     int32 Reading=0, Connected=0, Independent=0;
+    int32 Visit=0;
     TSet<const FJokerAbilityInstance*> Grown;
 };
 
@@ -159,7 +162,8 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
     {
         const FName Sym=Face->SymbolId;
         const FName Enh=Face->EnhancementId;
-        if (Id=="center_focus" && C.Reading==2) S.Chips+=Symbol(Sym).BaseChips*V;
+        if (Id=="runaway" && Energy.Peak>=50) S.Mult=Product(S.Mult,Round(1.+V));
+        else if (Id=="center_focus" && C.Reading==2) S.Chips+=Symbol(Sym).BaseChips*V;
         else if (Id=="wild_amp" && Face->bWild && !ReadRow(C.Reading) && WildSelections.Contains(WildKey(C.Reading)))
             S.Mult=Product(S.Mult,Round(1.+V));
         else if (Id=="midas_touch" && Enh=="gold") { S.Mult=Product(S.Mult,Round(1.0+V)); S.Money+=int32(D.Extra); }
@@ -191,7 +195,17 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
         S.Chips+=V*Count;
         S.Mult+=D.Extra*L*Count;
     };
-    if (Id=="inertia_motor") S.Chips+=Drive.Streak*V;
+    const int64 Paid=Energy.Paid.FindRef(C.Visit);
+    if (Id=="power_amp") S.Mult+=Energy.Input*V;
+    else if (Id=="power_chip") S.Chips+=Energy.Input*V;
+    else if (Id=="super_bank" && Energy.Input>0) S.Chips+=D.Value*(L-1.);
+    else if (Id=="discharge" && Paid && ReadOverride==PrimaryRows)
+        S.Mult=Product(S.Mult,FMath::Pow(Round(1.+V),double(Paid)));
+    else if (Id=="heat_amp") S.Mult=Product(S.Mult,FMath::Pow(Round(1.+V),double(Energy.Peak/10)));
+    else if (Id=="cooling_fan" && Paid && ReadOverride==PrimaryRows) S.Chips+=V;
+    else if (Id=="immortal_engine") S.Mult=Product(S.Mult,A.StoredMult);
+    else if (Id=="critical_mass" && Paid && ReadOverride==PrimaryRows) S.Mult=Product(S.Mult,Round(1.+V));
+    else if (Id=="inertia_motor") S.Chips+=Drive.Streak*V;
     else if (Id=="transmission") S.Chips+=Drive.Linked*V;
     else if (Id=="reverse_amp") S.Mult+=Drive.Reversed*V;
     else if (Id=="gear_master")
@@ -374,6 +388,7 @@ void USlatroGameSubsystem::BuildQueue()
     {
         const double OldChips=S.Chips,OldMult=S.Mult;
         const int32 OldMoney=S.Money;
+        Context.Visit=T.Source.Visit;
         ExecuteJokerAbility(*T.Ability,*T.Row,Face,Context,S);
         if (S.Mult!=OldMult)
         {
@@ -531,8 +546,14 @@ void USlatroGameSubsystem::BuildQueue()
             int32 Repeat=7-Remaining;
             if (Match && Gears.Links[r-1].Kind==ESlatroGear::Resonance) ScoreFace(nullptr,Repeat++,true);
             for (const auto& T:Processors)
+            {
+                int32 Times=0;
                 if ((T.Source.Id=="dual_reader" && r==Best) || (T.Source.Id=="resonance_amp" && Match))
-                    for (int32 K=0;K<FSlatroDrive::Units(T.Source.Id,T.Source.Level);++K) ScoreFace(&T,Repeat++);
+                    Times=FSlatroDrive::Units(T.Source.Id,T.Source.Level);
+                else if (!Pass && T.Source.Id=="overclock" && Energy.Paid.Contains(T.Source.Visit))
+                    Times=FSlatroEnergy::Units(T.Source.Id,T.Source.Level);
+                for (int32 K=0;K<Times;++K) ScoreFace(&T,Repeat++);
+            }
         }
         FSlatroMachineEvent Modifiers(ESlatroHook::EndModifiers,ESlatroCause::Settlement,ScoreId);
         Modifiers.Detail=Hand;

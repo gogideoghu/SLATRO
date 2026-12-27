@@ -293,15 +293,15 @@ int32 USlatroBakeCommandlet::Main(const FString& Params)
         Table(TEXT("Jokers"),FSlatroJokerRow::StaticStruct());
         return 0;
     }
-    const bool bExpand=FParse::Param(*Params,TEXT("V122")) || FParse::Param(*Params,TEXT("V90")) || FParse::Param(*Params,TEXT("V60"));
+    const bool bExpand=FParse::Param(*Params,TEXT("V146")) || FParse::Param(*Params,TEXT("V122")) || FParse::Param(*Params,TEXT("V90")) || FParse::Param(*Params,TEXT("V60"));
     if (bExpand || FParse::Param(*Params,TEXT("V6")))
     {
         const FString Path=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("Art/Textures"));
         TArray<FString> Files;
         IFileManager::Get().FindFiles(Files,*(Path/TEXT("T_Joker_*_512.png")),true,false);
-        if (Files.Num()!=122)
+        if (Files.Num()!=146)
         {
-            UE_LOG(LogTemp,Error,TEXT("Expected 122 cartridge PNGs, found %d"),Files.Num());
+            UE_LOG(LogTemp,Error,TEXT("Expected 146 cartridge PNGs, found %d"),Files.Num());
             return 1;
         }
         for (const auto& File:Files)
