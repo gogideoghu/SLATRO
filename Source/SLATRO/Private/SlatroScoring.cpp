@@ -277,6 +277,8 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
 
 void USlatroGameSubsystem::ResetPlayback()
 {
+    bScoreCommitted=false;
+    ScoreId=0;
     Queue.Reset();
     Cursor=ShownJokers=FastJokers=ClearBonus=0;
     bOverloading=false;
@@ -284,9 +286,13 @@ void USlatroGameSubsystem::ResetPlayback()
 
 void USlatroGameSubsystem::BuildQueue()
 {
+    if (Machine.IsDispatching() || Phase==ESlatroGamePhase::Scoring) return;
     ResetPlayback();
     ShowPreview();
     ++ScoredSpinsThisRound;
+    FSlatroMachineEvent Start(ESlatroHook::ScoreStarted,ESlatroCause::Settlement,Machine.State.SpinId);
+    Start.Detail=Hand;
+    ScoreId=Machine.Dispatch(*this,Start);
     FScoringStep S=Display;
     auto Push=[&](const FString& Label, int Reel=-1, int Card=-1, bool Broken=false)
     {
@@ -330,42 +336,17 @@ void USlatroGameSubsystem::BuildQueue()
 
     S.Money=FMath::Max(0,S.Money-Context.Cursed-(Boss==ESlatroBossGimmick::TaxMan?2:0));
     Queue[0].Money=S.Money;
-    struct FTrigger
+    TArray<FSlatroTrigger> SymbolTriggers,EndTriggers,Retriggers,ClearTriggers;
+    VisitAbilities([&](const FSlatroTrigger& Trigger)
     {
-        int32 Slot;
-        bool Copied;
-        FJokerAbilityInstance* Ability;
-        const FSlatroJokerRow* Row;
-    };
-    TArray<FTrigger> SymbolTriggers,EndTriggers,Retriggers,ClearTriggers;
-    // Copy the entire card to the right in its original ability order. A nested
-    // Blueprint follows the next slot, so recursion always ends at the bag edge.
-    // Guard the current path, never global visits. Separate copies must still fire.
-    TSet<int32> CopyPath;
-    TFunction<void(int32,int32)> Visit=[&](int32 Slot,int32 Source)
-    {
-        if (!ActiveBag.IsValidIndex(Source) || DisabledCard(Source) || Source<Slot || Source-Slot>5 || CopyPath.Contains(Source)) return;
-        CopyPath.Add(Source);
-        for (auto& Ability:ActiveBag[Source].Abilities)
-        {
-            const auto& Row=Joker(Ability.JokerId);
-            if (Row.bIsBlueprint)
-            {
-                if(ActiveBag.IsValidIndex(Source+1))
-                    for (int32 i=0;i<FMath::Clamp(Ability.Level,1,10);++i) Visit(Slot,Source+1);
-                continue;
-            }
-            const FTrigger Trigger{Slot,Slot!=Source,&Ability,&Row};
-            if (Row.bRetriggerAll || Row.RetriggerReel>=0) Retriggers.Add(Trigger);
-            else if (Row.Hooks==TEXT("onSymbol")) SymbolTriggers.Add(Trigger);
-            else if (Row.Hooks==TEXT("onEnd")) EndTriggers.Add(Trigger);
-            else if (Row.Hooks==TEXT("onBlindClear")) ClearTriggers.Add(Trigger);
-        }
-        CopyPath.Remove(Source);
-    };
-    for (int32 i=0;i<ActiveBag.Num();++i) Visit(i,i);
+        const auto& Row=*Trigger.Row;
+        if (Row.bRetriggerAll || Row.RetriggerReel>=0) Retriggers.Add(Trigger);
+        else if (Row.Hooks==TEXT("onSymbol")) SymbolTriggers.Add(Trigger);
+        else if (Row.Hooks==TEXT("onEnd")) EndTriggers.Add(Trigger);
+        else if (Row.Hooks==TEXT("onBlindClear")) ClearTriggers.Add(Trigger);
+    });
 
-    auto Fire=[&](const FTrigger& T,int32 Reel,const FReelCell* Face)
+    auto Fire=[&](const FSlatroTrigger& T,const FSlatroMachineEvent& Event,const FReelCell* Face)
     {
         const double OldChips=S.Chips,OldMult=S.Mult;
         const int32 OldMoney=S.Money;
@@ -381,14 +362,15 @@ void USlatroGameSubsystem::BuildQueue()
         }
         if (OldChips!=S.Chips || OldMult!=S.Mult || OldMoney!=S.Money)
         {
-            const FString Prefix=T.Copied?TEXT("복사 · "):TEXT("");
+            Machine.RecordScore(*this,Event.Hook,Event.Id,Event.Reel,T.Source);
+            const FString Prefix=T.Source.Copied()?TEXT("복사 · "):TEXT("");
             if (T.Row->Hooks==TEXT("onBlindClear"))
             {
                 // Show this activation in order, but defer its cash until FinishScore.
                 ClearBonus+=S.Money-OldMoney;
                 S.Money=OldMoney;
             }
-            Push(Prefix+T.Row->DisplayName,Reel,T.Slot);
+            Push(Prefix+T.Row->DisplayName,Event.Reel,T.Source.Slot);
         }
     };
     for (int32 r=0;r<5;++r)
@@ -411,8 +393,19 @@ void USlatroGameSubsystem::BuildQueue()
             continue;
         }
         Context.Scored[r]=true;
-        auto ScoreFace=[&](int32 Slot)
+        uint64 Original=ScoreId;
+        auto ScoreFace=[&](const FSlatroTrigger* Trigger,int32 Repeat)
         {
+            const int32 Slot=Trigger?Trigger->Source.Slot:INDEX_NONE;
+            FSlatroMachineEvent Event(Trigger?ESlatroHook::SymbolRetriggered:ESlatroHook::SymbolScored,
+                Trigger?ESlatroCause::Cartridge:ESlatroCause::Settlement,Original);
+            if (Trigger) Event.Origin=Trigger->Source;
+            Event.Reel=r;
+            Event.Repeat=Repeat;
+            Event.To=ReelIndices[r];
+            Event.After=Face;
+            Event.Id=Machine.Dispatch(*this,Event);
+            if (!Trigger) Original=Event.Id;
             const auto& Base=Symbol(Face.SymbolId);
             const auto& Enh=Enhancement(Face.EnhancementId);
             S.Chips+=Base.BaseChips+Enh.Chips;
@@ -423,18 +416,22 @@ void USlatroGameSubsystem::BuildQueue()
             FString Label=Slot>=0 ? TEXT("재발동 · ") : TEXT("");
             if (!Face.EnhancementId.IsNone()) Label+=Enh.Label+TEXT(" ");
             Push(Label+Base.DisplayName+(Broken?TEXT(" · 파괴"):TEXT("")),r,Slot,Broken);
-            for (const auto& T:SymbolTriggers) Fire(T,r,&Face);
+            if (Broken) Queue.Last().BreakCause=Event.Id;
+            for (const auto& T:SymbolTriggers) Fire(T,Event,&Face);
             if (Broken) Face.EnhancementId=NAME_None;
         };
-        ScoreFace(-1);
+        ScoreFace(nullptr,0);
         int32 Remaining=6;
         for (const auto& T:Retriggers)
         {
             if (T.Row->bRetriggerAll || T.Row->RetriggerReel==r)
-                for (int32 k=0;k<T.Ability->Level && Remaining>0;++k,--Remaining) ScoreFace(T.Slot);
+                for (int32 k=0;k<T.Ability->Level && Remaining>0;++k,--Remaining) ScoreFace(&T,7-Remaining);
         }
     }
-    for (const auto& T:EndTriggers) Fire(T,-1,nullptr);
+    FSlatroMachineEvent Modifiers(ESlatroHook::EndModifiers,ESlatroCause::Settlement,ScoreId);
+    Modifiers.Detail=Hand;
+    Modifiers.Id=Machine.Dispatch(*this,Modifiers);
+    for (const auto& T:EndTriggers) Fire(T,Modifiers,nullptr);
     if (Boss==ESlatroBossGimmick::Overheat && ScoredSpinsThisRound>1)
     {
         const int32 Percent=FMath::Max(0,100-14*FMath::Min(8,ScoredSpinsThisRound-1));
@@ -450,12 +447,17 @@ void USlatroGameSubsystem::BuildQueue()
     const double Gain=Total(S.Chips,S.Mult);
     const double Projected=RoundScore>=Limit-Gain?Limit:RoundScore+Gain;
     if (Projected>=TargetScore)
-        for (const auto& T:ClearTriggers) Fire(T,-1,nullptr);
+    {
+        FSlatroMachineEvent Clear(ESlatroHook::ClearBonuses,ESlatroCause::Settlement,ScoreId);
+        Clear.bWon=true;
+        Clear.Id=Machine.Dispatch(*this,Clear);
+        for (const auto& T:ClearTriggers) Fire(T,Clear,nullptr);
+    }
 }
 
 bool USlatroGameSubsystem::CanSettle() const
 {
-    return Phase==ESlatroGamePhase::Nudging && FPlatformTime::Seconds()>=NextNudge;
+    return !Machine.IsDispatching() && Phase==ESlatroGamePhase::Nudging && FPlatformTime::Seconds()>=NextNudge;
 }
 
 bool USlatroGameSubsystem::Settle()
@@ -475,7 +477,9 @@ void USlatroGameSubsystem::AdvanceScore()
     {
         if (auto* World=GetWorld()) World->GetTimerManager().SetTimer(Flow,this,Callback,Delay,false);
     };
-    if (Phase!=ESlatroGamePhase::Scoring || Queue.IsEmpty()) return;
+    if (Machine.IsDispatching() || bAdvancing || bScoreCommitted ||
+        Phase!=ESlatroGamePhase::Scoring || Queue.IsEmpty()) return;
+    TGuardValue<bool> Lock(bAdvancing,true);
     while (Cursor<Queue.Num())
     {
         const auto& Next=Queue[Cursor];
@@ -495,8 +499,10 @@ void USlatroGameSubsystem::AdvanceScore()
         if (Next.bBroken)
         {
             const int R=Next.Reel;
+            const FReelCell Before=Cell(R);
             if (Copies.Contains(R)) Copies[R].EnhancementId=NAME_None;
             else ReelStrips[R][ReelIndices[R]].EnhancementId=NAME_None;
+            CommitCell(ESlatroCause::Breakage,R,ReelIndices[R],Before,Cell(R),Next.BreakCause);
         }
         if (bOverloading) continue;
         Display=Next;
@@ -512,6 +518,7 @@ void USlatroGameSubsystem::AdvanceScore()
         bOverloading=false;
     }
     // Record once, after every ability and Blueprint has seen the previous hand.
+    bScoreCommitted=true;
     LastHandId=Hand;
     LastGain=Total(Display.Chips,Display.Mult);
     RoundScore=RoundScore>=Limit-LastGain?Limit:RoundScore+LastGain;
@@ -519,6 +526,10 @@ void USlatroGameSubsystem::AdvanceScore()
     Display.Reel=Display.JokerIndex=-1;
     RunBest=FMath::Max(RunBest,LastGain);
     Boost=1;
+    FSlatroMachineEvent End(ESlatroHook::ScoreEnded,ESlatroCause::Settlement,ScoreId);
+    End.Detail=Hand;
+    End.bWon=RoundScore>=TargetScore;
+    Machine.Dispatch(*this,End);
     if (LastGain>=TargetScore/2. || LastGain>=500) OnLethalSpinFire.Broadcast();
     UpdateRecords();
     OnStateChanged.Broadcast();
@@ -527,7 +538,20 @@ void USlatroGameSubsystem::AdvanceScore()
 
 void USlatroGameSubsystem::FinishScore()
 {
-    if (Phase!=ESlatroGamePhase::Scoring && Phase!=ESlatroGamePhase::Ready && Phase!=ESlatroGamePhase::Nudging) return;
+    if (Machine.IsDispatching() || bAdvancing) return;
+    // Only isolated fixtures may supply a completed round without a playback.
+    if (Phase==ESlatroGamePhase::Scoring)
+    {
+        if (!bScoreCommitted) return;
+    }
+    else if ((!bNoSave && !bSessionQA) || (Phase!=ESlatroGamePhase::Ready && Phase!=ESlatroGamePhase::Nudging)) return;
+    TGuardValue<bool> Lock(bAdvancing,true);
+    auto EndBlind=[this](bool Won)
+    {
+        FSlatroMachineEvent End(ESlatroHook::BlindEnded,ESlatroCause::Settlement,ScoreId?ScoreId:Machine.State.BlindId);
+        End.bWon=Won;
+        Machine.Dispatch(*this,End);
+    };
     if (RoundScore>=TargetScore)
     {
         bOverkill=SpinsLeft>=2;
@@ -546,8 +570,9 @@ void USlatroGameSubsystem::FinishScore()
         ++Cleared;
         if (BlindIndex%3==2) ++MaxBagSlots;
         UpdateRecords();
+        EndBlind(true);
         CompleteNode();
     }
-    else if(SpinsLeft<=0) { RecordResult(false); ChangePhase(ESlatroGamePhase::GameOver); }
+    else if(SpinsLeft<=0) { RecordResult(false); EndBlind(false); ChangePhase(ESlatroGamePhase::GameOver); }
     else ChangePhase(ESlatroGamePhase::Ready);
 }

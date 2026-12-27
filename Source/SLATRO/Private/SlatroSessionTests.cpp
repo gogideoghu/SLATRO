@@ -455,7 +455,7 @@ void USlatroHUDWidget::TestSession()
         case 6:
             Expect(SessionStep==(Read?7:6),TEXT("capacitor appears during the repeated hand only"));
             Expect(G.Phase==Phase::Ready && G.LastGain==(Read?7920:2880) &&
-                G.RoundScore==(Read?10800:2880) && G.SavedRun && G.SavedRun->Version==5 &&
+                G.RoundScore==(Read?10800:2880) && G.SavedRun && G.SavedRun->Version==USlatroRunSaveGame::CurrentVersion &&
                 G.SavedRun->LastHandId=="jackpot" && G.SavedRun->RoundScore==G.RoundScore,
                 TEXT("capacitor payout persisted once"));
             Shot(Read?TEXT("RepeatedHand"):TEXT("FirstHand")); SessionStep=7;break;
@@ -661,7 +661,7 @@ void USlatroHUDWidget::TestSession()
         {
         case 0: Expect(G.SavedRun && G.SavedRun->Version==3,TEXT("real v3 file"));Click("resume");break;
         case 1:
-            Expect(G.Phase==Phase::Shop && G.SavedRun && G.SavedRun->Version==5 && G.Sold(4) && !G.Buy(4) &&
+            Expect(G.Phase==Phase::Shop && G.SavedRun && G.SavedRun->Version==USlatroRunSaveGame::CurrentVersion && G.Sold(4) && !G.Buy(4) &&
                    G.Route.Path.Num()==2 && G.UpcomingBoss()==ESlatroBossGimmick::HeavyLever &&
                    G.Offers==G.SavedRun->Offers && G.Dice.GetCurrentSeed()==G.SavedRun->Seed,TEXT("v3 stock, path and preview"));
             Shot(TEXT("V3Shop"));break;
@@ -817,9 +817,10 @@ void USlatroHUDWidget::TestSession()
         auto Snapshot=[&]()
         {
             const auto* R=G.SavedRun.Get();
-            return R && R->Version==5 && R->BossDeck==G.BossDeck && R->Route.SameAs(G.Route) && R->GamePhase==G.Phase &&
+            return R && R->Version==USlatroRunSaveGame::CurrentVersion && R->BossDeck==G.BossDeck && R->Route.SameAs(G.Route) && R->GamePhase==G.Phase &&
                 R->Gold==G.Gold && R->Offers==G.Offers && R->PurchasedMask==G.PurchasedMask &&
-                R->RewardChoices==G.RewardChoices && R->Seed==G.Dice.GetCurrentSeed();
+                R->RewardChoices==G.RewardChoices && R->Seed==G.Dice.GetCurrentSeed() &&
+                R->Machine.Sequence==G.Machine.Snapshot().Sequence && R->Machine.SpinId==G.Machine.Snapshot().SpinId;
         };
         auto CheckTargets=[&](int32 Count)
         {

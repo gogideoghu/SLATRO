@@ -246,6 +246,8 @@ void USlatroGameSubsystem::RecordResult(bool Won)
 
 void USlatroGameSubsystem::StartNewRun()
 {
+    if (Machine.IsDispatching()) return;
+    Machine.State=FSlatroMachineState{};
     GambleUses=Interest=0; bLastAnvilCursed=false;
     FreeAdds=FreeCuts=0;
     Gold=6;
@@ -318,7 +320,7 @@ void USlatroGameSubsystem::RollNoise()
 
 void USlatroGameSubsystem::StartBlind(int32 Index)
 {
-    if (Index<0) return;
+    if (Machine.IsDispatching() || Index<0) return;
     if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(Flow);
     BlindIndex=Index;
     Ante=Index/3+1;
@@ -351,6 +353,7 @@ void USlatroGameSubsystem::StartBlind(int32 Index)
     Boost=1;
     Hand=NAME_None;
     ResetPlayback(); Copies.Reset(); Notice.Reset(); Display=FScoringStep();
+    Machine.Dispatch(*this,{ESlatroHook::BlindStarted,ESlatroCause::Blind});
     ChangePhase(PhaseType::Ready);
     UpdateRecords();
 }
@@ -378,7 +381,11 @@ bool USlatroGameSubsystem::Tell(const FString& Message, bool Result)
 
 bool USlatroGameSubsystem::Spin()
 {
-    if (Phase!=PhaseType::Ready || SpinsLeft<=0) return false;
+    if (Machine.IsDispatching() || Phase!=PhaseType::Ready || SpinsLeft<=0) return false;
+    Machine.Dispatch(*this,{ESlatroHook::BeforeSpin,ESlatroCause::Lever,Machine.State.BlindId});
+    PreviousStops=ReelIndices;
+    PreviousFaces.Reset(5);
+    for (int32 R=0;R<5;++R) PreviousFaces.Add(Cell(R));
     --SpinsLeft;
     NudgesThisSpin=0;
     ++RunSpins;
@@ -394,24 +401,51 @@ bool USlatroGameSubsystem::Spin()
 
 void USlatroGameSubsystem::FinishSpin()
 {
+    if (Phase!=PhaseType::Spinning || Machine.IsDispatching()) return;
+    for (int32 R=0;R<5;++R)
+    {
+        // One physical stop per reel, even after a full turn to the same index.
+        FSlatroMachineEvent Move(ESlatroHook::ReelMoved,ESlatroCause::Lever,Machine.State.SpinId);
+        Move.Reel=R;
+        Move.From=PreviousStops[R];
+        Move.To=ReelIndices[R];
+        Move.Before=PreviousFaces[R];
+        Move.After=Cell(R);
+        const uint64 Stop=Machine.Dispatch(*this,Move);
+        CommitCell(Move.Cause,R,Move.To,Move.Before,Move.After,Stop,NAME_None,Stop);
+    }
+    FSlatroMachineEvent End(ESlatroHook::SpinEnded,ESlatroCause::Lever,Machine.State.SpinId);
+    End.Detail=EvaluatePayline();
+    Machine.Dispatch(*this,End);
     ShowPreview();
     ChangePhase(PhaseType::Nudging);
 }
 
 bool USlatroGameSubsystem::CanNudge(int32 Reel) const
 {
-    return Phase==PhaseType::Nudging && Reel>=0 && Reel<5 && !LockedForNudge(Reel) && NudgesLeft>0;
+    return !Machine.IsDispatching() && Phase==PhaseType::Nudging && Reel>=0 && Reel<5 && !LockedForNudge(Reel) && NudgesLeft>0;
 }
 
 bool USlatroGameSubsystem::NudgeReel(int32 Reel, int32 Direction)
 {
     if (!CanNudge(Reel) || FMath::Abs(Direction)!=1 || FPlatformTime::Seconds()<NextNudge) return false;
+    FSlatroMachineEvent Move(ESlatroHook::NudgeUsed,ESlatroCause::Nudge,Machine.State.SpinId);
+    Move.Reel=Reel;
+    Move.Direction=Direction;
+    Move.From=ReelIndices[Reel];
+    Move.Before=Cell(Reel);
     --NudgesLeft;
     ++UsedNudges;
     ++NudgesThisSpin;
     Copies.Remove(Reel);
     NextNudge=FPlatformTime::Seconds()+.175/Speed;
     ReelIndices[Reel]=(ReelIndices[Reel]+Direction+ReelStrips[Reel].Num())%ReelStrips[Reel].Num();
+    Move.To=ReelIndices[Reel];
+    Move.After=Cell(Reel);
+    Move.Root=Move.Parent=Machine.Dispatch(*this,Move);
+    Move.Hook=ESlatroHook::ReelMoved;
+    const uint64 Stop=Machine.Dispatch(*this,Move);
+    CommitCell(Move.Cause,Reel,Move.To,Move.Before,Move.After,Stop,NAME_None,Move.Root);
     ShowPreview();
     OnNudge.Broadcast(Reel,Direction);
     SaveRun();
@@ -421,10 +455,12 @@ bool USlatroGameSubsystem::NudgeReel(int32 Reel, int32 Direction)
 
 bool USlatroGameSubsystem::UseTicket(int32 Index)
 {
-    if (!OwnedTickets.IsValidIndex(Index)) return false;
+    if (Machine.IsDispatching() || !OwnedTickets.IsValidIndex(Index)) return false;
     const FName Id=OwnedTickets[Index];
     const bool Early=Phase==PhaseType::Ready && (Id=="golden_lever" || Id=="nudge_battery");
     if (!Early && Phase!=PhaseType::Nudging) return Tell(TEXT("스핀 후 정산 전에 사용할 수 있습니다"));
+    FReelCell Before[5];
+    for (int32 R=0;R<5;++R) Before[R]=Cell(R);
     if (Id=="nudge_battery")
     {
         NudgesLeft+=3;
@@ -445,6 +481,8 @@ bool USlatroGameSubsystem::UseTicket(int32 Index)
         OwnedTickets.Add(ReserveTickets[0]);
         ReserveTickets.RemoveAt(0);
     }
+    for (int32 R=0;R<5;++R)
+        CommitCell(ESlatroCause::Ticket,R,ReelIndices[R],Before[R],Cell(R),Machine.State.SpinId,Id);
     if (!Early) ShowPreview();
     return Tell(Tickets->FindRow<FSlatroTicketRow>(Id,TEXT("Use"))->DisplayName+TEXT(" 사용"),true);
 }

@@ -8,7 +8,8 @@ using ERunPhase=ESlatroGamePhase;
 
 void USlatroRunSaveGame::Capture(const USlatroGameSubsystem& G)
 {
-    Version=5;
+    Version=CurrentVersion;
+    Machine=G.Machine.Snapshot();
     BossDeck=G.BossDeck;
     BossCycle=G.BossCycle;
     NoiseReel=G.NoiseReel;
@@ -80,7 +81,8 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
 {
     for(double Value:{TargetScore,RoundScore,LastGain,RunBest,Display.Chips,Display.Mult})
         if(!FMath::IsFinite(Value) || Value<0) return false;
-    if((Version<1 || Version>5) || Ante<1 || BlindIndex<0 || Ante!=BlindIndex/3+1 || TargetScore<=0 ||
+    if (Version>=6 && !Machine.Valid()) return false;
+    if((Version<1 || Version>CurrentVersion) || Ante<1 || BlindIndex<0 || Ante!=BlindIndex/3+1 || TargetScore<=0 ||
        ReelStrips.Num()!=5 || ReelIndices.Num()!=5 || RoundScore<0 || SpinsLeft<0 || NudgesLeft<0 ||
        MaxBagSlots<1 || ActiveBag.Num()>MaxBagSlots || StorageStash.Num()>MaxStashSlots || OwnedTickets.Num()>2 ||
        (!Hand.IsNone() && !G.Combos->GetRowMap().Contains(Hand)) ||
@@ -179,6 +181,7 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
 void USlatroRunSaveGame::Restore(USlatroGameSubsystem& G) const
 {
     G.ResetPlayback();
+    G.Machine.State=Version>=6?Machine:FSlatroMachineState{};
     G.TargetScore=Version==1 && TargetScore>=double(MAX_int64)
         ? G.ComputeTargetScore(Ante,BlindIndex%3) : TargetScore;
     G.Dice.Initialize(Seed);
@@ -307,7 +310,7 @@ bool USlatroGameSubsystem::ResumeRun()
     Notice.Reset();
     bAtMenu=false;
     Phase=SavedRun->GamePhase;
-    if (SavedRun->Version<5) SaveRun();
+    if (SavedRun->Version<USlatroRunSaveGame::CurrentVersion) SaveRun();
     OnPhaseChanged.Broadcast(Phase);
     OnStateChanged.Broadcast();
     return true;
@@ -329,7 +332,7 @@ void USlatroGameSubsystem::SaveRun(bool bManual,bool bReturn)
     bReturnPending|=bReturn;
     bManualPending|=bManual;
     // Wait for FinishSpin or FinishScore. The scoring queue has already applied growth.
-    if(Phase==ERunPhase::Spinning || Phase==ERunPhase::Scoring) return;
+    if(Machine.IsDispatching() || Phase==ERunPhase::Spinning || Phase==ERunPhase::Scoring) return;
     NextRun=NewObject<USlatroRunSaveGame>();
     NextRun->Capture(*this);
     PumpRun();

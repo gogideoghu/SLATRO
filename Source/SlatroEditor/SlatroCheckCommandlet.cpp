@@ -455,8 +455,10 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         G.AddCard("classic");
         CheckPlayback(TestCase.Count,240LL*(12+4*TestCase.Count));
     }
-    // Same equipped parts, consecutive settlements. Only the scoring line changes.
+    // Close playback exactly as the timer does before testing another line.
+    // Keep the same blind and inventory through all three settlements.
     G.StartNewRun(); G.EnterNode(0); Same("lemon");
+    G.TargetScore=1.e10;
     for (int i=0;i<2;++i)
     {
         G.AddCard("blueprint");
@@ -467,7 +469,11 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     G.ActiveBag.Last().Abilities[0].Level=6;
     // 35 scored lemons, each with 111 battery effects. 30 extra faces also count.
     CheckPlayback(3915,600LL*(12+35*111*5));
+    G.FinishScore();
+    Test(G.Phase==P::Ready && G.ScoredSpinsThisRound==1,TEXT("first overload committed once"));
     High(); CheckPlayback(6,290);
+    G.FinishScore();
+    Test(G.Phase==P::Ready && G.ScoredSpinsThisRound==2,TEXT("short replay between overloads"));
     Same("lemon"); CheckPlayback(3915,600LL*(12+35*111*5));
     // Money, broken glass on a real cell and on a copied cell, then a final lever.
     G.StartNewRun(); G.EnterNode(0); Same("diamond");
@@ -1119,6 +1125,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     Test(RoundTrip() && G.TargetScore==650 && G.RoundScore==640,TEXT("preserve legacy active threshold"));
     G.StartBlind(1);
     Test(G.TargetScore==1600 && G.BlindReward==6,TEXT("next blind adopts the new balance"));
+    Test(G.CheckMachine(),TEXT("machine order, ownership, recursion, settlement and save boundaries"));
     Test(G.CheckExpansion(),TEXT("54 independent and fused cartridge effects"));
     Test(G.SimulateRuns(800,0),TEXT("seeded campaign, economy and endless entry"));
     Test(G.SimulateRuns(800,6),TEXT("paired workshop reserve policy"));

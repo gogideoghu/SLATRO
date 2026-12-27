@@ -4,6 +4,7 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "GameFramework/SaveGame.h"
 #include "SlatroDataTypes.h"
+#include "SlatroMachine.h"
 #include "SlatroGameSubsystem.generated.h"
 
 class USlatroRunSaveGame;
@@ -41,6 +42,7 @@ struct SLATRO_API FScoringStep
     UPROPERTY(BlueprintReadOnly) double Mult = 1;
     UPROPERTY(BlueprintReadOnly) int32 Money = 0;
     UPROPERTY(BlueprintReadOnly) bool bBroken = false;
+    uint64 BreakCause=0; // Playback only. No pending score steps are saved.
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FSlatroSignal);
@@ -58,6 +60,7 @@ public:
     bool LoadCatalog();
 #if WITH_EDITOR
     bool CheckExpansion();
+    bool CheckMachine();
     bool SimulateRuns(int32 Runs,int32 Reserve);
 #endif
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Symbols;
@@ -158,6 +161,7 @@ public:
     static constexpr float OverloadSeconds=.68f;
     int32 ShownJokers=0, FastJokers=0;
     bool bOverloading=false;
+    FSlatroMachine Machine;
     void ResetPlayback();
     TArray<FScoringStep> Queue;
     FName Hand;
@@ -243,6 +247,14 @@ public:
     void UpdateRecords();
 private:
     friend class USlatroHUDWidget;
+    friend class FSlatroMachine;
+    void VisitAbilities(TFunctionRef<void(const FSlatroTrigger&)> Accept);
+    void CommitCell(ESlatroCause Cause,int32 Reel,int32 Index,const FReelCell& Before,
+        const FReelCell& After,uint64 Parent,FName Detail=NAME_None,uint64 Root=0);
+    uint64 ScoreId=0;
+    bool bScoreCommitted=false, bAdvancing=false;
+    TArray<int32> PreviousStops;
+    TArray<FReelCell> PreviousFaces;
     bool Spin();
     void ExecuteJokerAbility(FJokerAbilityInstance& Ability, const FSlatroJokerRow& Data,
         const FReelCell* Face, FSlatroScoreContext& Context, FScoringStep& Score) const;

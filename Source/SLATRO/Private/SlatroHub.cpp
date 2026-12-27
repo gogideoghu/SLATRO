@@ -10,6 +10,7 @@ namespace
 }
 bool USlatroGameSubsystem::CanManage() const
 {
+    if (Machine.IsDispatching()) return false;
     return Phase==ESlatroGamePhase::Ready || Phase==ESlatroGamePhase::Nudging || IsService() ||
         Phase==ESlatroGamePhase::MapSelect || Phase==ESlatroGamePhase::Reward;
 }
@@ -140,7 +141,7 @@ int32 USlatroGameSubsystem::ModPrice(FName Type) const
 
 bool USlatroGameSubsystem::BuyMod(int32 Slot)
 {
-    if(!AtService(ESlatroGamePhase::Workshop) || !ModOffers.IsValidIndex(Slot) || ModOffers[Slot].IsNone()) return false;
+    if(Machine.IsDispatching() || !AtService(ESlatroGamePhase::Workshop) || !ModOffers.IsValidIndex(Slot) || ModOffers[Slot].IsNone()) return false;
     const FName Id=ModOffers[Slot];
     const int32 Cost=ModPrice(Id);
     if(Gold<Cost) return Tell(TEXT("골드가 부족합니다"));
@@ -148,15 +149,20 @@ bool USlatroGameSubsystem::BuyMod(int32 Slot)
     else if(Id=="compress") FreeCuts+=5;
     else
     {
-        TArray<FReelCell*> Plain;
-        for(auto& Strip:ReelStrips) for(auto& CellData:Strip)
-            if(CellData.EnhancementId.IsNone()) Plain.Add(&CellData);
+        TArray<FIntPoint> Plain;
+        for (int32 R=0;R<ReelStrips.Num();++R)
+            for (int32 I=0;I<ReelStrips[R].Num();++I)
+                if (ReelStrips[R][I].EnhancementId.IsNone()) Plain.Emplace(R,I);
         const int32 Count=(Id=="foil" || Id=="gold")?2:1;
         if(Plain.Num()<Count) return Tell(TEXT("강화되지 않은 칸이 부족합니다"));
         for(int i=0;i<Count;++i)
         {
             int32 Pick=Dice.RandRange(0,Plain.Num()-1);
-            Plain[Pick]->EnhancementId=Id;
+            const FIntPoint At=Plain[Pick];
+            auto& Face=ReelStrips[At.X][At.Y];
+            const auto Before=Face;
+            Face.EnhancementId=Id;
+            CommitCell(ESlatroCause::Workshop,At.X,At.Y,Before,Face,0,Id);
             Plain.RemoveAtSwap(Pick);
         }
     }
@@ -174,10 +180,13 @@ int32 USlatroGameSubsystem::EditCost(FName Mode,FName Id) const
 
 bool USlatroGameSubsystem::EditReel(int32 Reel,int32 Index,FName Mode,FName Id)
 {
-    if(!AtService(ESlatroGamePhase::Workshop) || !ReelStrips.IsValidIndex(Reel) ||
+    if(Machine.IsDispatching() || !AtService(ESlatroGamePhase::Workshop) || !ReelStrips.IsValidIndex(Reel) ||
         !ReelStrips[Reel].IsValidIndex(Index)) return false;
     auto& Strip=ReelStrips[Reel];
     int32& Center=ReelIndices[Reel];
+    FReelCell Empty;
+    Empty.SymbolId=NAME_None;
+    const auto Before=Mode=="add"?Empty:Strip[Index];
     const int32 Cost=EditCost(Mode,Id);
     if(Gold<Cost) return Tell(TEXT("골드가 부족합니다"));
     if(Mode=="cut")
@@ -215,6 +224,8 @@ bool USlatroGameSubsystem::EditReel(int32 Reel,int32 Index,FName Mode,FName Id)
     else return false;
     Gold-=Cost;
     Copies.Remove(Reel);
+    const int32 Changed=Mode=="add"?Index+1:Index;
+    CommitCell(ESlatroCause::Workshop,Reel,Changed,Before,Mode=="cut"?Empty:Strip[Changed],0,Mode);
     return Tell(FString::Printf(TEXT("%d번 릴 변경 완료 · %d칸"),Reel+1,Strip.Num()),true);
 }
 
@@ -465,7 +476,7 @@ bool USlatroGameSubsystem::IsChoice(FName Id)
 
 bool USlatroGameSubsystem::ChooseEvent(FName Id,int32 Choice,FGuid Target)
 {
-    if (!IsChoice(Id) || !Station(Id,0) || ResolvedChoices.Contains(Id) ||
+    if (Machine.IsDispatching() || !IsChoice(Id) || !Station(Id,0) || ResolvedChoices.Contains(Id) ||
         Choice<0 || Choice>(Id=="scrap_salvage"?1:2)) return false;
     // Commit the choice and its effects in the same snapshot. Rejected inputs never spend a visit.
     auto Resolve=[&](const FString& Result)
@@ -507,15 +518,20 @@ bool USlatroGameSubsystem::ChooseEvent(FName Id,int32 Choice,FGuid Target)
             ++PendingSpinPenalty;
             return Resolve(TEXT("회로 +2 Lv · 다음 블라인드 스핀 -1회"));
         }
-        TArray<FReelCell*> Free;
-        for (auto& Strip:ReelStrips)
-            for (auto& Cell:Strip) if (Cell.EnhancementId.IsNone()) Free.Add(&Cell);
+        TArray<FIntPoint> Free;
+        for (int32 R=0;R<ReelStrips.Num();++R)
+            for (int32 I=0;I<ReelStrips[R].Num();++I)
+                if (ReelStrips[R][I].EnhancementId.IsNone()) Free.Emplace(R,I);
         if (Free.Num()<2) return Tell(TEXT("강화되지 않은 심볼이 두 칸 필요합니다"));
         const FName Types[]={"foil","holo","poly","gold","glass","mult"};
         for (int32 i=0;i<2;++i)
         {
             const int32 Pick=Dice.RandRange(0,Free.Num()-1);
-            Free[Pick]->EnhancementId=Types[Dice.RandRange(0,UE_ARRAY_COUNT(Types)-1)];
+            const FIntPoint At=Free[Pick];
+            auto& Face=ReelStrips[At.X][At.Y];
+            const auto Before=Face;
+            Face.EnhancementId=Types[Dice.RandRange(0,UE_ARRAY_COUNT(Types)-1)];
+            CommitCell(ESlatroCause::Station,At.X,At.Y,Before,Face,0,Id);
             Free.RemoveAtSwap(Pick);
         }
         return Resolve(TEXT("릴 심볼 두 칸을 무료로 강화했습니다"));
