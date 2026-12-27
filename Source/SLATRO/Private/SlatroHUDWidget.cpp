@@ -215,12 +215,14 @@ void USlatroHUDWidget::ResetSelection()
 {
     Selected.Invalidate(); Second.Invalidate(); bSwapping=false;
     Modal=StationId=NAME_None; Page=0;
+    WildReel=INDEX_NONE;
 }
 
 void USlatroHUDWidget::PhaseChanged(EPlay Phase)
 {
     ResetSelection();
     bStash=bEvents=false;
+    WildPulseReel=INDEX_NONE;
     if (Phase==EPlay::Spinning)
     {
         // Start once per accepted spin. Latch the rate so a speed change cannot jump the grip.
@@ -431,6 +433,33 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
     if (!Game) return;
     auto& G=*Game;
     if(G.Busy() || bQuitAfterWrite) return;
+    if (Action=="wild")
+    {
+        if (Modal.IsNone() && !bSettings && !bSwapping && G.CanChooseWild(Index))
+        {
+            WildReel=KeyboardReel=Index;
+            Modal="wild";
+            Hits.Reset();
+            FX->Play(Sfx::UIClick,.22f);
+        }
+        return;
+    }
+    if (Action=="wildpick")
+    {
+        if (Modal!="wild" || !G.CanChooseWild(WildReel)) return;
+        const auto Ids=G.Symbols->GetRowNames();
+        if (Index!=INDEX_NONE && !Ids.IsValidIndex(Index)) return;
+        if (G.ChooseWild(WildReel,Index==INDEX_NONE?NAME_None:Ids[Index]))
+        {
+            WildPulseReel=WildReel;
+            WildPulseAt=Clock;
+            FX->Play(Sfx::DuplicateMerge,.27f);
+            Hits.Reset();
+            ResetSelection();
+        }
+        return;
+    }
+    if (Modal=="wild" && Action!="close") return;
     if(Action=="menu")
     {
         bSettings=false; ResetSelection();
@@ -691,7 +720,13 @@ FReply USlatroHUDWidget::NativeOnKeyDown(const FGeometry& Geo,const FKeyEvent& E
     if (K==EKeys::Escape) Back();
     else if (!Modal.IsNone() || bSwapping)
     {
-        if (K==EKeys::Enter && Modal=="erase") Act("eraseyes");
+        if (Modal=="wild")
+        {
+            const FKey Numbers[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven};
+            for (int32 I=0;I<7;++I) if (K==Numbers[I]) Act("wildpick",I);
+            if (K==EKeys::BackSpace) Act("wildpick",INDEX_NONE);
+        }
+        else if (K==EKeys::Enter && Modal=="erase") Act("eraseyes");
         else if (K==EKeys::Enter && Modal=="new") Act("restart");
         else if (K==EKeys::Enter && Modal=="quit") Act("exit");
     }
@@ -702,6 +737,7 @@ FReply USlatroHUDWidget::NativeOnKeyDown(const FGeometry& Geo,const FKeyEvent& E
     }
     // Only the focused lever's own OnKeyDown can turn Space into a pull.
     else if(K==EKeys::SpaceBar) return FReply::Handled();
+    else if (K==EKeys::W) Act("wild",KeyboardReel);
     else if (K==EKeys::L) FocusLever();
     else if (K==EKeys::I && Game->Phase!=EPlay::GameOver && Game->Phase!=EPlay::VictoryEndlessPrompt) Act("details");
     else if (K==EKeys::Enter)

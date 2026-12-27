@@ -191,7 +191,7 @@ struct FTable
             while(Size.X>w && Font.Size>1) { Font.Size-=1; Size=Measure->Measure(S,Font); }
         }
         if(U.SessionStep>0 && !U.bLayoutWarning && (Size.X>w+.5f || Size.Y>h+3.5f || Font.Size<14.f) &&
-           (U.SessionMode=="BayProof" || U.SessionMode.ToString().StartsWith(TEXT("Map")) || U.SessionMode.ToString().StartsWith(TEXT("Circuit"))))
+           (U.SessionMode=="BayProof" || U.SessionMode.ToString().StartsWith(TEXT("Wild")) || U.SessionMode.ToString().StartsWith(TEXT("Map")) || U.SessionMode.ToString().StartsWith(TEXT("Circuit"))))
         {
             U.bLayoutWarning=true;
             UE_LOG(LogTemp,Warning,TEXT("SLATRO text check %s %.1fx%.1f in %.1fx%.1f size=%.1f"),*S,Size.X,Size.Y,w,h,float(Font.Size));
@@ -418,6 +418,7 @@ struct FTable
     void Grip(float x,float y,float s,bool Lit,bool Gilded=false);
     void Lever(bool Ready);
     void NudgeKey(int r,bool Up,bool Enabled);
+    void WildPicker();
     void Meter(double Score)
     {
         if (Score>=1.e7 || Score<0) {Text(ShortScore(Score),94,338,361,79,44,Mint,ETypeFace::Bold,1);return;}
@@ -1067,6 +1068,7 @@ void FTable::Machine()
     Shade(X,Y,Width,LineTop-Y,.74f);
     Shade(X,LineBottom,Width,Y+Height-LineBottom,.78f,true);
     constexpr float RowY=LineTop+6, RowH=LineBottom-LineTop-9;
+    bool HasWild=false;
     for (int r=0;r<5;r++)
     {
         const float x=X+r*Pitch;
@@ -1084,7 +1086,8 @@ void FTable::Machine()
         const bool Enabled=G.CanNudge(r);
         NudgeKey(r,true,Enabled);
         NudgeKey(r,false,Enabled);
-        if (G.Noisy(r) && (Nudge || Scoring || G.Phase==Phase::Spinning))
+        const bool Noise=G.Noisy(r) && (Nudge || Scoring || G.Phase==Phase::Spinning);
+        if (Noise)
         {
             Box(x+7,Y,Pitch-14,Height,Ink,5,.63f);
             const int32 Offset=U.bReducedMotion?0:int32(U.Clock*9)%13;
@@ -1097,15 +1100,42 @@ void FTable::Machine()
             Box(x+19,AxisY-44,Pitch-38,88,Ink,7);
             Text(TEXT("노이즈"),x+22,AxisY-43,Pitch-44,45,22,Violet,ETypeFace::Bold);
             Text(TEXT("심볼 무효"),x+22,AxisY+1,Pitch-44,37,18,Pearl);
-            continue;
         }
-        if (Nudge && G.ScoresReel(r)) Rim(x+5,RowY,Pitch-10,RowH,Mint,4);
-        if ((Nudge || Scoring) && ((G.Boss==ESlatroBossGimmick::NoCherry && G.Cell(r).SymbolId=="cherry") ||
+        if (!Noise && Nudge && G.ScoresReel(r)) Rim(x+5,RowY,Pitch-10,RowH,Mint,4);
+        if (!Noise && (Nudge || Scoring) && ((G.Boss==ESlatroBossGimmick::NoCherry && G.Cell(r).SymbolId=="cherry") ||
             (G.Boss==ESlatroBossGimmick::EdgeLock && (r==0 || r==4) && G.ScoredSpinsThisRound==(Scoring?1:0))))
         {
             Box(x+7,RowY,Pitch-14,RowH,Ink,0,.62f);
             Text(TEXT("무효"),x+20,AxisY-27,Pitch-40,54,22,Red);
         }
+        // Boss suppression affects the face. WILD is still selectable above it.
+        if (G.Phase!=Phase::Spinning)
+        {
+            for (int32 j=-1;j<=1;++j)
+            {
+                if (!G.Cell(r,j).bWild) continue;
+                const bool Active=j==0 && G.CanChooseWild(r);
+                HasWild|=Active;
+                const float Y0=RowY+7+j*Height/3;
+                const bool Hot=Active && Hit("wild",r,x+7,RowY,Pitch-14,RowH);
+                const bool Picked=j==0 && G.WildSelections.Contains(G.WildKey(r));
+                const uint32 Accent=Active?(Hot?Pearl:Picked?Mint:Gold):Muted;
+                if (Active)
+                {
+                    const float T=U.Clock-U.WildPulseAt;
+                    if (!U.bReducedMotion && U.WildPulseReel==r && T>=0 && T<.34f)
+                        Box(x+8,RowY+3,Pitch-16,RowH-6,Mint,5,.56f*(1.f-T/.34f));
+                    Rim(x+10,RowY+3,Pitch-20,RowH-6,Ink,5);
+                    Rim(x+11,RowY+4,Pitch-22,RowH-8,Accent,3);
+                    Box(x+Pitch-83,RowY+RowH-41,69,34,Ink,6);
+                    Text(Picked?TEXT("변경"):TEXT("선택"),x+Pitch-81,RowY+RowH-41,65,34,17,Accent,ETypeFace::Bold);
+                }
+                Box(x+Pitch-105,Y0,91,31,Ink,6);
+                Box(x+Pitch-102,Y0+3,85,25,Accent,4);
+                Text(TEXT("WILD"),x+Pitch-101,Y0+1,83,28,17,Ink,ETypeFace::Bold);
+            }
+        }
+        if (Noise) continue;
         if (Scoring && G.Display.Reel==r) Rim(x+5,RowY,Pitch-10,RowH,Blue,5);
         if (G.Phase!=Phase::Spinning)
             for (int j=-1;j<=1;j++)
@@ -1140,7 +1170,7 @@ void FTable::Machine()
     Text(TEXT("행운 ")+N(G.LuckMeter)+TEXT(" / 100")+(G.LuckMeter>=60?TEXT("  MAX"):TEXT("")),556,940,223,51,19,G.LuckMeter>=60?Gold:Mint);
     Box(577,987,181,6,Steel,3); Box(577,987,181*G.LuckMeter/100.f,6,Mint,3);
     FString Hint=Ready ? (G.LastGain ? TEXT("이번 스핀  +")+ShortScore(G.LastGain) : TEXT("오른쪽 레버를 당기세요")) :
-        Nudge?(G.NudgesLeft>0?TEXT("화살표로 릴을 밀어보세요"):TEXT("너지를 모두 사용했습니다")) :
+        Nudge?(HasWild?TEXT("WILD 칸을 눌러 선택"):G.NudgesLeft>0?TEXT("화살표로 릴을 밀어보세요"):TEXT("너지를 모두 사용했습니다")) :
         Scoring?G.Display.Caption:G.Phase==Phase::Spinning?
             (G.NudgesLeft>0?TEXT("멈춘 뒤 너지를 쓸 수 있어요"):TEXT("멈춘 뒤 점수를 정산하세요")):TEXT("");
     if (G.Boost>1 && (Ready || Nudge)) Hint+=FString::Printf(TEXT("   ×%d"),G.Boost);
@@ -1553,6 +1583,50 @@ void FTable::Scanlines()
     }
 }
 
+void FTable::WildPicker()
+{
+    const int32 R=U.WildReel;
+    if (!G.CanChooseWild(R)) { Btn("close",0,TEXT("닫기"),810,506,300,68); return; }
+    const auto Face=G.Cell(R);
+    const auto Ids=G.Symbols->GetRowNames();
+    Panel(207,256,1506,564,Slate,Edge,20);
+    Box(220,269,1480,91,Deck,12);
+    Bolt(240,314); Bolt(1680,314);
+    Box(266,287,252,54,Gold,8);
+    Text(TEXT("WILD SLOT"),270,287,244,54,27,Ink,ETypeFace::Bold);
+    Text(N(R+1)+TEXT("번 릴  ·  심볼 선택"),554,284,508,60,28,Pearl,ETypeFace::Bold,-1);
+    Btn("close",0,TEXT("취소   ESC"),1420,284,219,54,Steel,Pearl,19);
+    const bool Blocked=G.Noisy(R) || (G.Boss==ESlatroBossGimmick::EdgeLock && (R==0 || R==4) && G.ScoredSpinsThisRound==0);
+    for (int32 i=0;i<Ids.Num();++i)
+    {
+        const auto& S=G.Symbol(Ids[i]);
+        const bool Current=Ids[i]==Face.SymbolId;
+        const float x=257+i*203;
+        const bool Hot=!Current && Hit("wildpick",i,x,388,188,290);
+        const float y=388-(Hot && !U.bReducedMotion?5:0);
+        const uint32 RimColor=Current?Mint:Hot?Gold:Steel;
+        Box(x-3,y+4,194,296,Ink,12);
+        Box(x,y,188,290,RimColor,10);
+        Box(x+4,y+5,180,280,Well,8);
+        Box(x+9,y+10,170,137,Pearl,6);
+        Icon(*S.TextureName,x+33,y+16,123);
+        Box(x+9,y+10,35,31,Ink,4);
+        Text(N(i+1),x+9,y+10,35,31,17,Pearl,ETypeFace::Bold);
+        Text(S.DisplayName,x+5,y+152,178,43,21,Pearl,ETypeFace::Bold);
+        const bool Null=Blocked || (G.Boss==ESlatroBossGimmick::NoCherry && Ids[i]=="cherry");
+        Text(Null?FString(TEXT("심볼 무효")):TEXT("+")+N(S.BaseChips)+TEXT(" 칩"),x+6,y+193,176,38,18,Null?Red:Blue);
+        Box(x+9,y+238,170,39,Current?Mint:Hot?Gold:Deck,6);
+        Text(Current?FString(TEXT("현재 심볼")):G.Combo(G.EvaluateWith(R,Ids[i])).DisplayName,
+             x+12,y+238,164,39,17,Current||Hot?Ink:Pearl,ETypeFace::Bold);
+    }
+    Inset(257,716,1012,70);
+    FString Note=Face.EnhancementId.IsNone()?FString():G.Enhancement(Face.EnhancementId).Label+TEXT(" 유지  ·  ");
+    Note+=TEXT("이번 스핀에만 적용됩니다. 정산 전까지 다시 고를 수 있습니다.");
+    Text(Note,277,723,974,56,19,Muted);
+    const bool Changed=G.WildSelections.Contains(G.WildKey(R));
+    Btn(Changed?FName("wildpick"):NAME_None,INDEX_NONE,TEXT("선택 되돌리기"),1290,718,371,60,Steel,Pearl,20);
+}
+
 void FTable::Dialog()
 {
     FName Id=U.Modal;
@@ -1568,6 +1642,7 @@ void FTable::Dialog()
     if (Id.IsNone()) return;
     U.Hits.Reset();
     Box(28,14,1864,1034,0x030B12,26,.82f);
+    if(Id=="wild") {WildPicker();return;}
     if(Id=="scores") {ScoreDetails(true);return;}
     if(Id=="stats")
     {
@@ -1651,6 +1726,11 @@ void FTable::Dialog()
                     if(Picked) Box(x+4,y+4,Cell-8,62,Pearl,6);
                     Icon(*G.Symbol(F.SymbolId).TextureName,x+(Cell-FaceSize)*.5f,y+34-FaceSize*.5f,FaceSize);
                     if(G.ReelIndices[r]==C) Box(x+6,y+6,11,11,Gold,6);
+                    if(F.bWild)
+                    {
+                        Box(x+Cell-32,y+2,30,28,Ink,5);
+                        Text(TEXT("W"),x+Cell-32,y+2,30,28,17,Gold,ETypeFace::Bold);
+                    }
                     if(!F.EnhancementId.IsNone())
                     {
                         Box(x+1,y+39,Cell-2,30,0x19385A,5);
@@ -1697,7 +1777,9 @@ void FTable::Dialog()
                     const auto& Face=Strip[U.EditIndex];
                     Desc=N(U.ReelPick+1)+TEXT("번 릴  ")+N(U.EditIndex+1)+TEXT("번 칸    ")+G.Symbol(Face.SymbolId).DisplayName;
                     if(!Face.EnhancementId.IsNone()) Desc+=TEXT(" (")+G.Enhancement(Face.EnhancementId).Label+TEXT(")");
-                    if(Cut) {Desc+=TEXT(" 삭제   ·   ")+N(Strip.Num())+TEXT(" → ")+N(Strip.Num()-1)+TEXT("칸"); Ready=Strip.Num()>5;}
+                    if(Face.bWild) Desc+=TEXT("  WILD");
+                    if(Cut && Face.bWild) {Desc+=TEXT("  ·  삭제 불가"); Ready=false;}
+                    else if(Cut) {Desc+=TEXT(" 삭제   ·   ")+N(Strip.Num())+TEXT(" → ")+N(Strip.Num()-1)+TEXT("칸"); Ready=Strip.Num()>5;}
                     else if(Ready)
                     {
                         Desc+=Add?TEXT(" 뒤에 "):TEXT("   →   ");
@@ -1761,13 +1843,13 @@ void FTable::Dialog()
         }
         else
         {
-            const TCHAR* Keys[] = {TEXT("오른쪽 레버"),TEXT("방향키"),TEXT("ENTER"),TEXT("카트리지"),TEXT("티켓"),TEXT("상점"),TEXT("단축키")};
+            const TCHAR* Keys[] = {TEXT("오른쪽 레버"),TEXT("방향키"),TEXT("ENTER"),TEXT("카트리지"),TEXT("티켓 · WILD"),TEXT("상점"),TEXT("단축키")};
             const TCHAR* Lines[]={
                 TEXT("오른쪽 레버를 클릭하거나 L로 레버를 선택한 뒤 Space로 당기세요."),
                 TEXT("좌우로 릴을 고르고 위아래로 한 칸씩 밉니다. 너지는 라운드 내내 나눠 씁니다."),
                 TEXT("릴이 멈춘 뒤 Enter 또는 점수 정산 버튼으로 확정하세요. I로 전체 점수를 봅니다."),
                 TEXT("장착해야 발동합니다. 같은 카트리지는 합성하고 대장간에서 회로를 융합하세요. 등급 표시등은 일반 1칸, 고급 2칸, 희귀 3칸, 전설 4칸입니다."),
-                TEXT("스핀 후 정산 전에 티켓을 눌러 사용하세요. 보유 한도는 두 장입니다."),
+                TEXT("스핀 후 정산 전에 티켓을 쓸 수 있습니다. 중앙의 WILD 칸은 클릭하거나 좌우로 고른 뒤 W로 여세요. 1~7로 심볼을 선택합니다."),
                 TEXT("경로에서 상점을 선택해 구매하세요. 작업장에서는 릴을 편집하고 ?에서는 이벤트를 이용합니다."),
                 TEXT("TAB 속도 변경   /   M 소리   /   H 도움말   /   ESC 닫기 또는 게임 종료")
             };
@@ -1827,7 +1909,8 @@ void FTable::Dialog()
             {
                 Option(0,Market?TEXT("저주 1개  ·  희귀 또는 전설 1개 획득"):TEXT("회로 +2 Lv  ·  다음 블라인드 스핀 -1"),556,Gold,
                     Market?(!Card || !Card->bIsCursed):Card!=nullptr);
-                Option(1,Market?TEXT("선택한 카트리지 정화   $6"):TEXT("무작위 릴 심볼 2칸 무료 강화"),663,Mint,
+                const FString Upgrade=FString::Printf(TEXT("무작위 2칸 강화  ·  칸마다 WILD %d%%"),FMath::RoundToInt(Service.WildChance*100));
+                Option(1,Market?FString(TEXT("선택한 카트리지 정화   $6")):Upgrade,663,Mint,
                     !Market || (Card && Card->bIsCursed && G.Gold>=6));
                 Option(2,TEXT("거절"),770,Muted,true);
             }

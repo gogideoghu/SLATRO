@@ -61,7 +61,10 @@ public:
 #if WITH_EDITOR
     bool CheckExpansion();
     bool CheckMachine();
-    bool SimulateRuns(int32 Runs,int32 Reserve);
+    bool CheckWild();
+    bool MeasureWild();
+    bool AutoWild();
+    bool SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWild=false);
 #endif
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Symbols;
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Enhancements;
@@ -172,7 +175,14 @@ public:
     const FSlatroJokerRow& Joker(FName Id) const;
     static bool MatchesSymbol(FName Id,FName SymbolId);
     const FSlatroEnhancementRow& Enhancement(FName Id) const;
-    const FReelCell& Cell(int32 Reel, int32 Offset=0) const;
+    FReelCell Cell(int32 Reel, int32 Offset=0) const;
+    // Strip positions cannot change in the middle of a spin. Store the choice
+    // by physical cell so nudging away and back leaves both choices intact.
+    TMap<int32,FName> WildSelections;
+    int32 WildKey(int32 Reel) const {return ReelIndices[Reel]*5+Reel;}
+    UFUNCTION(BlueprintPure) bool CanChooseWild(int32 Reel) const;
+    UFUNCTION(BlueprintCallable) bool ChooseWild(int32 Reel,FName SymbolId);
+    FName EvaluateWith(int32 Reel,FName SymbolId) const;
     UFUNCTION(BlueprintPure) TArray<FReelCell> GetVisible3x5Grid() const;
     UFUNCTION(BlueprintPure) double ComputeTargetScore(int32 InAnte, int32 BlindInAnte) const;
     int32 ComputeBlindReward(int32 InAnte, int32 BlindInAnte) const;
@@ -248,6 +258,7 @@ public:
 private:
     friend class USlatroHUDWidget;
     friend class FSlatroMachine;
+    bool UpgradeEventCell(FName Station,int32 Reel,int32 Index,FName EnhancementId);
     void VisitAbilities(TFunctionRef<void(const FSlatroTrigger&)> Accept);
     void CommitCell(ESlatroCause Cause,int32 Reel,int32 Index,const FReelCell& Before,
         const FReelCell& After,uint64 Parent,FName Detail=NAME_None,uint64 Root=0);

@@ -34,7 +34,7 @@ enum class ESlatroHook : uint8
 
 enum class ESlatroCause : uint8
 {
-    Blind, Lever, Nudge, Ticket, Workshop, Station, Settlement, Breakage, Cartridge
+    Blind, Lever, Nudge, Ticket, Workshop, Station, Settlement, Breakage, Cartridge, WildSelection
 };
 
 // Slot owns the animation. Card + AbilityIndex owns persistent growth, including

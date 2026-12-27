@@ -27,12 +27,17 @@ namespace
 
 FName USlatroGameSubsystem::EvaluatePayline() const
 {
+    return EvaluateWith(INDEX_NONE,NAME_None);
+}
+
+FName USlatroGameSubsystem::EvaluateWith(int32 Reel,FName SymbolId) const
+{
     TMap<FName,int32> Counts;
     TSet<FString> Colors;
     int Highest=0, Pairs=0;
     for (int r=0;r<5;++r)
     {
-        FName Id=Cell(r).SymbolId;
+        FName Id=r==Reel?SymbolId:Cell(r).SymbolId;
         Highest=FMath::Max(Highest,++Counts.FindOrAdd(Id));
         Colors.Add(Symbol(Id).ColorGroup);
     }
@@ -571,8 +576,9 @@ void USlatroGameSubsystem::FinishScore()
         if (BlindIndex%3==2) ++MaxBagSlots;
         UpdateRecords();
         EndBlind(true);
+        WildSelections.Reset();
         CompleteNode();
     }
-    else if(SpinsLeft<=0) { RecordResult(false); EndBlind(false); ChangePhase(ESlatroGamePhase::GameOver); }
+    else if(SpinsLeft<=0) { RecordResult(false); EndBlind(false); WildSelections.Reset(); ChangePhase(ESlatroGamePhase::GameOver); }
     else ChangePhase(ESlatroGamePhase::Ready);
 }

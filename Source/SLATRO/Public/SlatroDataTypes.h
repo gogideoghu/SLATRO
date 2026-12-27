@@ -196,6 +196,7 @@ struct SLATRO_API FSlatroEventStationRow : public FTableRowBase
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DisplayName;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Description;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0",ClampMax="1")) float WildChance=0.f;
 };
 
 // ============================================================================
@@ -208,6 +209,7 @@ struct SLATRO_API FReelCell
     GENERATED_BODY()
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FName SymbolId = TEXT("cherry");
+    UPROPERTY(SaveGame, BlueprintReadOnly) bool bWild=false;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FName EnhancementId = TEXT("none"); // none, foil, mult, glass, gold
 };
 

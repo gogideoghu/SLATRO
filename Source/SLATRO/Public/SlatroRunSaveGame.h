@@ -16,7 +16,7 @@ class SLATRO_API USlatroRunSaveGame : public USaveGame
 {
     GENERATED_BODY()
 public:
-    static constexpr int32 CurrentVersion=6;
+    static constexpr int32 CurrentVersion=7;
     UPROPERTY(SaveGame) int32 Version=1;
     UPROPERTY(SaveGame) FSlatroMachineState Machine;
     UPROPERTY(SaveGame) TArray<ESlatroBossGimmick> BossDeck;
@@ -81,6 +81,7 @@ public:
     UPROPERTY(SaveGame) TMap<FName,int32> ComboLevels;
     UPROPERTY(SaveGame) TMap<FName,int32> JokerUpgradePurchases;
     UPROPERTY(SaveGame) TMap<int32,FReelCell> Copies;
+    UPROPERTY(SaveGame) TMap<int32,FName> WildSelections;
     UPROPERTY(SaveGame) TArray<FJokerCardInstance> ActiveBag;
     UPROPERTY(SaveGame) TArray<FJokerCardInstance> StorageStash;
     void Capture(const USlatroGameSubsystem& G);

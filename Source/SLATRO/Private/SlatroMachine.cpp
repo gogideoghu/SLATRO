@@ -162,7 +162,7 @@ void FSlatroMachine::RecordScore(USlatroGameSubsystem& Game,ESlatroHook Hook,uin
 void USlatroGameSubsystem::CommitCell(ESlatroCause Cause,int32 Reel,int32 Index,const FReelCell& Before,
     const FReelCell& After,uint64 Parent,FName Detail,uint64 Root)
 {
-    if (Before.SymbolId==After.SymbolId && Before.EnhancementId==After.EnhancementId) return;
+    if (Before.SymbolId==After.SymbolId && Before.EnhancementId==After.EnhancementId && Before.bWild==After.bWild) return;
     FSlatroMachineEvent Event(ESlatroHook::SymbolCommitted,Cause,Parent);
     Event.Reel=Reel;
     Event.To=Index;

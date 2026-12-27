@@ -166,6 +166,7 @@ ESlatroBossGimmick USlatroGameSubsystem::UpcomingBoss() const
 
 void USlatroGameSubsystem::OpenMap(int32 NewAnte)
 {
+    WildSelections.Reset();
     Ante=NewAnte;
     PrepareBossDeck(Dice.GetCurrentSeed());
     NoiseReel=INDEX_NONE; ResolvedChoices.Reset();

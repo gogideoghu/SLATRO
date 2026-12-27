@@ -73,6 +73,8 @@ public:
     FVector2f Mouse={-100,-100};
     FGuid Selected, Second;
     FName Modal, StationId;
+    int32 WildReel=INDEX_NONE, WildPulseReel=INDEX_NONE;
+    float WildPulseAt=-1.f;
     int32 Page=0, ReelPick=0, ComboPick=6, KeyboardReel=2;
     FName EditType, EditSymbol;
     int32 EditIndex=-1, StatsPage=0;

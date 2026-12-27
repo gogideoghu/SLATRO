@@ -191,6 +191,7 @@ bool USlatroGameSubsystem::EditReel(int32 Reel,int32 Index,FName Mode,FName Id)
     if(Gold<Cost) return Tell(TEXT("골드가 부족합니다"));
     if(Mode=="cut")
     {
+        if(Strip[Index].bWild) return Tell(TEXT("WILD 칸은 이번 게임이 끝날 때까지 유지됩니다"));
         if(Strip.Num()<=5) return Tell(TEXT("릴마다 최소 5칸이 필요합니다"));
         Strip.RemoveAt(Index);
         if(Index<Center) --Center;
@@ -474,6 +475,19 @@ bool USlatroGameSubsystem::IsChoice(FName Id)
     return Id=="black_market" || Id=="overclock_bench" || Id=="scrap_salvage";
 }
 
+// Event upgrades retain the original enhancement roll. WILD belongs to the
+// strip cell, independent of its symbol and breakable enhancement.
+bool USlatroGameSubsystem::UpgradeEventCell(FName StationId,int32 Reel,int32 Index,FName EnhancementId)
+{
+    auto& Face=ReelStrips[Reel][Index];
+    const auto Before=Face;
+    const auto* Data=EventStations->FindRow<FSlatroEventStationRow>(StationId,TEXT("Event upgrade"));
+    Face.EnhancementId=EnhancementId;
+    if (!Face.bWild && Data && Data->WildChance>0.f && Dice.FRand()<Data->WildChance) Face.bWild=true;
+    CommitCell(ESlatroCause::Station,Reel,Index,Before,Face,0,StationId);
+    return Face.bWild && !Before.bWild;
+}
+
 bool USlatroGameSubsystem::ChooseEvent(FName Id,int32 Choice,FGuid Target)
 {
     if (Machine.IsDispatching() || !IsChoice(Id) || !Station(Id,0) || ResolvedChoices.Contains(Id) ||
@@ -524,16 +538,23 @@ bool USlatroGameSubsystem::ChooseEvent(FName Id,int32 Choice,FGuid Target)
                 if (ReelStrips[R][I].EnhancementId.IsNone()) Free.Emplace(R,I);
         if (Free.Num()<2) return Tell(TEXT("강화되지 않은 심볼이 두 칸 필요합니다"));
         const FName Types[]={"foil","holo","poly","gold","glass","mult"};
+        FIntPoint Targets[2];
+        FName Upgrades[2];
         for (int32 i=0;i<2;++i)
         {
             const int32 Pick=Dice.RandRange(0,Free.Num()-1);
-            const FIntPoint At=Free[Pick];
-            auto& Face=ReelStrips[At.X][At.Y];
-            const auto Before=Face;
-            Face.EnhancementId=Types[Dice.RandRange(0,UE_ARRAY_COUNT(Types)-1)];
-            CommitCell(ESlatroCause::Station,At.X,At.Y,Before,Face,0,Id);
+            Targets[i]=Free[Pick];
+            Upgrades[i]=Types[Dice.RandRange(0,UE_ARRAY_COUNT(Types)-1)];
             Free.RemoveAtSwap(Pick);
         }
+        TArray<FString> Added;
+        for (int32 i=0;i<2;++i)
+        {
+            const auto At=Targets[i];
+            if (UpgradeEventCell(Id,At.X,At.Y,Upgrades[i]))
+                Added.Add(FString::Printf(TEXT("%d번 릴 %d칸"),At.X+1,At.Y+1));
+        }
+        if (!Added.IsEmpty()) return Resolve(TEXT("두 칸 강화  ·  WILD 획득   ")+FString::Join(Added,TEXT(" / ")));
         return Resolve(TEXT("릴 심볼 두 칸을 무료로 강화했습니다"));
     }
     if (Choice==1)

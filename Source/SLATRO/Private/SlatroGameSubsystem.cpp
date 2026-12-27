@@ -43,6 +43,11 @@ bool USlatroGameSubsystem::LoadCatalog()
     for (FName Id:{FName("fusion_forge"),FName("upgrade_altar"),FName("gambler_anvil"),FName("dismantle_bench"),
          FName("black_market"),FName("overclock_bench"),FName("scrap_salvage")})
         if (!EventStations->GetRowMap().Contains(Id)) return false;
+    for (FName Id:EventStations->GetRowNames())
+    {
+        const auto* Row=EventStations->FindRow<FSlatroEventStationRow>(Id,TEXT("WILD probability"));
+        if (!Row || !FMath::IsFinite(Row->WildChance) || Row->WildChance<0.f || Row->WildChance>1.f) return false;
+    }
     Textures.Reset();
     CartridgeBounds.Reset();
     auto LoadIcon = [this](const FString& Name)
@@ -143,11 +148,44 @@ const FSlatroComboRow& USlatroGameSubsystem::Combo(FName Id) const { return *Com
 const FSlatroJokerRow& USlatroGameSubsystem::Joker(FName Id) const { return *Jokers->FindRow<FSlatroJokerRow>(Id,TEXT("Cartridge")); }
 const FSlatroEnhancementRow& USlatroGameSubsystem::Enhancement(FName Id) const { return *Enhancements->FindRow<FSlatroEnhancementRow>(Id.IsNone()?FName("plain"):Id,TEXT("Enhancement")); }
 
-const FReelCell& USlatroGameSubsystem::Cell(int32 Reel, int32 Offset) const
+FReelCell USlatroGameSubsystem::Cell(int32 Reel, int32 Offset) const
 {
-    if (!Offset) if (const auto* Copy = Copies.Find(Reel)) return *Copy;
     const int32 Len=ReelStrips[Reel].Num();
-    return ReelStrips[Reel][(ReelIndices[Reel]+Offset%Len+Len)%Len];
+    FReelCell Result=ReelStrips[Reel][(ReelIndices[Reel]+Offset%Len+Len)%Len];
+    if (Offset) return Result;
+    if (const auto* Copy=Copies.Find(Reel))
+    {
+        Result.SymbolId=Copy->SymbolId;
+        Result.EnhancementId=Copy->EnhancementId;
+    }
+    if (Result.bWild)
+        if (const FName* Choice=WildSelections.Find(WildKey(Reel))) Result.SymbolId=*Choice;
+    return Result;
+}
+
+bool USlatroGameSubsystem::CanChooseWild(int32 Reel) const
+{
+    return Phase==PhaseType::Nudging && !bAtMenu && !Busy() && !Machine.IsDispatching() &&
+        ReelIndices.IsValidIndex(Reel) && ReelStrips.IsValidIndex(Reel) &&
+        ReelStrips[Reel].IsValidIndex(ReelIndices[Reel]) && ReelStrips[Reel][ReelIndices[Reel]].bWild;
+}
+
+bool USlatroGameSubsystem::ChooseWild(int32 Reel,FName SymbolId)
+{
+    if (!CanChooseWild(Reel) || (!SymbolId.IsNone() && !Symbols->GetRowMap().Contains(SymbolId))) return false;
+    const FReelCell Before=Cell(Reel);
+    const int32 Key=WildKey(Reel);
+    const auto* Copy=Copies.Find(Reel);
+    const FName Natural=Copy?Copy->SymbolId:ReelStrips[Reel][ReelIndices[Reel]].SymbolId;
+    if (SymbolId.IsNone()) SymbolId=Natural;
+    if (Before.SymbolId==SymbolId) return false;
+    if (SymbolId==Natural) WildSelections.Remove(Key);
+    else WildSelections.Add(Key,SymbolId);
+    CommitCell(ESlatroCause::WildSelection,Reel,ReelIndices[Reel],Before,Cell(Reel),Machine.Snapshot().SpinId,SymbolId);
+    ShowPreview();
+    SaveRun();
+    OnStateChanged.Broadcast();
+    return true;
 }
 
 TArray<FReelCell> USlatroGameSubsystem::GetVisible3x5Grid() const
@@ -217,6 +255,7 @@ int32 USlatroGameSubsystem::LuckScore(const TArray<int32>& Positions) const
 
 void USlatroGameSubsystem::ChooseStops()
 {
+    WildSelections.Reset();
     const double Mean=ExpectedSamples(LuckMeter);
     SampleCount=int32(Mean);
     if(Mean>SampleCount && Dice.FRand()<Mean-SampleCount) ++SampleCount;
@@ -322,6 +361,7 @@ void USlatroGameSubsystem::StartBlind(int32 Index)
 {
     if (Machine.IsDispatching() || Index<0) return;
     if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(Flow);
+    WildSelections.Reset();
     BlindIndex=Index;
     Ante=Index/3+1;
     const int B=Index%3;
@@ -466,7 +506,16 @@ bool USlatroGameSubsystem::UseTicket(int32 Index)
         NudgesLeft+=3;
     }
     else if (Id=="golden_lever") Boost*=2;
-    else if (Id=="clone_center") { Copies.Add(1,Cell(2)); Copies.Add(3,Cell(2)); }
+    else if (Id=="clone_center")
+    {
+        auto Copy=Cell(2);
+        Copy.bWild=false; // Copy the resolved face, never the physical modification.
+        for (int32 R:{1,3})
+        {
+            WildSelections.Remove(WildKey(R));
+            Copies.Add(R,Copy);
+        }
+    }
     else
     {
         int R=Dice.RandRange(0,4);

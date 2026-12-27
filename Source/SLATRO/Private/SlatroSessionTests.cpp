@@ -214,13 +214,14 @@ bool USlatroGameSubsystem::CheckExpansion()
     return Unique.Num()==54 && Matches==162 && Spin() && NudgesThisSpin==0 && UsedNudges==2;
 }
 
-bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve)
+bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWild)
 {
     using P=ESlatroGamePhase;
     using namespace SlatroRunTest;
     if (!bNoSave || GetWorld() || Runs<=0) return false;
     int32 Arrivals[4]={}, Visits[3]={}, Spent[3]={}, Poor[3]={};
     int32 Battles=0, Spins=0, FirstWin=0, Resumes=0, Most=0, AtCap=0;
+    int32 WildRuns=0,WildSpins=0,WildPicks=0;
     TSet<ESlatroBossGimmick> Bosses;
     TSet<FName> SeenCards;
     TArray<int32> Wallets[4];
@@ -229,6 +230,7 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve)
         Dice.Initialize(Seed);
         BeginRun();
         int32 Steps=0;
+        bool HasWild=false;
         while (Phase!=P::GameOver)
         {
             if (++Steps>160 || Ante<1 || Ante>4 || Gold<0) return false;
@@ -281,6 +283,8 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve)
                     if (!NudgeReel(Reel,Dir)) return false;
                     NextNudge=0; // No real-time pause between simulated inputs.
                 }
+                for (int32 R=0;R<5;++R) if (CanChooseWild(R)) {++WildSpins; break;}
+                if (bChooseWild && AutoWild()) ++WildPicks;
                 const int32 Count=ScoredSpinsThisRound;
                 if (!Settle() || Queue.IsEmpty() || ScoredSpinsThisRound!=Count+1) return false;
                 while (Cursor<Queue.Num()) AdvanceScore();
@@ -319,6 +323,11 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve)
                 if (K==1) Poor[1]+=Gold<EditCost("replace","cherry");
                 const int32 Before=Gold;
                 if (!Service(*this,Reserve)) return false;
+                if (!HasWild && K==2)
+                {
+                    for (const auto& Strip:ReelStrips) for (const auto& F:Strip) HasWild|=F.bWild;
+                    WildRuns+=HasWild;
+                }
                 Spent[K]+=Before-Gold;
                 ContinueRun();
                 if (Phase!=P::MapSelect) return false;
@@ -332,6 +341,8 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve)
             else return false;
         }
     }
+    UE_LOG(LogTemp,Display,TEXT("SLATRO WILD campaign reserve=%d choose=%d runs=%d acquired=%d spins=%d available=%d changed=%d endless=%d"),
+        Reserve,int(bChooseWild),Runs,WildRuns,Spins,WildSpins,WildPicks,Arrivals[3]);
     UE_LOG(LogTemp,Display,TEXT("SLATRO RUN reserve=%d seeds=1..%d firstWin=%d battles=%d spins=%d bosses=%d cards=%d resumes=%d"),
         Reserve,Runs,FirstWin,Battles,Spins,Bosses.Num(),SeenCards.Num(),Resumes);
     UE_LOG(LogTemp,Display,TEXT("SLATRO ECON visits=%d/%d/%d netSpend=%d/%d/%d unaffordable=%d/%d peak=%d capped=%d"),
@@ -363,7 +374,7 @@ void USlatroHUDWidget::TestSession()
     };
     auto Finish=[&]()
     {
-        if (Campaign || SessionMode.ToString().StartsWith(TEXT("Map")) || SessionMode.ToString().StartsWith(TEXT("Circuit")))
+        if (Campaign || SessionMode.ToString().StartsWith(TEXT("Wild")) || SessionMode.ToString().StartsWith(TEXT("Map")) || SessionMode.ToString().StartsWith(TEXT("Circuit")))
             Expect(!bLayoutWarning,TEXT("session text bounds and minimum size"));
         UE_LOG(LogTemp,Display,TEXT("SLATRO SESSION %s errors=%d"),*SessionMode.ToString(),SessionErrors);
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(SessionMode.ToString()+(SessionErrors?TEXT("Fail.png"):TEXT("Pass.png"))),true,false);
@@ -423,6 +434,151 @@ void USlatroHUDWidget::TestSession()
         if (!Match) {Expect(false,*FString(TEXT("missing ")).Append(Name.ToString())); return;}
         ClickAt(FVector2f(Match->Rect.GetCenter()),HoverOnly);
     };
+    if (SessionMode=="WildWrite")
+    {
+        G.Speed=4;
+        auto Pick=[&](FName Id){Click("wildpick",G.Symbols->GetRowNames().IndexOfByKey(Id));};
+        switch (SessionStep++)
+        {
+        case 0: if (G.bHasSlot) G.DeleteRun(); break;
+        case 1: Click("play"); break;
+        case 2:
+        {
+            // Two eligible cells and a reproducible positive draw, then use the actual bench and lever.
+            int32 Id=INDEX_NONE;
+            for (int32 Seed=1;Seed<100 && Id==INDEX_NONE;++Seed)
+            {
+                G.Route.Generate(Seed);
+                Id=G.Route.Nodes.IndexOfByPredicate([](const auto& N){return N.Type==ESlatroMapNodeType::Event && N.Floor==5;});
+            }
+            if (Id==INDEX_NONE) {Expect(false,TEXT("event path"));Finish();return;}
+            G.Route.TraceTo(Id);
+            G.ActiveEventStations={"overclock_bench","fusion_forge"};
+            G.BossDeck.Swap(0,G.BossDeck.IndexOfByKey(ESlatroBossGimmick::NoCherry));
+            G.AddCard("lemon_battery"); G.AddCard("center_amp");
+            for (auto& Strip:G.ReelStrips) for (auto& Face:Strip)
+            {
+                Face.SymbolId="lemon"; Face.EnhancementId="foil";
+            }
+            G.ReelStrips[0][0].EnhancementId=G.ReelStrips[2][0].EnhancementId=NAME_None;
+            const float Chance=G.EventStations->FindRow<FSlatroEventStationRow>("overclock_bench",TEXT("QA"))->WildChance;
+            for (int32 Seed=1;Seed<=4096;++Seed)
+            {
+                FRandomStream Stream(Seed);
+                for (int32 I=1;I>=0;--I) {Stream.RandRange(0,I); Stream.RandRange(0,5);}
+                if (Stream.FRand()<Chance && Stream.FRand()<Chance) {G.Dice.Initialize(Seed);break;}
+            }
+            G.ChangePhase(Phase::Event);
+            break;
+        }
+        case 3: Click("station"); break;
+        case 4: Shot(TEXT("WildOffer")); break;
+        case 5: Click("choice",1); break;
+        case 6:
+            Expect(G.ReelStrips[0][0].bWild && G.ReelStrips[2][0].bWild,TEXT("two event grants"));
+            Shot(TEXT("WildGranted")); break;
+        case 7: Click("next"); break;
+        case 8: Click("node",G.Route.Nodes.Num()-1); break;
+        case 9:
+        {
+            Expect(G.Boss==ESlatroBossGimmick::NoCherry,TEXT("cherry boss active"));
+            G.TargetScore=1.e8;
+            const auto Stops=G.ReelIndices;
+            const int32 Meter=G.LuckMeter,Count=G.SampleCount;
+            for (int32 Seed=1;Seed<=10000;++Seed)
+            {
+                G.Dice.Initialize(Seed); G.LuckMeter=Meter; G.ChooseStops();
+                if (!G.ReelIndices[0] && !G.ReelIndices[2]) {G.Dice.Initialize(Seed); break;}
+            }
+            G.ReelIndices=Stops; G.LuckMeter=Meter; G.SampleCount=Count;
+            Click("lever");
+            Expect(G.Phase==Phase::Spinning && !G.ChooseWild(0,"seven") && G.RunSpins==1,TEXT("lock during spin"));
+            break;
+        }
+        case 10:
+            Expect(G.CanChooseWild(0) && G.CanChooseWild(2) && !G.CanChooseWild(1),TEXT("active centers only"));
+            Shot(TEXT("WildReady"));break;
+        case 11: Click("wild",0);break;
+        case 12: Shot(TEXT("WildPicker"));break;
+        case 13:
+            for (FKey Key:{EKeys::Enter,EKeys::Escape})
+            {
+                const FKeyEvent Event(Key,FModifierKeysState(),0,false,0,0);
+                App.ProcessKeyDownEvent(Event);
+                App.ProcessKeyUpEvent(Event);
+            }
+            Expect(Modal.IsNone() && G.Phase==Phase::Nudging && G.WildSelections.IsEmpty(),TEXT("cancel without settlement"));break;
+        case 14: Click("wild",0);break;
+        case 15: Pick("seven");break;
+        case 16:
+            Expect(G.Cell(0).SymbolId=="seven" && G.Cell(2).SymbolId=="lemon",TEXT("independent selection"));
+            Click("wild",0);break;
+        case 17: Pick("cherry");break;
+        case 18: Click("wild",2);break;
+        case 19: Pick("cherry");break;
+        case 20:
+            Expect(G.Phase==Phase::Nudging && G.SavedRun && G.SavedRun->WildSelections.Num()==2 &&
+                G.Hand=="fullhouse",TEXT("two changes persisted before score"));
+            Shot(TEXT("WildBoss"));break;
+        case 21: Click("wild",2);break;
+        case 22: Click("wildpick",INDEX_NONE); break;
+        case 23:
+        {
+            Expect(G.Cell(0).SymbolId=="cherry" && G.Cell(2).SymbolId=="lemon" && G.WildSelections.Num()==1,
+                TEXT("undo only the disabled center"));
+            const FKeyEvent Open(EKeys::W,FModifierKeysState(),0,false,0,0);
+            App.ProcessKeyDownEvent(Open); App.ProcessKeyUpEvent(Open);
+            break;
+        }
+        case 24:
+        {
+            const FKey Numbers[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven};
+            const int32 Index=G.Symbols->GetRowNames().IndexOfByKey("cherry");
+            if (Index<0 || Index>=7) {Expect(false,TEXT("seven WILD keys"));Finish();return;}
+            const FKeyEvent PickKey(Numbers[Index],FModifierKeysState(),0,false,0,0);
+            App.ProcessKeyDownEvent(PickKey); App.ProcessKeyUpEvent(PickKey);
+            break;
+        }
+        case 25:
+            Expect(Modal.IsNone() && G.Cell(2).SymbolId=="cherry" && G.SavedRun && G.SavedRun->WildSelections.Num()==2,
+                TEXT("keyboard selection commits and saves"));break;
+        default: Finish();
+        }
+        return;
+    }
+    if (SessionMode=="WildRead")
+    {
+        G.Speed=4;
+        switch (SessionStep++)
+        {
+        case 0: Expect(G.bHasSlot,TEXT("cold start with WILD save"));break;
+        case 1: Click("resume");break;
+        case 2:
+            Expect(G.Phase==Phase::Nudging && G.Hand=="fullhouse" && G.Cell(0).SymbolId=="cherry" &&
+                G.Cell(2).SymbolId=="cherry" && G.ReelStrips[0][0].SymbolId=="lemon" && G.RunSpins==1 &&
+                G.CanChooseWild(2),TEXT("resume two overrides over natural strip"));
+            Shot(TEXT("WildRestored")); break;
+        case 3:
+            Click("settle");
+            Expect(!G.ChooseWild(0,"bell") && !G.Settle(),TEXT("no late change or second settlement"));break;
+        case 4:
+        {
+            const auto& C=G.Combo("fullhouse");
+            const double Total=(C.BaseChips+3*(G.Symbol("lemon").BaseChips+G.Enhancement("foil").Chips))*(C.BaseMult+15.);
+            Expect(G.Phase==Phase::Ready && G.RoundScore==Total && G.ScoredSpinsThisRound==1 &&
+                G.SpinsLeft==G.MaxSpins-1 && !G.ChooseWild(2,"bell") && !G.Settle(),
+                TEXT("two muted cherries, three foil lemons and battery paid once"));
+            Shot(TEXT("WildPaid"));break;
+        }
+        case 5: Click("lever");break;
+        case 6:
+            Expect(G.Phase==Phase::Nudging && G.WildSelections.IsEmpty() && G.RunSpins==2 &&
+                G.ReelStrips[0][0].bWild && G.ReelStrips[2][0].bWild && G.Hand=="jackpot",
+                TEXT("new spin retains upgrades, clears overrides"));break;
+        default: Finish();
+        }
+        return;
+    }
     if (SessionMode=="StreakWrite" || SessionMode=="StreakRead")
     {
         const bool Read=SessionMode=="StreakRead";

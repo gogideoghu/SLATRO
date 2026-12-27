@@ -73,6 +73,7 @@ void USlatroRunSaveGame::Capture(const USlatroGameSubsystem& G)
     ComboLevels=G.ComboLevels;
     JokerUpgradePurchases=G.JokerUpgradePurchases;
     Copies=G.Copies;
+    WildSelections=G.WildSelections;
     ActiveBag=G.ActiveBag;
     StorageStash=G.StorageStash;
 }
@@ -151,6 +152,17 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
         for(const auto& Cell:Cells) if(!Valid(Cell)) return false;
     }
     for(const auto& It:Copies) if(!ReelIndices.IsValidIndex(It.Key) || !Valid(It.Value)) return false;
+    if (Version>=7)
+    {
+        if (!Playing && !WildSelections.IsEmpty()) return false;
+        for (const auto& Pair:WildSelections)
+        {
+            if (Pair.Key<0 || !G.Symbols->GetRowMap().Contains(Pair.Value)) return false;
+            const auto& Cells=ReelStrips[Pair.Key%5].Cells;
+            if (!Cells.IsValidIndex(Pair.Key/5) || !Cells[Pair.Key/5].bWild) return false;
+        }
+        for (const auto& Pair:Copies) if (Pair.Value.bWild) return false;
+    }
     TSet<FGuid> Ids;
     for(const auto* List:{&ActiveBag,&StorageStash}) for(const auto& Card:*List)
     {
@@ -246,6 +258,9 @@ void USlatroRunSaveGame::Restore(USlatroGameSubsystem& G) const
     G.ComboLevels=ComboLevels;
     G.JokerUpgradePurchases=JokerUpgradePurchases;
     G.Copies=Copies;
+    G.WildSelections.Reset();
+    if (Version>=7) G.WildSelections=WildSelections;
+    else for (auto& Strip:G.ReelStrips) for (auto& Cell:Strip) Cell.bWild=false;
     G.ActiveBag=ActiveBag;
     G.StorageStash=StorageStash;
     if (Version<3)
