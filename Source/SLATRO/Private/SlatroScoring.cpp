@@ -412,6 +412,9 @@ void USlatroGameSubsystem::BuildQueue()
         }
     };
 
+    Circuit.PendingEcho=INDEX_NONE;
+    bool AuxiliaryIsPrimary=true;
+    for (int32 R=0;R<5;++R) if (ReadRow(R)!=Drive.Auxiliary) AuxiliaryIsPrimary=false;
     for (int32 Pass=0;Pass<=ExtraLines.Num();++Pass)
     {
         Context=FSlatroScoreContext{};
@@ -419,7 +422,7 @@ void USlatroGameSubsystem::BuildQueue()
         if (Pass)
         {
             int32 Aux=Drive.Auxiliary;
-            if (!Drive.Rows.ContainsByPredicate([&](int32 Row){return Row!=Aux;})) Aux=0;
+            if (AuxiliaryIsPrimary) Aux=0;
             ReadOverride=Aux;
             ShowPreview();
             const int32 Cash=S.Money;
@@ -464,13 +467,15 @@ void USlatroGameSubsystem::BuildQueue()
             S.Money=FMath::Max(0,S.Money-Context.Cursed-(Boss==ESlatroBossGimmick::TaxMan?2:0));
             Queue[0].Money=S.Money;
         }
-        const bool Reverse=Drive.bReverse;
+        const bool Reverse=ReverseRead();
         int32 Best=INDEX_NONE;
         for (int32 I=0;I<5;++I)
         {
             const int32 R=Reverse?4-I:I;
             if (!EligibleFace(R)) continue;
             Context.Scored[R]=true;
+            if (!Pass && Circuit.PendingEcho<0 && (Boss==ESlatroBossGimmick::Echo || Boss==ESlatroBossGimmick::Overdrive))
+                Circuit.PendingEcho=R;
             if (LinkActive(R-1) || LinkActive(R)) ++Context.Connected;
             else ++Context.Independent;
             if (Best<0 || Symbol(ReadFace(R).SymbolId).BaseChips>Symbol(ReadFace(Best).SymbolId).BaseChips) Best=R;
@@ -559,6 +564,29 @@ void USlatroGameSubsystem::BuildQueue()
         Modifiers.Detail=Hand;
         Modifiers.Id=Machine.Dispatch(*this,Modifiers);
         for (const auto& T:EndTriggers) Fire(T,Modifiers,nullptr);
+        if (!Pass && Boss>=ESlatroBossGimmick::Magnet)
+        {
+            auto AddBonus=[&](const TCHAR* Name,double Amount)
+            {
+                if (Amount<=0.) return;
+                S.Mult+=Amount;
+                Push(FString::Printf(TEXT("%s · 배수 +%.0f"),Name,Amount));
+            };
+            if (Rule(ESlatroBossGimmick::Generator)) AddBonus(TEXT("발전"),4.*NudgesThisSpin);
+            if (Rule(ESlatroBossGimmick::Furnace)) AddBonus(TEXT("용광로"),3.);
+            if (Rule(ESlatroBossGimmick::Chameleon))
+            {
+                int32 Hits=0;
+                for (int32 I=0;I<5;++I) if (Context.Scored[I] && PendingLine[I].SymbolId==Circuit.Mark) ++Hits;
+                AddBonus(TEXT("표적"),6.*Hits);
+            }
+            if (Boss==ESlatroBossGimmick::Overdrive) AddBonus(TEXT("오버드라이브"),2.*Circuit.Turn);
+            if (Rule(ESlatroBossGimmick::Resonance) && Hand==LastHandId && !Hand.IsNone())
+            {
+                S.Mult=Product(S.Mult,1.6);
+                Push(TEXT("족보 공명 · 배수 ×1.6"));
+            }
+        }
         if (Boss==ESlatroBossGimmick::Overheat && ScoredSpinsThisRound>1)
         {
             const int32 Percent=FMath::Max(0,100-14*FMath::Min(8,ScoredSpinsThisRound-1));
@@ -696,6 +724,12 @@ void USlatroGameSubsystem::FinishScore()
         FSlatroMachineEvent End(ESlatroHook::BlindEnded,ESlatroCause::Settlement,ScoreId?ScoreId:Machine.State.BlindId);
         End.bWon=Won;
         Machine.Dispatch(*this,End);
+        Circuit={};
+        if (Boss>=ESlatroBossGimmick::Magnet)
+        {
+            Boss=ESlatroBossGimmick::None;
+            BossText.Reset();
+        }
     };
     if (RoundScore>=TargetScore)
     {

@@ -70,12 +70,18 @@ bool USlatroGameSubsystem::FreeNudge() const
 bool USlatroGameSubsystem::LinkActive(int32 Link) const
 {
     return Gears.Links.IsValidIndex(Link) && !BlockedLink(Link) &&
-        Gears.Links[Link].Transmits() && !(Drive.Bypass & (1<<Link));
+        (TimedLink(Link) || Gears.Links[Link].Transmits()) && !(Drive.Bypass & (1<<Link));
 }
 
 int32 USlatroGameSubsystem::ReadRow(int32 Reel) const
 {
-    return ReadOverride==PrimaryRows?Drive.Rows[Reel]:ReadOverride;
+    if (ReadOverride!=PrimaryRows) return ReadOverride;
+    if (Rule(ESlatroBossGimmick::Switch) && Circuit.Turn>0 && !Circuit.bManualRow)
+    {
+        constexpr int32 Rows[]={0,-1,1};
+        return Rows[(Circuit.Turn-1)%3];
+    }
+    return Drive.Rows[Reel];
 }
 
 FReelCell USlatroGameSubsystem::ReadFace(int32 Reel) const
@@ -99,6 +105,7 @@ void USlatroGameSubsystem::SanitizeControls()
     if (CountBits(Drive.Held)>Capacity("hold_control")) Drive.Held=0;
     if (CountBits(Drive.Bypass)>Capacity("fine_clutch")) Drive.Bypass=0;
     if (!HasDrive("reverse_cpu")) Drive.bReverse=false;
+    if (!HasDrive("variable_bus") && !HasDrive("upper_sensor") && !HasDrive("lower_sensor")) Circuit.bManualRow=false;
     if (!HasDrive("variable_bus"))
     {
         const int32 First=Drive.Rows[0];
@@ -196,6 +203,11 @@ bool USlatroGameSubsystem::DriveAction(FName Id,int32 Reel,int32 Option)
     else if (Id=="upper_sensor" || Id=="lower_sensor" || Id=="variable_bus")
     {
         if (Option< -1 || Option>1 || (Id=="upper_sensor" && Option>0) || (Id=="lower_sensor" && Option<0)) return false;
+        if (Rule(ESlatroBossGimmick::Switch) && !Circuit.bManualRow)
+        {
+            Drive.Rows.Init(ReadRow(0),5);
+            Circuit.bManualRow=true;
+        }
         if (Id=="variable_bus") Drive.Rows[Reel]=Option;
         else Drive.Rows.Init(Option,5);
         Drive.TempEnhancements.Reset();
@@ -235,6 +247,7 @@ bool USlatroGameSubsystem::DriveAction(FName Id,int32 Reel,int32 Option)
             {
                 for (int32 I=0;I<5;++I) if (!LockedForNudge(I)) Apply(I,Drive.Previous[I]);
                 Drive.Rows.Init(0,5);
+                if (Rule(ESlatroBossGimmick::Switch)) Circuit.bManualRow=true;
                 Drive.TempEnhancements.Reset();
             }
             else

@@ -137,7 +137,7 @@ bool USlatroGameSubsystem::AtService(ESlatroGamePhase Kind) const
 void USlatroGameSubsystem::PrepareBossDeck(int32 Seed,bool bLegacy)
 {
     using Kind=ESlatroBossGimmick;
-    const int32 Cycle=(Ante-1)/BossCount;
+    const int32 Cycle=(Ante-1-BossBase)/BossCount;
     if (!bLegacy && Cycle==BossCycle && BossDeck.Num()==BossCount) return;
     const Kind Previous=BossDeck.IsEmpty()?Kind::None:BossDeck.Last();
     FRandomStream Stream(Seed ^ int32(uint32(Cycle)*7919u));
@@ -150,7 +150,7 @@ void USlatroGameSubsystem::PrepareBossDeck(int32 Seed,bool bLegacy)
     {
         // Preserve the old first three appointments and any active endless boss.
         const Kind Endless[]={Kind::TaxMan,Kind::EdgeLock,Kind::HeavyLever,Kind::NoCherry};
-        const int32 Index=(Ante-1)%BossCount;
+        const int32 Index=(Ante-1-BossBase)%BossCount;
         const Kind Current=Boss!=Kind::None?Boss:Ante<=3?Kind(Ante):Endless[(Ante-4)%4];
         BossDeck.Swap(Index,BossDeck.IndexOfByKey(Current));
         if (!Cycle)
@@ -161,13 +161,14 @@ void USlatroGameSubsystem::PrepareBossDeck(int32 Seed,bool bLegacy)
 
 ESlatroBossGimmick USlatroGameSubsystem::UpcomingBoss() const
 {
-    return BossDeck[(Ante-1)%BossCount];
+    return BossDeck[(Ante-1-BossBase)%BossCount];
 }
 
 void USlatroGameSubsystem::OpenMap(int32 NewAnte)
 {
     WildSelections.Reset();
     Gears.Leave(); StationStock.Reset(); bLegacyGear=false;
+    Circuit={};
     Ante=NewAnte;
     PrepareBossDeck(Dice.GetCurrentSeed());
     NoiseReel=INDEX_NONE; ResolvedChoices.Reset();

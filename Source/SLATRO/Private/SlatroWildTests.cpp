@@ -151,6 +151,9 @@ bool USlatroGameSubsystem::CheckWild()
             auto& Face=ReelStrips[0][0];
             Face.EnhancementId="foil";
             Face.bWild=Wild;
+            // A cherry on the mutator is only possible through a player override.
+            if (Boss==B::Mutator && Id=="cherry")
+                for (int32 R=Wild?1:0;R<5;++R) Copies.Add(R,ReelStrips[R][0]);
             if (Wild)
             {
                 Face.SymbolId=Id=="bell"?"cherry":"bell";
@@ -187,7 +190,7 @@ bool USlatroGameSubsystem::CheckWild()
     Drain();
     Expect(Glass.EnhancementId.IsNone() && Glass.bWild && Glass.SymbolId=="lemon",TEXT("glass breaks without erasing WILD"));
     UE_LOG(LogTemp,Display,TEXT("SLATRO WILD checks=%d failed=%d natural comparisons=%d"),Checks,Errors,Compared);
-    return !Errors && Compared==70;
+    return !Errors && Compared==(BossCount+1)*7;
 }
 // Public-information policy. Compare the unchanged line and filling the
 // visible WILDs with each single symbol. Prefer the strongest hand, then

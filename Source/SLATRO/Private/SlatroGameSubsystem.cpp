@@ -14,7 +14,8 @@ namespace
 {
 
 
-    const FName BossKeys[]={NAME_None,"heavy_lever","no_cherry","less_spin","tax_man","edge_lock","overheat","static_noise","high_voltage","locked_reel"};
+    const FName BossKeys[]={NAME_None,"heavy_lever","no_cherry","less_spin","tax_man","edge_lock","overheat","static_noise","high_voltage","locked_reel",
+        "magnet","mirror","generator","furnace","clock","echo","mutator","switch","clutch","resonance","chameleon","overdrive"};
     static_assert(UE_ARRAY_COUNT(BossKeys)==USlatroGameSubsystem::BossCount+1);
 
     template<class T> T* CatalogItem(const FString& Part, const FString& Name)
@@ -66,6 +67,22 @@ bool USlatroGameSubsystem::LoadCatalog()
     {
         Textures.Add(*Name, CatalogItem<UTexture2D>("Textures",Name));
     };
+    for (int32 i=int32(ESlatroBossGimmick::Magnet);i<=BossCount;++i)
+    {
+        const FString Name=TEXT("T_Boss_")+BossKeys[i].ToString().ToLower()+TEXT("_512");
+        LoadIcon(Name);
+        UTexture2D* Icon=Textures.FindRef(*Name);
+        if (!Icon || Icon->GetFName()!=FName(*Name)) return false;
+#if WITH_EDITOR
+        if (!FPlatformProperties::RequiresCookedData())
+        {
+            if (Icon->Source.GetSizeX()!=512 || Icon->Source.GetSizeY()!=512 || !Icon->AssetImportData ||
+                FPaths::GetCleanFilename(Icon->AssetImportData->GetFirstFilename())!=Name+TEXT(".png")) return false;
+            continue;
+        }
+#endif
+        if (Icon->GetSizeX()!=512 || Icon->GetSizeY()!=512) return false;
+    }
     if (EventStations->GetRowNames().Num()!=19) return InvalidStation(TEXT("row count"));
     for (FName Id:EventStations->GetRowNames())
     {
@@ -186,7 +203,8 @@ const FSlatroEnhancementRow& USlatroGameSubsystem::Enhancement(FName Id) const {
 FReelCell USlatroGameSubsystem::Cell(int32 Reel, int32 Offset) const
 {
     const int32 Len=ReelStrips[Reel].Num();
-    FReelCell Result=ReelStrips[Reel][(ReelIndices[Reel]+Offset%Len+Len)%Len];
+    const int32 At=(ReelIndices[Reel]+Offset%Len+Len)%Len;
+    FReelCell Result=BossFace(Reel,At,ReelStrips[Reel][At]);
     if (Offset) return Result;
     if (const auto* Copy=Copies.Find(Reel))
     {
@@ -211,7 +229,8 @@ bool USlatroGameSubsystem::ChooseWild(int32 Reel,FName SymbolId)
     const FReelCell Before=Cell(Reel);
     const int32 Key=WildKey(Reel);
     const auto* Copy=Copies.Find(Reel);
-    const FName Natural=Copy?Copy->SymbolId:ReelStrips[Reel][ReelIndices[Reel]].SymbolId;
+    const int32 At=ReelIndices[Reel];
+    const FName Natural=Copy?Copy->SymbolId:BossFace(Reel,At,ReelStrips[Reel][At]).SymbolId;
     if (SymbolId.IsNone()) SymbolId=Natural;
     if (Before.SymbolId==SymbolId) return false;
     if (SymbolId==Natural) WildSelections.Remove(Key);
@@ -369,7 +388,7 @@ void USlatroGameSubsystem::StartNewRun()
         }
     }
     ReserveTickets.Reset();
-    BossDeck.Reset(); BossCycle=INDEX_NONE;
+    BossDeck.Reset(); BossCycle=INDEX_NONE; BossBase=0; Circuit={};
     PendingSpinPenalty=0;
     OpenMap(1);
 }
@@ -409,7 +428,7 @@ void USlatroGameSubsystem::StartBlind(int32 Index)
     const int B=Index%3;
     const FName Id(*FString::Printf(TEXT("Ante%d_%d"),FMath::Min(3,Ante),B+1));
     auto& Data=*Blinds->FindRow<FSlatroBlindRow>(Id,TEXT("Blind"));
-    TargetScore=ComputeTargetScore(Ante,B);
+    Circuit={};
     BlindReward=ComputeBlindReward(Ante,B);
     BossTicket=NAME_None;
     if (Index>0) for (int r=0;r<5;++r) ReelIndices[r]=Dice.RandRange(0,ReelStrips[r].Num()-1);
@@ -424,6 +443,12 @@ void USlatroGameSubsystem::StartBlind(int32 Index)
         const auto& Row=BossRow(Boss);
         BlindName=Row.DisplayName;
         BossText=Row.BossRule;
+    }
+    TargetScore=EncounterTarget(Ante,B,Boss);
+    if (Boss==Gimmick::Clutch || Boss==Gimmick::Overdrive)
+    {
+        Circuit.Link=Gears.Links.IndexOfByPredicate([](const auto& L){return L.Kind!=ESlatroGear::None;});
+        if (Circuit.Link==INDEX_NONE) Circuit.Link=1;
     }
     SpinsLeft=FMath::Max(1,MaxSpins-(Boss==Gimmick::LessSpin?1:0)-PendingSpinPenalty);
     PendingSpinPenalty=0;
@@ -475,8 +500,10 @@ bool USlatroGameSubsystem::Spin()
     --SpinsLeft;
     NudgesThisSpin=0;
     ++RunSpins;
+    BeginBossSpin();
     ChooseStops();
     CopyGearStops();
+    FinishBossStops();
     RollNoise();
     Copies.Reset(); ResetPlayback(); Notice.Reset(); Hand=NAME_None; Display=FScoringStep();
     LastGain=0;

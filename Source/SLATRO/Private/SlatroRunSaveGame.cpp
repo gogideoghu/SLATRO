@@ -15,6 +15,8 @@ void USlatroRunSaveGame::Capture(const USlatroGameSubsystem& G)
     Energy=G.Energy;
     BossDeck=G.BossDeck;
     BossCycle=G.BossCycle;
+    BossBase=G.BossBase;
+    Circuit=G.Circuit;
     NoiseReel=G.NoiseReel;
     PendingSpinPenalty=G.PendingSpinPenalty;
     ResolvedChoices=G.ResolvedChoices;
@@ -104,14 +106,16 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
     const bool Workshop=GamePhase==ERunPhase::Workshop;
     if (Version>=8 && !Gears.Valid(Event)) return false;
     const bool Reward=GamePhase==ERunPhase::Reward;
-    if (Boss>ESlatroBossGimmick::LockedReel || (Version<4 && Boss>ESlatroBossGimmick::EdgeLock)) return false;
+    if (Boss>ESlatroBossGimmick::Overdrive || (Version<4 && Boss>ESlatroBossGimmick::EdgeLock)) return false;
     if (Version>=4)
     {
-        if (BossCycle!=(Ante-1)/G.BossCount || BossDeck.Num()!=G.BossCount ||
+        const int32 Size=Version<12 && BossDeck.Num()==9?9:G.BossCount;
+        const int32 Base=Version>=12?BossBase:0;
+        if (Base<0 || Base>=Ante || BossCycle!=(Ante-1-Base)/Size || BossDeck.Num()!=Size ||
             PendingSpinPenalty<0 || PendingSpinPenalty>2 || ResolvedChoices.Num()>2) return false;
-        for (int32 i=1;i<=G.BossCount;++i)
+        for (int32 i=1;i<=Size;++i)
             if (!BossDeck.Contains(ESlatroBossGimmick(i))) return false;
-        if (Playing && BlindIndex%3==2 && Boss!=BossDeck[(Ante-1)%G.BossCount]) return false;
+        if (Playing && BlindIndex%3==2 && Boss!=BossDeck[(Ante-1-Base)%Size]) return false;
         if (NoiseReel!=INDEX_NONE && (Boss!=ESlatroBossGimmick::StaticNoise || NoiseReel<0 || NoiseReel>=5)) return false;
         if (Boss==ESlatroBossGimmick::StaticNoise && GamePhase==ERunPhase::Nudging && NoiseReel==INDEX_NONE) return false;
         for (FName Id:ResolvedChoices)
@@ -156,6 +160,14 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
         const auto& Cells=ReelStrips[i].Cells;
         if(Cells.Num()<5 || Cells.Num()>20 || !Cells.IsValidIndex(ReelIndices[i])) return false;
         for(const auto& Cell:Cells) if(!Valid(Cell)) return false;
+    }
+    if (Version>=12)
+    {
+        const auto& C=Circuit;
+        if (C.Turn<0 || C.Turn>=MAX_int32 || C.Link< -1 || C.Link>=4 || C.PendingEcho< -1 || C.PendingEcho>=5 ||
+            C.EchoReel< -1 || C.EchoReel>=5 || (!C.Mark.IsNone() && !G.Symbols->GetRowMap().Contains(C.Mark))) return false;
+        if (C.EchoReel>=0 && (!ReelStrips[C.EchoReel].Cells.IsValidIndex(C.EchoAt) ||
+            !G.Symbols->GetRowMap().Contains(C.EchoSymbol))) return false;
     }
     if (Version>=10 && !Energy.Valid()) return false;
     if (Version>=9)
@@ -293,6 +305,18 @@ void USlatroRunSaveGame::Restore(USlatroGameSubsystem& G) const
     G.BossText=BossText;
     G.BossDeck=BossDeck;
     G.BossCycle=BossCycle;
+    G.BossBase=Version>=12?BossBase:0;
+    G.Circuit=Version>=12?Circuit:FSlatroBossState{};
+    if (Version>=4 && Version<12 && G.BossDeck.Num()==9)
+    {
+        // Extend the current block in place. The preview is a promise, even on the map.
+        G.BossBase=BossCycle*9;
+        G.BossCycle=0;
+        const int32 FirstFree=Ante-G.BossBase;
+        FRandomStream Shuffle(Seed^0x713);
+        for (int32 I=10;I<=G.BossCount;++I) G.BossDeck.Add(ESlatroBossGimmick(I));
+        for (int32 I=G.BossCount-1;I>FirstFree;--I) G.BossDeck.Swap(I,Shuffle.RandRange(FirstFree,I));
+    }
     G.NoiseReel=NoiseReel;
     G.PendingSpinPenalty=PendingSpinPenalty;
     G.ResolvedChoices=ResolvedChoices;

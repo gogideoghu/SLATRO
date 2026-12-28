@@ -34,7 +34,7 @@ foreach ($height in 720,1080) {
 }
 # Reopen the same run before buying, after buying and after leaving the shop.
 foreach ($height in 720,1080) {
-    foreach ($mode in 'MapForkWrite','MapForkRead','MapStart','MapBuy','MapLeave','MapResume','CircuitBoss','CircuitEvents','CircuitRestore',
+    foreach ($mode in 'MapForkWrite','MapForkRead','MapStart','MapBuy','MapLeave','MapResume','CircuitExpansion','CircuitBoss','CircuitEvents','CircuitRestore',
                        'RunFirst','RunSecond','RunFinal','RunEndless') {
         Invoke-SlatroProof $mode $height
     }

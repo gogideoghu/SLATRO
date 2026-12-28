@@ -17,6 +17,10 @@ if /i "%~1"=="balance" (
     "%EDITOR%" "%PROJECT%" -run=SlatroBake -Balance -nullrhi -nosound -unattended -nop4 -NoLiveCoding -stdout
     if errorlevel 1 exit /b 1
 )
+if /i "%~1"=="bosses" (
+    "%EDITOR%" "%PROJECT%" -run=SlatroBake -Bosses -nullrhi -nosound -unattended -nop4 -NoLiveCoding -stdout
+    if errorlevel 1 exit /b 1
+)
 if /i "%~1"=="facilities" (
     "%EDITOR%" "%PROJECT%" -run=SlatroBake -Facilities -nullrhi -nosound -unattended -nop4 -NoLiveCoding -stdout
     if errorlevel 1 exit /b 1

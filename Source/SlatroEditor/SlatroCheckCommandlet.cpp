@@ -26,7 +26,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         }
     };
     G.StartNewRun(); G.EnterNode(0);
-    Test(G.Textures.Num()==172 && G.Jokers->GetRowNames().Num()==146,TEXT("asset inventory"));
+    Test(G.Textures.Num()==184 && G.Jokers->GetRowNames().Num()==146,TEXT("asset inventory"));
     for (const auto& Tex:G.Textures)
         Test(IsValid(Tex.Value) && Tex.Value->Source.GetSizeX()==512 && Tex.Value->Source.GetSizeY()==512,Tex.Key.ToString());
     Test(G.Backgrounds.Num()==3,TEXT("three felt backgrounds"));
@@ -93,16 +93,16 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         Kind Previous=Kind::None;
         TSet<Kind> SeenBosses;
         bool Valid=true;
-        for (int32 A=1;A<=27;++A)
+        for (int32 A=1;A<=3*G.BossCount;++A)
         {
-            if ((A-1)%9==0) SeenBosses.Reset();
+            if ((A-1)%G.BossCount==0) SeenBosses.Reset();
             G.OpenMap(A);
             const Kind Next=G.UpcomingBoss();
             Valid&=Next!=Previous && !SeenBosses.Contains(Next);
             SeenBosses.Add(Next);
             G.StartBlind(A*3-1);
             Valid&=G.Boss==Next && G.BlindName==G.BossRow(Next).DisplayName &&
-                G.BossText==G.BossRow(Next).BossRule && G.TargetScore==G.ComputeTargetScore(A,2);
+                G.BossText==G.BossRow(Next).BossRule && G.TargetScore==G.EncounterTarget(A,2,Next);
             Previous=Next;
         }
         Test(Valid,TEXT("three complete boss rotations"));
@@ -920,7 +920,10 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     Test(Seen==63,TEXT("all node types visited"));
     for (int32 B=0;B<3;++B)
     {
-        G.StartNewRun(); G.StartBlind(B); G.Gold=53;
+        G.StartNewRun();
+        // v2 only knew the original three ante bosses and two endless variants.
+        if (B==2) G.BossDeck.Swap(0,G.BossDeck.IndexOfByKey(Kind::HeavyLever));
+        G.StartBlind(B); G.Gold=53;
         G.Phase=P::HubShopAndEvents; G.GenerateHubOffers();
         auto* Old=NewObject<USlatroRunSaveGame>();
         Old->Capture(G); Old->Version=2; Old->Route=FSlatroRoute(); Old->Offers.RemoveAt(4); Old->Offers[1]=NAME_None;
@@ -1053,7 +1056,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         else SalvageOK&=G.Gold==24 && G.ReserveTickets.IsEmpty();
     }
     Test(SalvageOK && Wins>=960 && Wins<=1088,TEXT("salvage 50 percent and full ticket queue"));
-    UE_LOG(LogTemp,Display,TEXT("SLATRO CIRCUIT bosses=9 rotations=384 events=%d salvage=%d/2048 checks=%d"),
+    UE_LOG(LogTemp,Display,TEXT("SLATRO CIRCUIT bosses=21 rotations=384 events=%d salvage=%d/2048 checks=%d"),
         Events.Num(),Wins,Count-BeforeCircuits);
     auto* Legacy=NewObject<USlatroSaveGame>();
     Legacy->Records.BestSingleSpin=MAX_int64;
@@ -1135,6 +1138,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     Test(G.CheckWild(),TEXT("WILD controls, acquisition, boss parity and migration"));
     Test(G.MeasureWild(),TEXT("WILD matched stop benchmarks"));
     Test(G.CheckExpansion(),TEXT("54 independent and fused cartridge effects"));
+    Test(G.CheckBosses(),TEXT("boss expansion, interactions, deck migration and matched stops"));
     Test(G.CheckStations(),TEXT("station weights, transactions, restoration and outcomes"));
     Test(G.SimulateRuns(800,0),TEXT("seeded campaign, economy and endless entry"));
     Test(G.SimulateRuns(800,6),TEXT("paired workshop reserve policy"));

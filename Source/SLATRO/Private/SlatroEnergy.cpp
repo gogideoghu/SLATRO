@@ -66,6 +66,7 @@ void FSlatroEnergy::ResetFlow()
 
 bool USlatroGameSubsystem::EnergyVisible() const
 {
+    if (Rule(ESlatroBossGimmick::Generator) || Rule(ESlatroBossGimmick::Furnace)) return true;
     if (Energy.Power || Energy.Heat || Energy.Produced || Energy.Heated) return true;
     for (const auto& L:Gears.Links) if (L.Kind==ESlatroGear::Generator) return true;
     for (const auto& Card:ActiveBag)
@@ -163,6 +164,13 @@ void USlatroGameSubsystem::RouteEnergy(const FSlatroMachineEvent& E)
             FSlatroDrive::Units(S.Id,S.Level):FSlatroEnergy::Units(S.Id,S.Level);
         return Scale(Amount,Group.Visits.Num());
     };
+    if ((Move && Rule(ESlatroBossGimmick::Generator)) || (Score && Rule(ESlatroBossGimmick::Furnace)))
+    {
+        FSlatroEffectSource Source;
+        Source.Id=Move?"boss_generator":"boss_furnace";
+        Source.AbilityIndex=-3;
+        Transfer(Source,Move?H::PowerProduced:H::HeatGenerated,Move?3:10);
+    }
     if (Move && E.GeneratorMask)
     {
         FSlatroEffectSource Gear;

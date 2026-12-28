@@ -118,13 +118,14 @@ bool USlatroGameSubsystem::SwapGears(int32 A,int32 B)
 
 bool USlatroGameSubsystem::BlockedLink(int32 Link) const
 {
-    return LockedForNudge(Link) || LockedForNudge(Link+1);
+    return LockedForNudge(Link) || LockedForNudge(Link+1) ||
+        (TimedLink(Link) && Circuit.Turn>0 && Circuit.Turn%2==0);
 }
 
 bool USlatroGameSubsystem::ToggleClutch(int32 Link)
 {
     if (bAtMenu || Busy() || bLinking || Machine.IsDispatching() || Phase!=ESlatroGamePhase::Nudging ||
-        !Gears.Links.IsValidIndex(Link) || BlockedLink(Link) || Gears.Links[Link].Kind!=GearKind::Clutch) return false;
+        !Gears.Links.IsValidIndex(Link) || TimedLink(Link) || BlockedLink(Link) || Gears.Links[Link].Kind!=GearKind::Clutch) return false;
     auto& L=Gears.Links[Link];
     L.bEngaged=!L.bEngaged;
     SaveRun();
@@ -187,15 +188,28 @@ bool USlatroGameSubsystem::NudgeReel(int32 Reel,int32 Direction)
         MovedMask|=1<<R;
         Moves.Add(E);
     };
-    Move(Reel,Direction,INDEX_NONE,INDEX_NONE);
-    for (int32 Side:{-1,1})
+    // Reserve the remote pole before traversing physical couplings. A magnetic
+    // jump is not an installed gear and cannot produce a second link payment.
+    int32 Pole=INDEX_NONE, PoleSign=0;
+    auto Couple=[&](int32 Source,int32 Sign)
     {
-        int32 Sign=Direction;
-        for (int32 R=Reel+Side;ReelIndices.IsValidIndex(R);R+=Side)
+        if (!Rule(ESlatroBossGimmick::Magnet) || (Source!=1 && Source!=3) || (MovedMask & (1<<(4-Source)))) return;
+        Pole=4-Source;
+        PoleSign=Sign;
+        Move(Pole,Sign,Source,INDEX_NONE);
+        Moves.Last().Detail="magnet";
+    };
+    Move(Reel,Direction,INDEX_NONE,INDEX_NONE);
+    Couple(Reel,Direction);
+    uint8 Attempted=0;
+    auto Walk=[&](int32 From,int32 Side,int32 Sign)
+    {
+        for (int32 R=From+Side;ReelIndices.IsValidIndex(R);R+=Side)
         {
             const int32 Source=R-Side, Link=FMath::Min(Source,R);
             auto& L=Gears.Links[Link];
-            if (!LinkActive(Link) || (MovedMask & (1<<R))) break;
+            if (!LinkActive(Link) || (MovedMask & (1<<R)) || (Attempted & (1<<Link))) break;
+            Attempted|=1<<Link;
             if (L.Kind==GearKind::Reduce)
             {
                 L.bHalf=!L.bHalf;
@@ -212,8 +226,11 @@ bool USlatroGameSubsystem::NudgeReel(int32 Reel,int32 Direction)
                 if (Sign*Steps<0) Steps+=Sign*Size;
             }
             Move(R,Steps,Source,Link);
+            Couple(R,Sign);
         }
-    }
+    };
+    for (int32 Side:{-1,1}) Walk(Reel,Side,Direction);
+    if (Pole!=INDEX_NONE) for (int32 Side:{-1,1}) Walk(Pole,Side,PoleSign);
 
     FSlatroMachineEvent Input=Moves[0];
     Input.Hook=Hook::NudgeUsed;
@@ -225,10 +242,9 @@ bool USlatroGameSubsystem::NudgeReel(int32 Reel,int32 Direction)
     for (auto& E:Moves)
     {
         E.Root=Root;
-        E.Parent=Root;
+        E.Parent=E.SourceReel>=0?Stops[E.SourceReel]:Root;
         if (E.Link>=0)
         {
-            E.Parent=Stops[E.SourceReel];
             E.Hook=Hook::GearLinked;
             E.Parent=Machine.Dispatch(*this,E);
             E.Hook=Hook::ReelMoved;

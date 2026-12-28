@@ -491,6 +491,32 @@ struct FTable
     void Score();
     void ScoreDetails(bool Pinned);
     void Tray(bool Service=false);
+    void BossGuide()
+    {
+        if (!U.Modal.IsNone()) return;
+        const bool Map=G.Phase==Phase::MapSelect;
+        if (Map?!Hover(784,376,728,88):!Hover(840,314,691,49)) return;
+        const auto Id=Map?G.UpcomingBoss():G.Boss;
+        if (Id!=ESlatroBossGimmick::Overdrive) return;
+        const TCHAR* Effects[]={
+            TEXT("자석 · 너지 시 2·4번 같은 방향"),TEXT("시계 · 3번 릴 정지 후 한 칸 이동"),
+            TEXT("역순 · 오른쪽부터 정산"),TEXT("표적 · 지정 심볼 득점 릴당 배수 +6"),
+            TEXT("행 전환 · 상단부터 하단과 중앙 순환"),TEXT("변이 · 체리를 세븐으로 판독"),
+            TEXT("메아리 · 직전 첫 득점 심볼 복원"),TEXT("클러치 · 첫 연결 차단과 연결 교대"),
+            TEXT("발전 · 너지당 전력 +3 및 배수 +4"),TEXT("용광로 · 열 +10 및 배수 +3 / 다음 목표 +10%p"),
+            TEXT("공명 · 직전 족보 반복 시 주 배수 ×1.6")};
+        const float Y=Map?465:367;
+        Panel(708,Y,952,536,Deck,Edge,12);
+        Text(TEXT("작동 순서   /   이전 효과 유지   /   매 스핀 주 배수 +2 누적"),728,Y+12,912,48,21,Gold);
+        for (int32 I=0;I<int32(UE_ARRAY_COUNT(Effects));++I)
+        {
+            const bool Active=!Map && I<G.Circuit.Turn;
+            const float Top=Y+61+I*41;
+            Box(736,Top,68,37,Active?Mint:Ink,6);
+            Text(N(I+1),736,Top,68,37,18,Active?Ink:Muted);
+            Text(Effects[I],826,Top,808,37,19,Active?Mint:Pearl,ETypeFace::Body,-1);
+        }
+    }
     void Machine();
     void Hub();
     void Board();
@@ -977,7 +1003,7 @@ void FTable::Tray(bool Service)
     }
     if (!Service && G.Boss!=ESlatroBossGimmick::None && !G.IsService() && G.Phase!=Phase::MapSelect && G.Phase!=Phase::VictoryEndlessPrompt)
     {
-        FString Hint=G.BossText;
+        FString Hint=G.RuleHint();
         if (G.Boss==ESlatroBossGimmick::Overheat)
         {
             const int Step=FMath::Max(0,G.ScoredSpinsThisRound-int(G.Phase==Phase::Scoring));
@@ -987,8 +1013,15 @@ void FTable::Tray(bool Service)
         Box(840,314,691,49,Ink,9);
         Box(843,317,685,43,Brass,7);
         Box(846,320,679,37,Well,6);
-        Bolt(860,338); Bolt(1511,338);
-        Text(Hint,880,318,611,40,19,Gold,ETypeFace::Bold);
+        const FName Emblem=G.BossIcon(G.Boss);
+        if (Emblem.IsNone()) Bolt(860,338);
+        else
+        {
+            const float Glow=U.bReducedMotion?0.f:2.f*FMath::Sin(U.Clock*4.f);
+            Icon(Emblem,847-Glow,318-Glow,42+2*Glow);
+        }
+        Bolt(1511,338);
+        Text(Hint,893,318,603,40,19,Gold,ETypeFace::Bold);
     }
     Box(1513,157,3,151,Steel);
     for (int k=0;k<2;k++)
@@ -1115,7 +1148,7 @@ void FTable::Lever(bool Ready)
 void FTable::NudgeKey(int r,bool Up,bool Enabled)
 {
     const float x=ReelCenter(r), y=Up?397:871;
-    if (!Up && G.Gears.Installed())
+    if (!Up && (G.Gears.Installed() || G.Rule(ESlatroBossGimmick::Clutch)))
     {
         const bool Over=Hit(Enabled?FName("down"):NAME_None,r,x-45,y-29,90,58);
         const uint32 Tint=Over?Gold:Enabled?Mint:Steel;
@@ -1212,6 +1245,22 @@ void FTable::Machine()
             Text(TEXT("심볼 무효"),x+22,AxisY+1,Pitch-44,37,18,Pearl);
         }
         const float SelectedY=RowY+ActiveRow(r)*Height/3;
+        if (Nudge && G.Boss>=ESlatroBossGimmick::Magnet)
+        {
+            using RuleId=ESlatroBossGimmick;
+            const bool Marked=(G.Rule(RuleId::Magnet) && (r==1 || r==3)) ||
+                (G.Rule(RuleId::Clock) && r==2 && !(G.HeldThisSpin & 4)) ||
+                (r==G.Circuit.EchoReel && G.ReelIndices[r]==G.Circuit.EchoAt) ||
+                (G.Rule(RuleId::Chameleon) && G.ReadFace(r).SymbolId==G.Circuit.Mark) ||
+                (G.Rule(RuleId::Mutator) && G.Cell(r).SymbolId=="seven" &&
+                 G.ReelStrips[r][G.ReelIndices[r]].SymbolId=="cherry");
+            if (Marked)
+            {
+                Box(x+12,SelectedY+7,44,44,Ink,8);
+                Icon(G.BossIcon(G.Boss),x+14,SelectedY+9,40);
+            }
+            if (G.Rule(RuleId::Mirror)) Chevron(x+Pitch*.5f,SelectedY+11,G.ReverseRead()?-1:1,0,Brass,10,4);
+        }
         if (!Noise && Nudge && G.ReadRow(r)!=0)
         {
             Rim(x+8,SelectedY+4,Pitch-16,RowH-8,Gold,5);
@@ -1360,9 +1409,11 @@ void FTable::Board()
     Inset(563,376,1278,88);
     Text(TEXT("경로 선택"),588,380,318,78,29,Mint,ETypeFace::Bold,-1);
     const auto& Preview=G.BossRow(G.UpcomingBoss());
+    const FName Emblem=G.BossIcon(G.UpcomingBoss());
+    if (!Emblem.IsNone()) Icon(Emblem,789,382,75);
     Text(Preview.DisplayName,874,378,623,42,22,Red,ETypeFace::Bold);
     Text(Preview.BossRule,864,419,643,40,18,Pearl);
-    Text(TEXT("목표  ")+TargetLabel(G.ComputeTargetScore(G.Ante,2)),1488,380,330,78,21,Gold,ETypeFace::Body,1);
+    Text(TEXT("목표  ")+TargetLabel(G.EncounterTarget(G.Ante,2,G.UpcomingBoss())),1488,380,330,78,21,Gold,ETypeFace::Body,1);
     const bool Start=Route.Path.IsEmpty() && Route.HasSingleStart();
     const int32 NextFloor=Route.Path.Num()+1;
     int32 Exits=0;
@@ -1438,12 +1489,12 @@ void FTable::Board()
         const bool Combat=K<2 || K==5;
         const int32 Blind=K==5?2:K;
         const FString Label=Active?(Start?TEXT("> 시작"):TEXT("> 선택")):Past?(i==Route.Current?TEXT("현재 위치"):TEXT("통과")):
-            Combat?TargetLabel(G.ComputeTargetScore(G.Ante,Blind)):FString(TEXT("대기"));
+            Combat?TargetLabel(G.EncounterTarget(G.Ante,Blind,G.UpcomingBoss())):FString(TEXT("대기"));
         Box(X+18,Y+62,128,36,Active?Mint:Deck,5);
         Text(Label,X+19,Y+61,126,37,17,Active?Ink:Past?Gold:Muted,ETypeFace::Bold);
         if (!Hot) continue;
         if (Combat)
-            Hint=FString(NodeName[K])+TEXT("  ·  목표 ")+TargetLabel(G.ComputeTargetScore(G.Ante,Blind))+
+            Hint=FString(NodeName[K])+TEXT("  ·  목표 ")+TargetLabel(G.EncounterTarget(G.Ante,Blind,G.UpcomingBoss()))+
                 TEXT("  ·  기본 보상 +")+Dollars(G.ComputeBlindReward(G.Ante,Blind))+
                 (K==5?TEXT("  ·  장착 슬롯 +1"):K==1?TEXT("  ·  고급 이상 3택 1 + 티켓"):TEXT("  ·  카트리지 3택 1"));
         else if (Node.Type==ESlatroMapNodeType::Shop)
@@ -1735,20 +1786,22 @@ void FTable::Cog(float X,float Y,float Size,uint32 Color)
 
 void FTable::GearRail()
 {
-    if (!G.Gears.Installed()) return;
+    if (!G.Gears.Installed() && !G.Rule(ESlatroBossGimmick::Clutch)) return;
     for (int32 I=0;I<4;++I)
     {
         const auto& Link=G.Gears.Links[I];
         const float X=ReelLeft+Pitch*(I+1);
         const bool Clutch=Link.Kind==ESlatroGear::Clutch;
         const bool Blocked=G.BlockedLink(I);
-        const bool Toggle=Clutch && !Blocked && G.Phase==Phase::Nudging;
+        const bool Timed=G.TimedLink(I);
+        const bool Toggle=Clutch && !Timed && !Blocked && G.Phase==Phase::Nudging;
         const bool Active=G.Phase==Phase::Ready || G.Phase==Phase::Nudging;
         const bool Hot=Hit(Active?FName(Toggle?"clutch":"gears"):NAME_None,I,X-63,840,126,62);
-        const uint32 Color=Hot?Pearl:Blocked?Red:Toggle?Gold:GearColor(Link.Kind);
+        const uint32 Color=Hot?Pearl:Blocked?Red:Toggle?Gold:Timed?Mint:GearColor(Link.Kind);
         FString Name=FSlatroGearTrain::Spec(Link.Kind).Label;
         if (Blocked) Name=TEXT("차단");
         else if (G.Drive.Bypass & (1<<I)) Name=TEXT("우회");
+        else if (Timed) Name=TEXT("연결");
         else if (Clutch) Name=Link.bEngaged?TEXT("연결"):TEXT("해제");
         else if (Link.bHalf) Name=TEXT("1/2");
         Box(X-64,842,128,60,Ink,10);
@@ -1761,7 +1814,8 @@ void FTable::GearRail()
         {
             Box(624,753,1040,63,Ink,8,.96f);
             const auto& Info=FSlatroGearTrain::Spec(Link.Kind);
-            const FString Note=Blocked?FString(TEXT("잠긴 중앙 릴에서 연동이 멈춥니다")):
+            const FString Note=Timed?FString(TEXT("보스 제어 · 홀수 스핀 연결 / 짝수 스핀 차단")):
+                Blocked?FString(TEXT("잠긴 중앙 릴에서 연동이 멈춥니다")):
                 Toggle?FString(Link.bEngaged?TEXT("클릭하면 연결 해제"):TEXT("클릭하면 연결")):FString(Info.Rule);
             Text(FString(Info.Name)+TEXT("   ·   ")+Note,643,757,1002,54,19,Pearl);
         }
@@ -1994,7 +2048,7 @@ void FTable::DrivePanel()
         }
         Option("fine_clutch",0,(G.Drive.Bypass & (1<<R))?TEXT("오른쪽 기어 연결"):TEXT("오른쪽 기어 우회"),
             R<4 && !G.BlockedLink(R) && G.Gears.Links[R].Transmits() && int32(FPlatformMath::CountBits(G.Drive.Bypass^(1<<R)))<=G.Capacity("fine_clutch"));
-        Option("reverse_cpu",0,G.Drive.bReverse?TEXT("왼쪽부터 정산"):TEXT("오른쪽부터 정산"));
+        Option("reverse_cpu",0,G.ReverseRead()?TEXT("왼쪽부터 정산"):TEXT("오른쪽부터 정산"));
         Option("parallel_cpu",0,G.Drive.Auxiliary<0?TEXT("보조 줄   상 > 하"):TEXT("보조 줄   하 > 상"));
         Option("upper_sensor",-1,TEXT("전체를 상단으로"));
         Option("lower_sensor",1,TEXT("전체를 하단으로"));
@@ -2120,12 +2174,13 @@ void FTable::WildPicker()
         const bool Null=Blocked || (G.Boss==ESlatroBossGimmick::NoCherry && Ids[i]=="cherry");
         Text(Null?FString(TEXT("심볼 무효")):TEXT("+")+N(S.BaseChips)+TEXT(" 칩"),x+6,y+193,176,38,18,Null?Red:Blue);
         Box(x+9,y+238,170,39,Current?Mint:Hot?Gold:Deck,6);
-        Text(Current?FString(TEXT("현재 심볼")):G.Combo(G.EvaluateWith(R,Ids[i])).DisplayName,
+        Text(Current?FString(TEXT("현재 심볼")):G.ReadRow(R)!=0?FString(TEXT("중앙행만")):G.Combo(G.EvaluateWith(R,Ids[i])).DisplayName,
              x+12,y+238,164,39,17,Current||Hot?Ink:Pearl,ETypeFace::Bold);
     }
     Inset(257,716,1012,70);
     FString Note=Face.EnhancementId.IsNone()?FString():G.Enhancement(Face.EnhancementId).Label+TEXT(" 유지  ·  ");
-    Note+=TEXT("이번 스핀에만 적용됩니다. 정산 전까지 다시 고를 수 있습니다.");
+    Note+=G.ReadRow(R)!=0?TEXT("중앙 칸이 바뀝니다. 현재 주 정산 행은 다른 칸입니다."):
+        TEXT("이번 스핀에만 적용됩니다. 정산 전까지 다시 고를 수 있습니다.");
     Text(Note,277,723,974,56,19,Muted);
     const bool Changed=G.WildSelections.Contains(G.WildKey(R));
     Btn(Changed?FName("wildpick"):NAME_None,INDEX_NONE,TEXT("선택 되돌리기"),1290,718,371,60,Steel,Pearl,20);
@@ -2682,6 +2737,7 @@ int32 USlatroHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& Geo,
     if (Modal=="energy") D.Effects();
     D.Dialog();
     if (Modal!="energy") D.Effects();
+    D.BossGuide();
     D.PartTip();
     D.ScoreDetails(false);
     D.Scanlines();

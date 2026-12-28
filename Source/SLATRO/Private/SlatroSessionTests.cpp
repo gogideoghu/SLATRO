@@ -312,7 +312,7 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWil
                 {
                     ++Battles;
                     if (Boss!=ESlatroBossGimmick::None) Bosses.Add(Boss);
-                    if (TargetScore!=ComputeTargetScore(Ante,BlindIndex%3) ||
+                    if (TargetScore!=EncounterTarget(Ante,BlindIndex%3,Boss) ||
                         BlindReward!=ComputeBlindReward(Ante,BlindIndex%3)) return false;
                 }
             }
@@ -514,7 +514,7 @@ void USlatroHUDWidget::TestSession()
         UKismetSystemLibrary::QuitGame(this,GetOwningPlayer(),EQuitPreference::Quit,false);
         return;
     }
-    if(Clock>(Campaign?100:55)) {Expect(false,TEXT("timeout")); Finish();return;}
+    if(Clock>((Campaign || SessionMode=="CircuitExpansion")?100:55)) {Expect(false,TEXT("timeout")); Finish();return;}
     auto Shot=[&](FString Name)
     {
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(Name+TEXT(".png")),true,false);
@@ -1154,7 +1154,7 @@ void USlatroHUDWidget::TestSession()
             else
             {
                 Expect(G.Phase==Phase::MapSelect && G.Ante==Stage && G.Route.HasSingleStart() && G.Route.Path.IsEmpty() &&
-                    G.MaxBagSlots==3+Stage && G.Jokers->GetRowNames().Num()==146 && G.BossDeck.Num()==9,
+                    G.MaxBagSlots==3+Stage && G.Jokers->GetRowNames().Num()==146 && G.BossDeck.Num()==G.BossCount,
                     TEXT("fresh ante map and slot count"));
                 Shot(FString::Printf(TEXT("RunMap%d"),Stage));
             }
@@ -1203,7 +1203,7 @@ void USlatroHUDWidget::TestSession()
         }
         else if (G.Phase==Phase::Ready)
         {
-            Expect(G.TargetScore==G.ComputeTargetScore(Stage,G.BlindIndex%3) &&
+            Expect(G.TargetScore==G.EncounterTarget(Stage,G.BlindIndex%3,G.Boss,G.Circuit.Turn) &&
                 G.BlindReward==G.ComputeBlindReward(Stage,G.BlindIndex%3),TEXT("current blind and reward"));
             if (G.BlindIndex%3==2 && SessionStep==3)
             {
@@ -1239,7 +1239,7 @@ void USlatroHUDWidget::TestSession()
         }
         return;
     }
-    if (SessionMode=="CircuitBoss")
+    if (SessionMode=="CircuitBoss" || SessionMode=="CircuitExpansion")
     {
         // Enter each boss from the actual map and use the cabinet controls at 4x.
         using Kind=ESlatroBossGimmick;
@@ -1251,8 +1251,9 @@ void USlatroHUDWidget::TestSession()
             return;
         }
         if (Frame==1) { Click("play");return; }
-        const int32 Trial=(Frame-2)/7;
-        if (Trial>=G.BossCount) {Finish();return;}
+        const bool Expanded=SessionMode=="CircuitExpansion";
+        const int32 Trial=(Frame-2)/7+(Expanded?9:0);
+        if (Trial>=(Expanded?G.BossCount:9)) {Finish();return;}
         const Kind Boss=Kind(1+Trial);
         const auto& Row=G.BossRow(Boss);
         const int32 End=G.Route.Nodes.Num()-1;
@@ -1302,7 +1303,8 @@ void USlatroHUDWidget::TestSession()
         case 6:
         {
             const double Chips=Boss==Kind::NoCherry?180:Boss==Kind::EdgeLock?216:Boss==Kind::StaticNoise?228:240;
-            const double Mult=Boss==Kind::Overheat?10.32:Boss==Kind::HighVoltage?16:12;
+            const double Mult=Boss==Kind::Overheat?10.32:Boss==Kind::HighVoltage?16:
+                Boss==Kind::Furnace?15:Boss==Kind::Overdrive?14:12;
             Expect(G.Phase==Phase::Ready && G.Display.Chips==Chips && FMath::IsNearlyEqual(G.Display.Mult,Mult,.0001) &&
                 G.Gold==(Boss==Kind::TaxMan?4:6) && G.RunSpins==1,*Row.BossGimmickId);
             break;

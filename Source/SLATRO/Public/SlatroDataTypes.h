@@ -76,7 +76,22 @@ enum class ESlatroBossGimmick : uint8
 {
     None,
     HeavyLever, NoCherry, LessSpin, TaxMan, EdgeLock,
-    Overheat, StaticNoise, HighVoltage, LockedReel
+    Overheat, StaticNoise, HighVoltage, LockedReel,
+    Magnet, Mirror, Generator, Furnace, Clock, Echo, Mutator, Switch, Clutch, Resonance, Chameleon, Overdrive
+};
+
+USTRUCT()
+struct SLATRO_API FSlatroBossState
+{
+    GENERATED_BODY()
+    UPROPERTY(SaveGame) int32 Turn=0;
+    UPROPERTY(SaveGame) int32 Link=INDEX_NONE;
+    UPROPERTY(SaveGame) int32 EchoReel=INDEX_NONE;
+    UPROPERTY(SaveGame) int32 EchoAt=INDEX_NONE;
+    UPROPERTY(SaveGame) int32 PendingEcho=INDEX_NONE;
+    UPROPERTY(SaveGame) FName EchoSymbol;
+    UPROPERTY(SaveGame) FName Mark;
+    UPROPERTY(SaveGame) bool bManualRow=false;
 };
 
 // ============================================================================

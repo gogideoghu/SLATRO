@@ -272,16 +272,21 @@ namespace SlatroBake
 int32 USlatroBakeCommandlet::Main(const FString& Params)
 {
     using namespace SlatroBake;
-    if (FParse::Param(*Params,TEXT("Facilities")))
+    const bool Bosses=FParse::Param(*Params,TEXT("Bosses"));
+    if (Bosses || FParse::Param(*Params,TEXT("Facilities")))
     {
         const FString Path=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("Art/Textures"));
         TArray<FString> Files;
-        IFileManager::Get().FindFiles(Files,*(Path/TEXT("T_Event_*_512.png")),true,false);
+        IFileManager::Get().FindFiles(Files,*(Path/(Bosses?TEXT("T_Boss_*_512.png"):TEXT("T_Event_*_512.png"))),true,false);
         if (Files.Num()!=12) return 1;
         for (const auto& File:Files)
             if (!ImportImage(Path/File,FPaths::GetBaseFilename(File),512,512)) return 1;
-        Table(TEXT("EventStations"),FSlatroEventStationRow::StaticStruct());
-        Table(TEXT("EventOdds"),FSlatroEventOddsRow::StaticStruct());
+        if (Bosses) Table(TEXT("Blinds"),FSlatroBlindRow::StaticStruct());
+        else
+        {
+            Table(TEXT("EventStations"),FSlatroEventStationRow::StaticStruct());
+            Table(TEXT("EventOdds"),FSlatroEventOddsRow::StaticStruct());
+        }
         return 0;
     }
     if (FParse::Param(*Params,TEXT("Encounters")) || FParse::Param(*Params,TEXT("Balance")))

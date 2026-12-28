@@ -70,6 +70,7 @@ public:
     bool CheckDrive();
     bool CheckEnergy();
     bool CheckStations();
+    bool CheckBosses();
     bool MeasureGears();
     int32 GearPreviews=0, GearSaveRequests=0;
     bool CheckWild();
@@ -259,7 +260,18 @@ public:
     UFUNCTION(BlueprintCallable) bool ClaimReward(int32 Index);
     void CompleteNode();
     void GenerateHubOffers();
-    static constexpr int32 BossCount=9;
+    static constexpr int32 BossCount=21;
+    int32 BossBase=0;
+    FSlatroBossState Circuit;
+    bool Rule(ESlatroBossGimmick Kind) const;
+    void BeginBossSpin();
+    void FinishBossStops();
+    FReelCell BossFace(int32 Reel,int32 At,FReelCell Face) const;
+    double EncounterTarget(int32 Stage,int32 Blind,ESlatroBossGimmick Kind,int32 Turn=1) const;
+    bool ReverseRead() const;
+    FName BossIcon(ESlatroBossGimmick Kind) const;
+    FString RuleHint() const;
+    bool TimedLink(int32 Link) const;
     TArray<ESlatroBossGimmick> BossDeck;
     int32 BossCycle=INDEX_NONE;
     int32 NoiseReel=INDEX_NONE;
