@@ -847,8 +847,9 @@ FReply USlatroHUDWidget::NativeOnMouseMove(const FGeometry& Geo,const FPointerEv
 FReply USlatroHUDWidget::NativeOnMouseButtonDown(const FGeometry& Geo,const FPointerEvent& Event)
 {
     MoveMouse(Geo,Event);
-    if (Event.GetEffectingButton()==EKeys::RightMouseButton) Back();
-    else if (Event.GetEffectingButton()==EKeys::LeftMouseButton)
+    // Only the button that caused this event may activate a cabinet control.
+    // In particular, holding left while pressing another button is not a second click.
+    if (Event.GetEffectingButton()==EKeys::LeftMouseButton)
         for (int i=Hits.Num()-1;i>=0;--i)
             if (Hits[i].Rect.ContainsPoint(Mouse))
             {
@@ -856,7 +857,10 @@ FReply USlatroHUDWidget::NativeOnMouseButtonDown(const FGeometry& Geo,const FPoi
                 else Act(Hits[i].Action,Hits[i].Index);
                 break;
             }
-    return FReply::Handled().SetUserFocus(TakeWidget(),EFocusCause::Mouse);
+    FReply Reply=FReply::Handled();
+    if (Event.GetEffectingButton()!=EKeys::RightMouseButton)
+        Reply.SetUserFocus(TakeWidget(),EFocusCause::Mouse);
+    return Reply;
 }
 FReply USlatroHUDWidget::NativeOnKeyDown(const FGeometry& Geo,const FKeyEvent& Event)
 {

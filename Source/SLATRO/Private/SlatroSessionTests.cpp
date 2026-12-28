@@ -555,7 +555,7 @@ void USlatroHUDWidget::TestSession()
     }
     if(!Proof && (G.Writing() || G.Phase==Phase::Scoring || G.Phase==Phase::Spinning)) return;
     auto& App=FSlateApplication::Get();
-    auto ClickAt=[&](FVector2f Center,bool HoverOnly=false)
+    auto ClickAt=[&](FVector2f Center,bool HoverOnly=false,bool Secondary=false,bool Chord=false)
     {
         const auto& Geo=GetCachedGeometry();
         const FVector2f Size=Geo.GetLocalSize();
@@ -567,7 +567,6 @@ void USlatroHUDWidget::TestSession()
             NativeOnMouseMove(Geo,FPointerEvent(FSlateApplication::CursorPointerIndex,Point,Point,Buttons,EKeys::Invalid,0,FModifierKeysState()));
             return;
         }
-        Buttons.Add(EKeys::LeftMouseButton);
         auto Window=App.FindWidgetWindow(TakeWidget());
         if (!Window) { Expect(false,TEXT("missing game window")); return; }
         auto Items=Window->GetHittestGrid().GetBubblePath(Point,0.f,false,0);
@@ -575,9 +574,18 @@ void USlatroHUDWidget::TestSession()
         UE_LOG(LogTemp,Display,TEXT("SLATRO Pointer (%.0f, %.0f) visible %d, window %d, hit path %d"),Point.X,Point.Y,int(GetVisibility()),Window->IsVisible(),Path.Widgets.Num());
         for (int32 i=0;i<Path.Widgets.Num();++i)
             UE_LOG(LogTemp,Display,TEXT("SLATRO Hit %s"),*Path.Widgets[i].Widget->ToString());
-        App.RoutePointerDownEvent(Path,FPointerEvent(FSlateApplication::CursorPointerIndex,Point,Point,Buttons,EKeys::LeftMouseButton,0,FModifierKeysState()));
-        Buttons.Reset();
-        App.RoutePointerUpEvent(Path,FPointerEvent(FSlateApplication::CursorPointerIndex,Point,Point,Buttons,EKeys::LeftMouseButton,0,FModifierKeysState()));
+        const auto Send=[&](FKey Key,bool Down)
+        {
+            if (Down) Buttons.Add(Key); else Buttons.Remove(Key);
+            const FPointerEvent Pointer(FSlateApplication::CursorPointerIndex,Point,Point,Buttons,Key,0,FModifierKeysState());
+            if (Down) App.RoutePointerDownEvent(Path,Pointer);
+            else App.RoutePointerUpEvent(Path,Pointer);
+        };
+        const FKey Key=Secondary?EKeys::RightMouseButton:EKeys::LeftMouseButton;
+        if (Chord) Send(EKeys::LeftMouseButton,true);
+        Send(Key,true);
+        Send(Key,false);
+        if (Chord) Send(EKeys::LeftMouseButton,false);
     };
     auto Click=[&](FName Name,int Index=0,bool HoverOnly=false)
     {
@@ -585,6 +593,137 @@ void USlatroHUDWidget::TestSession()
         if (!Match) {Expect(false,*FString(TEXT("missing ")).Append(Name.ToString())); return;}
         ClickAt(FVector2f(Match->Rect.GetCenter()),HoverOnly);
     };
+    auto Visit=[&](ESlatroMapNodeType Type)
+    {
+        for (int32 Seed=1;Seed<=200;++Seed)
+        {
+            G.Route.Generate(Seed);
+            const int32 Id=G.Route.Nodes.IndexOfByPredicate([&](const auto& N){return N.Type==Type;});
+            if (Id<0) continue;
+            G.Route.TraceTo(Id); G.Route.Path.Pop(); G.Route.Current=G.Route.Path.Last();
+            G.Phase=Phase::MapSelect;
+            G.Dice.Initialize(27);
+            return G.EnterNode(Id);
+        }
+        return false;
+    };
+    if (SessionMode=="PointerProof")
+    {
+        using Node=ESlatroMapNodeType;
+        auto Press=[&](FKey Key)
+        {
+            const FKeyEvent Event(Key,FModifierKeysState(),0,false,0,0);
+            App.ProcessKeyDownEvent(Event);
+            App.ProcessKeyUpEvent(Event);
+        };
+        // Route complete secondary clicks through the active Slate hit path, including a chord.
+        auto Probe=[&](FName Target=NAME_None,bool Chord=false)
+        {
+            FVector2f Center(40,72);
+            if (!Target.IsNone())
+            {
+                const auto* Hit=Hits.FindByPredicate([&](const auto& H){return H.Action==Target && H.Index==0;});
+                if (!Hit) {Expect(false,*FString(TEXT("missing probe target ")).Append(Target.ToString()));return;}
+                Center=FVector2f(Hit->Rect.GetCenter());
+            }
+            ClickAt(Center,true);
+            const auto State=[&]()
+            {
+                return MakeTuple(G.Phase,G.bAtMenu,Modal,bSettings,bStash,bSwapping,Selected,StationId,bQuitAfterWrite,
+                    G.Route.Current,G.RunSpins,G.NudgesLeft,G.SpinsLeft,G.ScoredSpinsThisRound,G.RoundScore,
+                    G.Gold,G.PurchasedMask,G.ReelIndices,G.Dice.GetCurrentSeed(),LeverFocused());
+            };
+            const auto Before=State();
+            for (int32 I=0;I<5;++I)
+            {
+                ClickAt(Center,false,true,Chord);
+                if (!(Before==State())) {Expect(false,TEXT("secondary input changed navigation or game state"));return;}
+            }
+            Expect(true,TEXT("five secondary down/up pairs preserve state"));
+        };
+        if (SessionErrors) {Finish();return;}
+        switch (SessionStep++)
+        {
+        case 0:
+        {
+            auto Window=App.FindWidgetWindow(TakeWidget());
+            if (!Window || !Window->GetNativeWindow()) {Expect(false,TEXT("game window")); break;}
+            const auto Mode=Window->GetWindowMode();
+            // FNullWindow reports Fullscreen unconditionally under -RenderOffscreen.
+            Shot(FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen"))?TEXT("PointerOffscreen"):
+                Mode==EWindowMode::Windowed?TEXT("PointerWindowed"):
+                Mode==EWindowMode::WindowedFullscreen?TEXT("PointerBorderless"):TEXT("PointerFullscreen"));
+            if (G.bHasSlot) G.DeleteRun();
+            break;
+        }
+        case 1: Probe("quit"); if (!SessionErrors) Click("play"); break;
+        case 2:
+            Expect(G.Phase==Phase::MapSelect,TEXT("new game map"));
+            Probe("node"); Click("node"); Probe(); break;
+        case 3:
+            Expect(CanPull(),TEXT("ready"));
+            Probe("menu"); Probe(NAME_None,true);
+            for (FName Id:{"classic","cherry_pop","pair_boost","lemon_battery","diamond_cut"}) G.AddCard(Id);
+            break;
+        case 4: Probe("card"); Click("card"); break;
+        case 5:
+            Expect(Modal=="card" && Selected.IsValid(),TEXT("cartridge details"));
+            Probe(); Press(EKeys::Escape); break;
+        case 6: Expect(Modal.IsNone(),TEXT("Escape closes details")); Click("stash"); break;
+        case 7:
+            Expect(bStash && G.StorageStash.Num()==1,TEXT("storage"));
+            Probe("card"); Click("bag"); break;
+        case 8: Click("settings");break;
+        case 9: Expect(bSettings,TEXT("settings")); Probe("done"); Press(EKeys::Escape); break;
+        case 10:
+            Expect(!bSettings,TEXT("Escape closes settings"));
+            Press(EKeys::L); Probe("lever");
+            Expect(LeverFocused(),TEXT("secondary click keeps lever focus")); Press(EKeys::Escape); break;
+        case 11:
+            Press(EKeys::SpaceBar);
+            Expect(!LeverFocused() && G.RunSpins==0 && Modal.IsNone(),TEXT("no global spin"));
+            Press(EKeys::Escape);break;
+        case 12:
+            Expect(Modal=="quit",TEXT("Escape opens quit confirmation"));
+            Probe("exit"); if (!SessionErrors) Press(EKeys::Escape);break;
+        case 13:
+            Expect(Modal.IsNone(),TEXT("Escape cancels quit")); Click("menu"); Probe(); break;
+        case 14:
+            Expect(G.bAtMenu && G.SavedRun,TEXT("explicit menu saves"));
+            Click("resume"); break;
+        case 15:
+            Expect(CanPull() && G.ActiveBag.Num()==4,TEXT("resume cabinet"));
+            Click("lever");
+            Expect(G.Phase==Phase::Spinning && G.RunSpins==1,TEXT("spinning")); Probe(); break;
+        case 16:
+            Expect(G.Phase==Phase::Nudging,TEXT("nudging")); Probe("settle");Click("up"); break;
+        case 17:
+            Expect(G.NudgesLeft==3 && G.CanSettle(),TEXT("left nudge"));
+            Probe(); Click("settle");
+            Expect(G.Phase==Phase::Scoring,TEXT("scoring")); Probe(); break;
+        case 18:
+            Expect(G.RunSpins==1 && G.ScoredSpinsThisRound==1 && !G.Settle(),TEXT("one settlement"));
+            Probe(); G.Gold=100; Expect(Visit(Node::Shop),TEXT("shop setup"));break;
+        case 19:
+            Probe("buy"); Expect(Visit(Node::Event),TEXT("event setup"));break;
+        case 20: Probe("station"); Click("station"); break;
+        case 21:
+            Expect(Modal=="facility" || Modal=="station",TEXT("event modal")); Probe();
+            Press(EKeys::Escape);break;
+        case 22: Expect(Modal.IsNone() && Visit(Node::Workshop),TEXT("workshop setup"));break;
+        case 23: Probe("reels"); Click("reels"); break;
+        case 24: Expect(Modal=="reels",TEXT("reel editor")); Probe(); Press(EKeys::Escape); break;
+        case 25: Expect(Modal.IsNone(),TEXT("closed editor")); Click("menu");break;
+        case 26: Expect(G.bAtMenu,TEXT("return to title")); Click("quit"); break;
+        case 27:
+            Expect(Modal=="quit",TEXT("explicit quit prompt")); Probe("exit");
+            if (!SessionErrors) Shot(TEXT("PointerProofPass"));
+            break;
+        case 28: Click("exit");break;
+        default: Expect(false,TEXT("confirmed exit failed"));Finish();break;
+        }
+        return;
+    }
     if (SessionMode=="RapidProof" || SessionMode=="RapidRead")
     {
         auto& Settings=*G.Settings;
@@ -919,20 +1058,6 @@ void USlatroHUDWidget::TestSession()
     {
         using K=ESlatroGear;
         using Node=ESlatroMapNodeType;
-        auto Visit=[&](Node Type)
-        {
-            for (int32 Seed=1;Seed<=200;++Seed)
-            {
-                G.Route.Generate(Seed);
-                const int32 Id=G.Route.Nodes.IndexOfByPredicate([&](const auto& N){return N.Type==Type;});
-                if (Id<0) continue;
-                G.Route.TraceTo(Id); G.Route.Path.Pop(); G.Route.Current=G.Route.Path.Last();
-                G.Phase=Phase::MapSelect;
-                G.Dice.Initialize(27);
-                return G.EnterNode(Id);
-            }
-            return false;
-        };
         if (SessionMode=="GearForge")
         {
             switch (SessionStep++)

@@ -1,4 +1,5 @@
 # Run after Scripts\Build.cmd package. Keep the audio device enabled for CycleBoss.
+param([switch]$PointerOnly)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $exe = Join-Path $root 'Builds\Windows\SLATRO.exe'
@@ -18,6 +19,11 @@ function Invoke-SlatroProof([string]$mode, [int]$height) {
     if ($mode -eq 'ScoreProof') { $options += @('-SlatroTest', '-SlatroScoreProof', '-nosound') }
     elseif ($mode -eq 'BayProof') { $options += @('-SlatroTest', '-SlatroBayProof', '-nosound') }
     else { $options += @('-SlatroSessionQA', "-SessionMode=$mode") }
+    if ($mode -eq 'PointerProof') {
+        # Use a native window. The null window in the offscreen renderer always reports fullscreen.
+        $options = @($options | Where-Object { $_ -ne '-RenderOffscreen' })
+        if ($height -eq 1080) { $options[0] = '-fullscreen' }
+    }
     $start = Get-Date
     $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) -ArgumentList $options -WindowStyle Hidden -Wait -PassThru
     if ($process.ExitCode) { throw "$mode exited with code $($process.ExitCode)" }
@@ -25,7 +31,18 @@ function Invoke-SlatroProof([string]$mode, [int]$height) {
     $files | Copy-Item -Destination $dest
     if ($files.Name -notcontains "${mode}Pass.png" -or $files.Name -contains "${mode}Fail.png" -or
        ($mode -eq 'ScoreProof' -and $files.Name -notcontains 'ScoreRetry.png')) { throw "$mode $height failed. See $dest" }
+    if ($mode -eq 'PointerProof') {
+        $actual = @($files.Name | Where-Object { $_ -match '^Pointer(Windowed|Borderless|Fullscreen)\.png$' })
+        if ($actual.Count -ne 1 -or (($height -eq 720) -ne ($actual[0] -eq 'PointerWindowed.png'))) {
+            throw "Unexpected window mode $actual for $height"
+        }
+        Write-Output "Native window $actual"
+    }
     Write-Output "PASS $mode $height"
+}
+if ($PointerOnly) {
+    foreach ($height in 720,1080) { Invoke-SlatroProof 'PointerProof' $height }
+    return
 }
 # The four sessions share only this run's QA slots. Each opens a new game process.
 foreach ($mode in 'CycleBoss','CycleEvents','CycleOver','CycleCheck') { Invoke-SlatroProof $mode 720 }
