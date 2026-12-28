@@ -359,7 +359,7 @@ void USlatroGameSubsystem::StartNewRun()
     Cleared=ExtraChips=ExtraMult=0;
     AltarUseCount=Payout=Cursor=0;
     bDismantled=bOverkill=false;
-    OwnedTickets.Reset(); OwnedVouchers.Reset(); ActiveBag.Reset(); StorageStash.Reset();
+    OwnedTickets.Reset(); OwnedVouchers.Reset(); ActiveBag.Reset(); BaySlots.Reset(); StorageStash.Reset();
     ComboLevels.Reset(); JokerUpgradePurchases.Reset();
     ActiveEventStations.Reset(); StationStock.Reset(); bLegacyGear=false; Offers.Reset();
     for (FName Id: ComboOrder) ComboLevels.Add(Id,1);

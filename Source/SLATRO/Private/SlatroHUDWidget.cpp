@@ -102,6 +102,8 @@ TSharedRef<SWidget> USlatroHUDWidget::RebuildWidget()
 
 void USlatroHUDWidget::ReleaseSlateResources(bool bReleaseChildren)
 {
+    CancelCardPress();
+    Glide={};
     Super::ReleaseSlateResources(bReleaseChildren);
     LeverKey.Reset();
 }
@@ -134,7 +136,7 @@ void USlatroHUDWidget::SeatCartridge(FGuid Id)
     const int32 BayIndex=Game->ActiveBag.IndexOfByPredicate([Id](const auto& Item){return Item.InstanceUid==Id;});
     if(BayIndex==INDEX_NONE) return;
     bStash=false;
-    Page=BayIndex/5;
+    Page=Game->BaySlot(BayIndex)/FSlatroBayLayout::PerPage;
     SeatedCartridge=Id;
     SeatStart=GetWorld()->GetTimeSeconds();
     // The ratchet click already follows the machine sound class and mute control.
@@ -165,6 +167,7 @@ FSlateFontInfo USlatroHUDWidget::InterfaceStyle(float Points, bool bBold) const
 void USlatroHUDWidget::NativeConstruct()
 {
     Super::NativeConstruct();
+    FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this,&USlatroHUDWidget::ApplicationActive);
     Game=GetGameInstance()->GetSubsystem<USlatroGameSubsystem>();
     FX=GetGameInstance()->GetSubsystem<USlatroAudioFXSubsystem>();
     FX->LoadEffects();
@@ -213,6 +216,8 @@ void USlatroHUDWidget::NativeConstruct()
 
 void USlatroHUDWidget::ResetSelection()
 {
+    CancelCardPress();
+    Glide={};
     Selected.Invalidate(); Second.Invalidate(); bSwapping=false;
     Modal=StationId=NAME_None; Page=0; StationPlan={};
     WildReel=GearSwapFrom=INDEX_NONE;
@@ -285,6 +290,13 @@ void USlatroHUDWidget::NativeTick(const FGeometry& Geometry,float Delta)
 {
     Super::NativeTick(Geometry,Delta);
     if (!Game || !FX) return;
+    if (Drag.Active() && !DragValid(Geometry)) CancelCardPress();
+    if (Drag.bMoving && Drag.PageHover>=0 && Clock-Drag.PageHover>=.45f)
+    {
+        Page=(Page+1)%FSlatroBayLayout{Drag.Capacity}.Pages();
+        Drag.PageHover=-1;
+        Drag.Target.Index=INDEX_NONE;
+    }
     if(LeverFocused() && !CanPull()) SetKeyboardFocus();
     SyncPanels();
     if(bQuitAfterWrite && !Game->Writing())
@@ -432,6 +444,7 @@ void USlatroHUDWidget::Back()
 void USlatroHUDWidget::Act(FName Action,int32 Index)
 {
     if (!Game) return;
+    if (Drag.Active()) CancelCardPress();
     auto& G=*Game;
     if(G.Busy() || bQuitAfterWrite) return;
     if (Modal=="facility" && Action!="close")
@@ -439,10 +452,10 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
         auto& P=StationPlan;
         if (Action=="commitstation")
         {
-            const int32 Before=G.ActiveBag.Num();
+            const int32 Before=G.ActiveBag.Num(), Hole=G.FirstFreeBay();
             if (G.ApplyStation(StationId,P))
             {
-                if (G.ActiveBag.Num()>Before) SeatCartridge(G.ActiveBag.Last().InstanceUid);
+                if (G.ActiveBag.Num()>Before) SeatCartridge(G.ActiveBag[Hole].InstanceUid);
                 ResetSelection();
                 FX->Play(Sfx::Buy);
             }
@@ -689,11 +702,11 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
     if (Action=="buy")
     {
         const bool Dupe=Index<5 && G.Offers.IsValidIndex(Index) && G.UpgradeLevel(G.Offers[Index])>0;
-        const int Before=G.ActiveBag.Num();
+        const int Before=G.ActiveBag.Num(), Hole=G.FirstFreeBay();
         if (G.Buy(Index))
         {
             FX->Play(Dupe?Sfx::DuplicateMerge:Sfx::Buy);
-            if(G.ActiveBag.Num()>Before) SeatCartridge(G.ActiveBag.Last().InstanceUid);
+            if(G.ActiveBag.Num()>Before) SeatCartridge(G.ActiveBag[Hole].InstanceUid);
         }
         return;
     }
@@ -780,10 +793,10 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
     }
     if (Action=="choice" && Modal=="station")
     {
-        const int32 Before=G.ActiveBag.Num();
+        const int32 Before=G.ActiveBag.Num(), Hole=G.FirstFreeBay();
         if (G.ChooseEvent(StationId,Index,Selected))
         {
-            if (G.ActiveBag.Num()>Before) SeatCartridge(G.ActiveBag.Last().InstanceUid);
+            if (G.ActiveBag.Num()>Before) SeatCartridge(G.ActiveBag[Hole].InstanceUid);
             FX->Play(Index==2?Sfx::UIClick:StationId=="overclock_bench"?Sfx::UpgradeAltar:Sfx::CashIn);
             ResetSelection();
         }
@@ -839,6 +852,11 @@ void USlatroHUDWidget::NativeOnMouseLeave(const FPointerEvent& Event)
 
 FReply USlatroHUDWidget::NativeOnMouseMove(const FGeometry& Geo,const FPointerEvent& Event)
 {
+    if (Drag.Active())
+    {
+        if (Drag.Owns(Event) && Event.IsMouseButtonDown(EKeys::LeftMouseButton)) TrackCard(Geo,Event);
+        return FReply::Handled();
+    }
     MoveMouse(Geo,Event);
     if(bSettings && Modal.IsNone() && Event.IsMouseButtonDown(EKeys::LeftMouseButton))
         for(const auto& H:Hits) if(H.Action=="volume" && H.Rect.ContainsPoint(Mouse)) { Act("volume",H.Index); break; }
@@ -846,10 +864,26 @@ FReply USlatroHUDWidget::NativeOnMouseMove(const FGeometry& Geo,const FPointerEv
 }
 FReply USlatroHUDWidget::NativeOnMouseButtonDown(const FGeometry& Geo,const FPointerEvent& Event)
 {
+    if (Drag.Active()) return FReply::Handled();
     MoveMouse(Geo,Event);
     // Only the button that caused this event may activate a cabinet control.
     // In particular, holding left while pressing another button is not a second click.
     if (Event.GetEffectingButton()==EKeys::LeftMouseButton)
+    {
+        // Another drop may have completed since the last paint. Resolve the
+        // current socket from the model instead of using a stale draw index.
+        if (CanDragCard())
+        {
+            const FSlatroBayLayout Layout{Game->MaxBagSlots};
+            const int32 SocketIndex=Layout.At(FMath::Clamp(Page,0,Layout.Pages()-1),Mouse);
+            if (SocketIndex!=INDEX_NONE)
+            {
+                const int32 Order=Game->BayOrder(SocketIndex);
+                if (Order==INDEX_NONE) return FReply::Handled();
+                BeginCardPress(Order,Geo,Event);
+                return FReply::Handled().SetUserFocus(TakeWidget(),EFocusCause::Mouse).CaptureMouse(TakeWidget());
+            }
+        }
         for (int i=Hits.Num()-1;i>=0;--i)
             if (Hits[i].Rect.ContainsPoint(Mouse))
             {
@@ -857,6 +891,7 @@ FReply USlatroHUDWidget::NativeOnMouseButtonDown(const FGeometry& Geo,const FPoi
                 else Act(Hits[i].Action,Hits[i].Index);
                 break;
             }
+    }
     FReply Reply=FReply::Handled();
     if (Event.GetEffectingButton()!=EKeys::RightMouseButton)
         Reply.SetUserFocus(TakeWidget(),EFocusCause::Mouse);
@@ -866,6 +901,11 @@ FReply USlatroHUDWidget::NativeOnKeyDown(const FGeometry& Geo,const FKeyEvent& E
 {
     if (Event.IsRepeat() || !Game) return FReply::Handled();
     FKey K=Event.GetKey();
+    if (Drag.Active())
+    {
+        if (K==EKeys::Escape) CancelCardPress(true);
+        return FReply::Handled();
+    }
     if(Game->Busy() || bQuitAfterWrite) return FReply::Handled();
     if (K==EKeys::Escape) Back();
     else if (!Modal.IsNone() || bSwapping)

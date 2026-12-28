@@ -15,6 +15,14 @@ class USlatroUserSettings;
 class UTexture2D;
 struct FSlatroScoreContext;
 
+enum class ESlatroCardContainer : uint8 { Equipped, Stash };
+
+struct FSlatroCardSlot
+{
+    ESlatroCardContainer Container=ESlatroCardContainer::Equipped;
+    int32 Index=INDEX_NONE;
+};
+
 UCLASS()
 class SLATRO_API USlatroSaveGame : public USaveGame
 {
@@ -65,6 +73,7 @@ public:
     bool LoadCatalog();
 #if WITH_EDITOR
     bool CheckExpansion();
+    bool CheckBayOrder();
     bool CheckMachine();
     bool CheckGears();
     bool CheckDrive();
@@ -123,6 +132,13 @@ public:
     UPROPERTY(BlueprintReadOnly) int32 MaxBagSlots = 4;
     UPROPERTY(BlueprintReadOnly) int32 MaxStashSlots = 4;
     UPROPERTY(BlueprintReadOnly) TArray<FJokerCardInstance> ActiveBag;
+    // ActiveBag stays dense and in firing order. Empty mapping means slots 0..N-1.
+    TArray<int32> BaySlots;
+    int32 BaySlot(int32 Order) const;
+    int32 BayOrder(int32 Slot) const;
+    int32 FirstFreeBay() const;
+    bool CanMoveCard(FGuid Id,FSlatroCardSlot From,FSlatroCardSlot To) const;
+    bool MoveCard(FGuid Id,FSlatroCardSlot From,FSlatroCardSlot To);
     UPROPERTY(BlueprintReadOnly) TArray<FJokerCardInstance> StorageStash;
     UPROPERTY(BlueprintReadOnly) TArray<FName> OwnedTickets;
     UPROPERTY(BlueprintReadOnly) TSet<FName> OwnedVouchers;
@@ -316,6 +332,7 @@ public:
 private:
     friend class USlatroHUDWidget;
     friend class FSlatroMachine;
+    void InsertEquipped(FJokerCardInstance&& Card);
     bool UpgradeEventCell(FName Station,int32 Reel,int32 Index,FName EnhancementId);
     void VisitAbilities(TFunctionRef<void(const FSlatroTrigger&)> Accept);
     void CommitCell(ESlatroCause Cause,int32 Reel,int32 Index,const FReelCell& Before,

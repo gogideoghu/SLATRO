@@ -7,6 +7,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet/GameplayStatics.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "Input/HittestGrid.h"
 #include "UnrealClient.h"
 #include "UnrealEngine.h"
@@ -166,6 +167,125 @@ namespace SlatroRunTest
 }
 
 #if WITH_EDITOR
+bool USlatroGameSubsystem::CheckBayOrder()
+{
+    if (!bNoSave || GetWorld()) return false;
+    using Container=ESlatroCardContainer;
+    using Stage=ESlatroGamePhase;
+    auto Bay=[](int32 Slot){ return FSlatroCardSlot{Container::Equipped,Slot}; };
+    auto At=[&](int32 Slot)
+    {
+        const int32 Order=BayOrder(Slot);
+        return ActiveBag.IsValidIndex(Order)?ActiveBag[Order].InstanceUid:FGuid{};
+    };
+    int32 Count=0,Errors=0;
+    auto Verify=[&](bool Ok,const TCHAR* What)
+    {
+        ++Count;
+        if (!Ok) {++Errors; UE_LOG(LogTemp,Error,TEXT("SLATRO bay failed %s"),What);}
+    };
+    auto Reset=[&]()
+    {
+        Dice.Initialize(104);
+        BeginRun();
+        EnterNode(0);
+    };
+    Reset();
+    const FGuid A=AddCard("classic"),B=AddCard("compound_wizard"),C=AddCard("blueprint");
+    auto& Wizard=ActiveBag[1];
+    Wizard.Abilities.Add(CreateJokerInstance("chip_starter").Abilities[0]);
+    Wizard.Abilities[0].Level=4;
+    Wizard.Abilities[0].StoredMult=7.625;
+    Wizard.Abilities[0].Learned.Add(ComboOrder[0]);
+    Wizard.UpgradeCount=3;
+    Wizard.bIsCursed=true;
+    auto Intact=[&]()
+    {
+        const auto* Found=FindCard(B);
+        return Found && Found->UpgradeCount==3 && Found->bIsCursed && Found->Abilities.Num()==2 &&
+            Found->Abilities[1].JokerId=="chip_starter" && Found->Abilities[0].Level==4 &&
+            Found->Abilities[0].StoredMult==7.625 && Found->Abilities[0].Learned.Contains(ComboOrder[0]);
+    };
+    auto Reload=[&](int32 Version)
+    {
+        auto* Snapshot=NewObject<USlatroRunSaveGame>();
+        Snapshot->Capture(*this);
+        Snapshot->Version=Version;
+        TArray<uint8> Bytes;
+        if (!UGameplayStatics::SaveGameToMemory(Snapshot,Bytes)) return false;
+        SavedRun=Cast<USlatroRunSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes));
+        bAtMenu=true;
+        return ResumeRun();
+    };
+    Verify(Reload(12) && BaySlots.IsEmpty() && At(0)==A && At(1)==B && Intact(),TEXT("v12 compact"));
+    Verify(!MoveCard(B,Bay(0),Bay(1)) && !MoveCard(A,Bay(0),Bay(0)) && !MoveCard(A,Bay(0),Bay(4)) &&
+        !MoveCard(A,Bay(0),{Container::Stash,0}),TEXT("stale, same, invalid and stash"));
+    Verify(MoveCard(B,Bay(1),Bay(3)) && At(0)==A && !At(1).IsValid() && At(2)==C && At(3)==B &&
+        Intact(),TEXT("empty socket keeps other positions"));
+    Verify(Reload(USlatroRunSaveGame::CurrentVersion) && At(0)==A && !At(1).IsValid() && At(2)==C &&
+        At(3)==B && Intact(),TEXT("sparse round trip"));
+    auto* Invalid=NewObject<USlatroRunSaveGame>();
+    Invalid->Capture(*this);
+    Invalid->BaySlots={0,2,2};
+    Verify(!Invalid->CanRestore(*this),TEXT("duplicate socket"));
+    Invalid->BaySlots={0,2,4};
+    Verify(!Invalid->CanRestore(*this),TEXT("out of range socket"));
+    Invalid->BaySlots={2,0,1};
+    Verify(!Invalid->CanRestore(*this),TEXT("unordered sockets"));
+    auto Copied=[&]()
+    {
+        TArray<FName> Result;
+        VisitAbilities([&](const FSlatroTrigger& T){ if (T.Source.Copied()) Result.Add(T.Source.Id); });
+        return Result;
+    };
+    Verify(Copied()==TArray<FName>{"compound_wizard","chip_starter"},TEXT("copy both fused circuits"));
+    Verify(MoveCard(A,Bay(0),Bay(3)) && Copied()==TArray<FName>{"classic"} && At(0)==B && At(3)==A &&
+        Intact(),TEXT("retarget copy on swap"));
+    Verify(MoveCard(C,Bay(2),Bay(3)) && Copied().IsEmpty(),TEXT("no card to right"));
+    Verify(MoveCard(B,Bay(0),Bay(1)) && At(1)==B && !At(0).IsValid(),TEXT("hole before first card"));
+    const FGuid D=AddCard("seven_chip");
+    Verify(D.IsValid() && At(0)==D && At(1)==B && At(2)==A && At(3)==C && BaySlots.IsEmpty(),TEXT("acquire into hole"));
+    Verify(MoveJokerBetweenBagAndStash(A) && MoveCard(B,Bay(1),Bay(3)) && MoveJokerBetweenBagAndStash(A) &&
+        At(1)==A && At(3)==B && Intact(),TEXT("existing storage commands"));
+    for (const auto Locked:{Stage::Spinning,Stage::Scoring,Stage::GameOver})
+    {
+        Phase=Locked;
+        Verify(!MoveCard(B,Bay(3),Bay(1)) && !ReorderActiveBag(0,3) && At(3)==B,TEXT("phase lock"));
+    }
+    Reset();
+    MaxBagSlots=8;
+    TArray<FGuid> Expected;
+    Expected.SetNum(8);
+    for (int32 I=0;I<5;++I) Expected[I]=AddCard("classic");
+    FRandomStream Moves(551);
+    for (int32 I=0;I<512;++I)
+    {
+        const int32 From=Moves.RandRange(0,7),To=Moves.RandRange(0,7);
+        const bool Valid=Expected[From].IsValid() && From!=To;
+        const bool Moved=MoveCard(Expected[From],Bay(From),Bay(To));
+        if (Valid) Expected.Swap(From,To);
+        bool Same=ActiveBag.Num()==5 && Moved==Valid;
+        for (int32 K=0;K<8;++K) Same&=At(K)==Expected[K];
+        Verify(Same,TEXT("mixed sparse moves across pages"));
+    }
+    auto Score=[&](bool SwapOrder)
+    {
+        Reset();
+        const FGuid Add=AddCard("classic");
+        AddCard("no_nudge_zen");
+        if (SwapOrder) Verify(MoveCard(Add,Bay(0),Bay(1)),TEXT("swap add and multiply"));
+        ReelIndices.Init(0,5);
+        for (auto& Strip:ReelStrips) Strip[0].SymbolId="lemon";
+        BuildQueue();
+        return Queue.Last().Mult;
+    };
+    const double First=Score(false),Second=Score(true);
+    Verify(First>Second,TEXT("multiply after addition changes settlement"));
+    UE_LOG(LogTemp,Display,TEXT("SLATRO bay checks %d errors %d; add-first %.3f multiply-first %.3f"),Count,Errors,First,Second);
+    Reset();
+    return Errors==0;
+}
+
 // Repeat identical stops and investments with the same abilities in one or two slots.
 bool USlatroGameSubsystem::CheckExpansion()
 {
@@ -607,6 +727,172 @@ void USlatroHUDWidget::TestSession()
         }
         return false;
     };
+    if (SessionMode=="DragWrite" || SessionMode=="DragRead")
+    {
+        if (SessionErrors) {Finish();return;}
+        const auto& Geo=GetCachedGeometry();
+        const FVector2f Size=Geo.GetLocalSize();
+        const float Scale=CabinetScale(Size);
+        auto Window=App.FindWidgetWindow(TakeWidget());
+        if (!Window) {Expect(false,TEXT("drag window")); Finish();return;}
+        const FSlatroBayLayout Layout{G.MaxBagSlots};
+        auto Center=[&](int32 Index){return FVector2f(Layout.Socket(Index).GetCenter());};
+        auto IdAt=[&](int32 Index)
+        {
+            const int32 Order=G.BayOrder(Index);
+            return G.ActiveBag.IsValidIndex(Order)?G.ActiveBag[Order].InstanceUid:FGuid{};
+        };
+        enum class Input { Down,Move,Up,RightDown,RightUp,Double };
+        auto Send=[&](FVector2f At,Input Kind)
+        {
+            const auto Screen=[&](FVector2f P){return FVector2f(Geo.LocalToAbsolute((Size-FVector2f(1920,1080)*Scale)*.5f+P*Scale));};
+            const auto Point=Screen(At);
+            auto Items=Window->GetHittestGrid().GetBubblePath(Point,0.f,false,0);
+            FWidgetPath Path(Items);
+            const bool Right=Kind==Input::RightDown || Kind==Input::RightUp;
+            TSet<FKey> Buttons;
+            if (Kind!=Input::Up) Buttons.Add(EKeys::LeftMouseButton);
+            if (Kind==Input::RightDown) Buttons.Add(EKeys::RightMouseButton);
+            const FKey Button=Kind==Input::Move?EKeys::Invalid:Right?EKeys::RightMouseButton:EKeys::LeftMouseButton;
+            const FPointerEvent E(FSlateApplication::CursorPointerIndex,Point,Screen(Mouse),Buttons,Button,0,FModifierKeysState());
+            if (Kind==Input::Double) App.RoutePointerDoubleClickEvent(Path,E);
+            else if (Kind==Input::Move) App.RoutePointerMoveEvent(Path,E,false);
+            else if (Kind==Input::Down || Kind==Input::RightDown) App.RoutePointerDownEvent(Path,E);
+            else App.RoutePointerUpEvent(Path,E);
+        };
+        auto Start=[&](int32 From,FVector2f End)
+        {
+            Send(Center(From),Input::Down);
+            Send(End,Input::Move);
+        };
+        auto Drop=[&](int32 From,int32 To)
+        {
+            Start(From,Center(To));
+            Send(Center(To),Input::Up);
+        };
+        auto Escape=[&]()
+        {
+            FKeyEvent E(EKeys::Escape,FModifierKeysState(),0,false,0,0);
+            App.ProcessKeyDownEvent(E);
+            App.ProcessKeyUpEvent(E);
+        };
+        if (SessionMode=="DragRead")
+        {
+            switch (SessionStep++)
+            {
+            case 0: Expect(G.bAtMenu && G.SavedRun && G.SavedRun->Version==13,TEXT("disk snapshot")); break;
+            case 1: Click("resume"); break;
+            case 2:
+                Expect(G.Phase==Phase::Ready && G.ActiveBag.Num()==3 && G.BaySlots==TArray<int32>{1,2,5} &&
+                    G.ActiveBag[0].Abilities[0].JokerId=="blueprint" && G.ActiveBag[1].IsFused() &&
+                    G.ActiveBag[1].Abilities[0].Level==3 && G.ActiveBag[1].Abilities[0].StoredMult==3.25 &&
+                    G.ActiveBag[2].Abilities[0].JokerId=="classic",TEXT("reopened layout and growth"));
+                Shot(TEXT("DragRestored")); break;
+            case 3:
+                Click("lever"); Drop(1,2);
+                Expect(!Drag.Active() && G.Phase==Phase::Spinning && G.RunSpins==1 &&
+                    G.ActiveBag[0].Abilities[0].JokerId=="blueprint",TEXT("spin locks drag"));break;
+            case 4:
+                Expect(G.Phase==Phase::Nudging,TEXT("stops"));
+                Drop(1,2);
+                Expect(G.ActiveBag[0].IsFused(),TEXT("nudge window permits swap"));
+                Drop(2,1);break;
+            case 5:
+                Click("settle"); Drop(1,2);
+                Expect(!Drag.Active() && G.Phase==Phase::Scoring && G.ActiveBag[0].Abilities[0].JokerId=="blueprint" &&
+                    G.Queue.ContainsByPredicate([](const auto& Step){return Step.JokerIndex==0 && Step.Caption.StartsWith(TEXT("복사"));}),
+                    TEXT("score locked with copied circuit first"));break;
+            default: Expect(G.RunSpins==1 && !G.Settle(),TEXT("no repeated settlement")); Finish();break;
+            }
+            return;
+        }
+        switch (SessionStep++)
+        {
+        case 0: if (G.bHasSlot) G.DeleteRun(); break;
+        case 1: Click("play");break;
+        case 2: Click("node");break;
+        case 3:
+            G.MaxBagSlots=6;
+            G.AddCard("classic");
+            G.AddCard("compound_wizard");
+            G.AddCard("blueprint");
+            G.ActiveBag[1].Abilities[0].Level=3;
+            G.ActiveBag[1].Abilities[0].StoredMult=3.25;
+            G.ActiveBag[1].Abilities.Add(G.CreateJokerInstance("chip_starter").Abilities[0]);
+            break;
+        case 4:
+            Send(Center(0),Input::Down);
+            Send(Center(0)+FVector2f(1,0),Input::Move);
+            Expect(Drag.Active() && !Drag.bMoving && Modal.IsNone(),TEXT("below drag threshold"));
+            Send(Center(0),Input::Up);
+            Expect(Modal=="card" && Selected==IdAt(0),TEXT("short click still opens details"));break;
+        case 5: Escape();break;
+        case 6:
+            Start(0,Center(1)+FVector2f(-40,54));
+            Expect(Drag.bMoving && Drag.Target.Index==1 && IdAt(0)==Drag.Card && G.BaySlots.IsEmpty(),TEXT("drag is only a preview"));
+            Send(Center(1),Input::RightDown); Send(Center(1),Input::RightUp);
+            Expect(Drag.bMoving && Modal.IsNone() && IdAt(0)==Drag.Card,TEXT("right button inert"));
+            Shot(TEXT("DragSwap"));break;
+        case 7:
+            Send(Center(1),Input::Up);
+            Expect(!Drag.Active() && G.ActiveBag[0].IsFused() && G.ActiveBag[1].Abilities[0].JokerId=="classic",
+                TEXT("occupied swap"));break;
+        case 8:
+        {
+            const FGuid First=IdAt(0);
+            const FVector2f Outside(617,460);
+            Start(0,Outside); Send(Outside,Input::Up);
+            Expect(!Drag.Active() && IdAt(0)==First && Glide.Card==First,TEXT("outside returns"));
+            Start(0,Center(1)); Send(Center(0),Input::Up);
+            Expect(!Drag.Active() && IdAt(0)==First && Modal.IsNone(),TEXT("same slot release"));
+            Start(0,Center(2)); Escape(); Send(Center(2),Input::Up);
+            Expect(!Drag.Active() && IdAt(0)==First && Modal.IsNone(),TEXT("escape cancels without back"));
+            Start(0,Center(1)); ApplicationActive(false); Send(Center(1),Input::Up);
+            Expect(!Drag.Active() && IdAt(0)==First,TEXT("deactivation cancels"));
+            Start(0,Center(1)); App.GetUser(0)->ReleaseCursorCapture(); Send(Center(1),Input::Up);
+            Expect(!Drag.Active() && IdAt(0)==First,TEXT("capture loss cancels"));
+            Start(0,Center(1));
+            Expect(!DragValid(Geo.MakeChild(Size*.5f,FSlateLayoutTransform(2.f))),TEXT("DPI invalidates geometry"));
+            CancelCardPress(); Send(Center(1),Input::Up);
+            Start(0,Center(1)); Act("settings"); Send(Center(1),Input::Up);
+            Expect(!Drag.Active() && IdAt(0)==First && bSettings,TEXT("screen change cancels"));
+            break;
+        }
+        case 9: Escape();break;
+        case 10:
+        {
+            const FGuid First=IdAt(0);
+            Start(0,Center(3)+FVector2f(-38,61));
+            Expect(Drag.Target.Index==3 && First==IdAt(0) && !IdAt(3).IsValid(),TEXT("empty preview"));
+            Shot(TEXT("DragEmpty"));break;
+        }
+        case 11:
+        {
+            const FGuid First=IdAt(0);
+            Send(Center(3),Input::Up);
+            Expect(!IdAt(0).IsValid() && IdAt(3)==First && G.ActiveBag.Num()==3,TEXT("exact empty destination"));
+            Send(Center(3),Input::Double);
+            Send(Center(4),Input::Move); Send(Center(4),Input::Up);
+            Expect(IdAt(4)==First,TEXT("Windows double-click re-grab"));
+            Drop(4,2); Drop(4,1);
+            Expect(IdAt(2)==First && G.ActiveBag[0].Abilities[0].JokerId=="blueprint" &&
+                G.ActiveBag[2].Abilities[0].JokerId=="classic",TEXT("rapid re-grab without repaint"));
+            break;
+        }
+        case 12: Start(4,FVector2f(1480,230));break;
+        case 13: break;
+        case 14:
+            Expect(Page==1 && Drag.bMoving,TEXT("hover next page"));
+            Send(Center(5),Input::Move); Send(Center(5),Input::Up);
+            Expect(IdAt(5).IsValid() && !IdAt(4).IsValid() && G.ActiveBag.Num()==3,TEXT("second page drop"));
+            break;
+        default:
+            Expect(G.SavedRun && G.SavedRun->BaySlots==TArray<int32>{1,2,5} &&
+                G.SavedRun->ActiveBag.Num()==3 && G.SavedRun->ActiveBag[1].InstanceUid==IdAt(2),
+                TEXT("latest async snapshot without manual save")); Finish();break;
+        }
+        return;
+    }
     if (SessionMode=="PointerProof")
     {
         using Node=ESlatroMapNodeType;

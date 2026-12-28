@@ -41,6 +41,51 @@ struct FSlatroHit
     int32 Index;
 };
 
+// The tray is a single painted Slate surface, with no per-card UWidget.
+// Use the same cabinet coordinates for paint, hit testing and capture.
+struct FSlatroBayLayout
+{
+    static constexpr int32 PerPage=5;
+    int32 Capacity;
+    int32 Pages() const { return (Capacity+PerPage-1)/PerPage; }
+    float Pitch() const { return Pages()>1?135.f:720.f/FMath::Max(1,Capacity); }
+    FSlateRect Socket(int32 Slot) const
+    {
+        const float X=786+Pitch()*(Slot%PerPage);
+        return FSlateRect(X,161,X+Pitch()-14,304);
+    }
+    int32 At(int32 Page,FVector2f Point) const
+    {
+        const int32 Start=Page*PerPage;
+        for (int32 I=Start;I<FMath::Min(Capacity,Start+PerPage);++I)
+            if (Socket(I).ContainsPoint(Point)) return I;
+        return INDEX_NONE;
+    }
+};
+
+struct FSlatroCardDrag
+{
+    FGuid Session, Card;
+    FSlatroCardSlot From, Target;
+    int32 User=0, Capacity=0, StartPage=0;
+    uint32 Pointer=0;
+    ESlatroGamePhase Phase=ESlatroGamePhase::Ready;
+    TArray<FGuid> Order;
+    TArray<int32> Slots;
+    FVector2f Press{}, Grab{}, Size{};
+    float Scale=1, PageHover=-1;
+    bool bMoving=false;
+    bool Active() const { return Session.IsValid(); }
+    bool Owns(const FPointerEvent& E) const { return int32(E.GetUserIndex())==User && E.GetPointerIndex()==Pointer; }
+};
+
+struct FSlatroCardGlide
+{
+    FGuid Card, Other;
+    FVector2f Start{}, OtherStart{};
+    float Time=-1;
+};
+
 UCLASS(Blueprintable)
 class SLATRO_API USlatroHUDWidget : public UUserWidget
 {
@@ -72,6 +117,9 @@ public:
     mutable TArray<FSlatroHit> Hits;
     FVector2f Mouse={-100,-100};
     FGuid Selected, Second;
+    FSlatroCardDrag Drag;
+    FSlatroCardGlide Glide;
+    float GlideProgress() const;
     FName Modal, StationId;
     FSlatroStationPlan StationPlan;
     int32 WildReel=INDEX_NONE, WildPulseReel=INDEX_NONE;
@@ -104,12 +152,17 @@ public:
     int32 CurrentBackground=INDEX_NONE;
     FLinearColor CurrentA,CurrentB,TargetA,TargetB;
     virtual void NativeConstruct() override;
+    virtual void NativeDestruct() override;
     virtual TSharedRef<SWidget> RebuildWidget() override;
     virtual void NativeTick(const FGeometry& Geometry,float Delta) override;
     virtual int32 NativePaint(const FPaintArgs& Args,const FGeometry& Geo,const FSlateRect& Bounds,FSlateWindowElementList& Out,int32 Layer,const FWidgetStyle& Style,bool bEnabled) const override;
     virtual void NativeOnMouseLeave(const FPointerEvent& Event) override;
     virtual FReply NativeOnMouseMove(const FGeometry& Geo,const FPointerEvent& Event) override;
     virtual FReply NativeOnMouseButtonDown(const FGeometry& Geo,const FPointerEvent& Event) override;
+    virtual FReply NativeOnMouseButtonDoubleClick(const FGeometry& Geo,const FPointerEvent& Event) override;
+    virtual FReply NativeOnMouseButtonUp(const FGeometry& Geo,const FPointerEvent& Event) override;
+    virtual void NativeOnMouseCaptureLost(const FCaptureLostEvent& Event) override;
+    virtual void NativeOnFocusLost(const FFocusEvent& Event) override;
     virtual FReply NativeOnKeyDown(const FGeometry& Geo,const FKeyEvent& Event) override;
     void Act(FName Action, int32 Index=0);
     bool LeverFocused() const;
@@ -120,6 +173,12 @@ private:
     TSharedPtr<class SSlatroLever> LeverKey;
     void FocusLever();
     void PullLever();
+    bool CanDragCard() const;
+    bool DragValid(const FGeometry& Geo) const;
+    void BeginCardPress(int32 Order,const FGeometry& Geo,const FPointerEvent& Event);
+    void TrackCard(const FGeometry& Geo,const FPointerEvent& Event);
+    void CancelCardPress(bool bReturn=false);
+    void ApplicationActive(bool bActive);
 public:
     void Back();
     void MoveMouse(const FGeometry& Geo,const FPointerEvent& Event);

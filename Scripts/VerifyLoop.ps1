@@ -1,5 +1,5 @@
 # Run after Scripts\Build.cmd package. Keep the audio device enabled for CycleBoss.
-param([switch]$PointerOnly)
+param([switch]$PointerOnly,[switch]$DragOnly)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $exe = Join-Path $root 'Builds\Windows\SLATRO.exe'
@@ -19,7 +19,7 @@ function Invoke-SlatroProof([string]$mode, [int]$height) {
     if ($mode -eq 'ScoreProof') { $options += @('-SlatroTest', '-SlatroScoreProof', '-nosound') }
     elseif ($mode -eq 'BayProof') { $options += @('-SlatroTest', '-SlatroBayProof', '-nosound') }
     else { $options += @('-SlatroSessionQA', "-SessionMode=$mode") }
-    if ($mode -eq 'PointerProof') {
+    if ($mode -in 'PointerProof','DragWrite','DragRead') {
         # Use a native window. The null window in the offscreen renderer always reports fullscreen.
         $options = @($options | Where-Object { $_ -ne '-RenderOffscreen' })
         if ($height -eq 1080) { $options[0] = '-fullscreen' }
@@ -39,6 +39,13 @@ function Invoke-SlatroProof([string]$mode, [int]$height) {
         Write-Output "Native window $actual"
     }
     Write-Output "PASS $mode $height"
+}
+if ($DragOnly) {
+    foreach ($height in 720,1080) {
+        Invoke-SlatroProof 'DragWrite' $height
+        Invoke-SlatroProof 'DragRead' $height
+    }
+    return
 }
 if ($PointerOnly) {
     foreach ($height in 720,1080) { Invoke-SlatroProof 'PointerProof' $height }

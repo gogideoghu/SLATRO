@@ -82,6 +82,7 @@ void USlatroRunSaveGame::Capture(const USlatroGameSubsystem& G)
     Copies=G.Copies;
     WildSelections=G.WildSelections;
     ActiveBag=G.ActiveBag;
+    BaySlots=G.BaySlots;
     StorageStash=G.StorageStash;
 }
 
@@ -196,6 +197,16 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
             if (!Cells.IsValidIndex(Pair.Key/5) || !Cells[Pair.Key/5].bWild) return false;
         }
         for (const auto& Pair:Copies) if (Pair.Value.bWild) return false;
+    }
+    if (Version>=13 && !BaySlots.IsEmpty())
+    {
+        if (BaySlots.Num()!=ActiveBag.Num()) return false;
+        int32 Previous=INDEX_NONE;
+        for (int32 Slot:BaySlots)
+        {
+            if (Slot<=Previous || Slot>=MaxBagSlots) return false;
+            Previous=Slot;
+        }
     }
     TSet<FGuid> Ids;
     for(const auto* List:{&ActiveBag,&StorageStash}) for(const auto& Card:*List)
@@ -338,6 +349,7 @@ void USlatroRunSaveGame::Restore(USlatroGameSubsystem& G) const
     if (Version>=7) G.WildSelections=WildSelections;
     else for (auto& Strip:G.ReelStrips) for (auto& Cell:Strip) Cell.bWild=false;
     G.ActiveBag=ActiveBag;
+    G.BaySlots=Version>=13?BaySlots:TArray<int32>{};
     G.StorageStash=StorageStash;
     if (Version<3)
     {

@@ -254,13 +254,48 @@ void USlatroGameSubsystem::CombineAbility(FJokerAbilityInstance& Target,const FJ
     Target.StoredMult+=Source.StoredMult-Joker(Source.JokerId).InitialStoredMult;
 }
 
+int32 USlatroGameSubsystem::BaySlot(int32 Order) const
+{
+    if (!ActiveBag.IsValidIndex(Order)) return INDEX_NONE;
+    return BaySlots.IsEmpty()?Order:BaySlots[Order];
+}
+
+int32 USlatroGameSubsystem::BayOrder(int32 Slot) const
+{
+    if (Slot<0 || Slot>=MaxBagSlots) return INDEX_NONE;
+    if (!BaySlots.IsEmpty()) return BaySlots.Find(Slot);
+    return ActiveBag.IsValidIndex(Slot)?Slot:INDEX_NONE;
+}
+
+int32 USlatroGameSubsystem::FirstFreeBay() const
+{
+    for (int32 I=0;I<BaySlots.Num();++I) if (BaySlots[I]!=I) return I;
+    return ActiveBag.Num()<MaxBagSlots?ActiveBag.Num():INDEX_NONE;
+}
+
+void USlatroGameSubsystem::InsertEquipped(FJokerCardInstance&& Card)
+{
+    const int32 Hole=FirstFreeBay();
+    check(Hole!=INDEX_NONE);
+    // All preceding slots are occupied, so this slot is also the insertion index.
+    ActiveBag.Insert(MoveTemp(Card),Hole);
+    if (!BaySlots.IsEmpty())
+    {
+        BaySlots.Insert(Hole,Hole);
+        if (BaySlots.Last()==BaySlots.Num()-1) BaySlots.Reset();
+    }
+}
+
 FGuid USlatroGameSubsystem::AddCard(FName Id)
 {
     auto& List=ActiveBag.Num()<MaxBagSlots ? ActiveBag : StorageStash;
     if (&List==&StorageStash && List.Num()>=MaxStashSlots) return {};
     FJokerCardInstance Card=CreateJokerInstance(Id);
     if (!Card.InstanceUid.IsValid()) return {};
-    return List.Add_GetRef(MoveTemp(Card)).InstanceUid;
+    const FGuid Key=Card.InstanceUid;
+    if (&List==&ActiveBag) InsertEquipped(MoveTemp(Card));
+    else List.Add(MoveTemp(Card));
+    return Key;
 }
 
 bool USlatroGameSubsystem::Buy(int32 Slot)
@@ -313,7 +348,11 @@ FJokerCardInstance* USlatroGameSubsystem::FindCard(FGuid Id)
 bool USlatroGameSubsystem::RemoveCard(FGuid Id)
 {
     auto IsId=[=](const auto& C){return C.InstanceUid==Id;};
-    return ActiveBag.RemoveAll(IsId) || StorageStash.RemoveAll(IsId);
+    const int32 Order=ActiveBag.IndexOfByPredicate(IsId);
+    if (Order==INDEX_NONE) return StorageStash.RemoveAll(IsId)!=0;
+    ActiveBag.RemoveAt(Order);
+    if (!BaySlots.IsEmpty()) BaySlots.RemoveAt(Order);
+    return true;
 }
 
 FGuid USlatroGameSubsystem::Match(const FJokerCardInstance& Card) const
@@ -353,7 +392,8 @@ bool USlatroGameSubsystem::MoveJokerBetweenBagAndStash(FGuid Id)
     if (List.Num()>=(InBag ? MaxStashSlots : MaxBagSlots)) return Tell(TEXT("빈자리가 없습니다. 교환할 카트리지를 고르세요"));
     FJokerCardInstance Copy=*C;
     RemoveCard(Id);
-    List.Add(MoveTemp(Copy));
+    if (InBag) List.Add(MoveTemp(Copy));
+    else InsertEquipped(MoveTemp(Copy));
     return Tell(InBag ? TEXT("카트리지를 창고에 보관했습니다") : TEXT("카트리지를 장착했습니다"),true);
 }
 
@@ -368,8 +408,43 @@ bool USlatroGameSubsystem::SwapCards(FGuid First, FGuid Second)
 
 bool USlatroGameSubsystem::ReorderActiveBag(int32 From, int32 To)
 {
-    if (!CanManage() || !ActiveBag.IsValidIndex(From) || !ActiveBag.IsValidIndex(To)) return false;
+    if (Busy() || !CanManage() || From==To || !ActiveBag.IsValidIndex(From) || !ActiveBag.IsValidIndex(To)) return false;
     ActiveBag.Swap(From,To);
+    SaveRun();
+    OnStateChanged.Broadcast();
+    return true;
+}
+
+bool USlatroGameSubsystem::CanMoveCard(FGuid Id,FSlatroCardSlot From,FSlatroCardSlot To) const
+{
+    if (From.Container!=ESlatroCardContainer::Equipped || To.Container!=From.Container ||
+        bAtMenu || Busy() || !CanManage() || !Id.IsValid() || From.Index==To.Index ||
+        To.Index<0 || To.Index>=MaxBagSlots) return false;
+    const int32 Order=BayOrder(From.Index);
+    return ActiveBag.IsValidIndex(Order) && ActiveBag[Order].InstanceUid==Id;
+}
+
+bool USlatroGameSubsystem::MoveCard(FGuid Id,FSlatroCardSlot From,FSlatroCardSlot To)
+{
+    if (!CanMoveCard(Id,From,To)) return false;
+    int32 At=BayOrder(From.Index);
+    const int32 Other=BayOrder(To.Index);
+    if (Other!=INDEX_NONE) return ReorderActiveBag(At,Other);
+
+    // Moving into a hole must not shift any other physical socket. Keep the
+    // existing evaluation order and Blueprint traversal over equipped cards.
+    if (BaySlots.IsEmpty())
+        for (int32 I=0;I<ActiveBag.Num();++I) BaySlots.Add(I);
+    BaySlots[At]=To.Index;
+    const int32 Direction=To.Index>From.Index?1:-1;
+    while (BaySlots.IsValidIndex(At+Direction) &&
+           (Direction>0?BaySlots[At+1]<To.Index:BaySlots[At-1]>To.Index))
+    {
+        BaySlots.Swap(At,At+Direction);
+        ActiveBag.Swap(At,At+Direction);
+        At+=Direction;
+    }
+    if (BaySlots.Last()==BaySlots.Num()-1) BaySlots.Reset();
     SaveRun();
     OnStateChanged.Broadcast();
     return true;
@@ -400,7 +475,8 @@ bool USlatroGameSubsystem::FuseTwoJokers(FGuid Primary, FGuid Secondary)
     Joined.bIsCursed|=B->bIsCursed;
     RemoveCard(Primary);
     RemoveCard(Secondary);
-    (ToBag?ActiveBag:StorageStash).Add(MoveTemp(Joined));
+    if (ToBag) InsertEquipped(MoveTemp(Joined));
+    else StorageStash.Add(MoveTemp(Joined));
     return true;
 }
 
