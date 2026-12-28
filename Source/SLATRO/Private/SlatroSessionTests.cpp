@@ -520,6 +520,29 @@ void USlatroHUDWidget::TestSession()
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(Name+TEXT(".png")),true,false);
         UE_LOG(LogTemp,Display,TEXT("SLATRO SNAP %s | phase %d, gold %d, score %.17g, hits %d"),*Name,int(Game->Phase),Game->Gold,Game->RoundScore,Hits.Num());
     };
+    if (Campaign && G.Phase==Phase::Scoring)
+    {
+        if (G.ShownJokers>0 && !G.bScoreCommitted)
+            Shot(FString::Printf(TEXT("RunChain%d"),G.Ante));
+        return;
+    }
+    if (SessionMode=="RapidProof" && G.Phase==Phase::Scoring)
+    {
+        SessionNext=Clock;
+        if (SessionStep==7 && G.ShownJokers>=12 && !G.bOverloading)
+        {
+            Shot(TEXT("RapidChain"));
+            SessionStep=8;
+        }
+        if (SessionStep==8 && G.bOverloading && Clock-OverloadStart>.14f)
+        {
+            Expect(G.ShownJokers==100 && JokerSoundIndex==100 && G.FastJokers==215 &&
+                !G.RoundScore && !G.Settle(),TEXT("exact 101st transition and no tail requests"));
+            Shot(TEXT("RapidOverload"));
+            SessionStep=9;
+        }
+        return;
+    }
     if(SessionMode=="StreakRead" && SessionStep==5 && G.Phase==Phase::Scoring)
     {
         SessionNext=Clock;
@@ -562,6 +585,107 @@ void USlatroHUDWidget::TestSession()
         if (!Match) {Expect(false,*FString(TEXT("missing ")).Append(Name.ToString())); return;}
         ClickAt(FVector2f(Match->Rect.GetCenter()),HoverOnly);
     };
+    if (SessionMode=="RapidProof" || SessionMode=="RapidRead")
+    {
+        auto& Settings=*G.Settings;
+        const bool Reload=SessionMode=="RapidRead";
+        auto CheckMix=[&](float ExpectedMachine,float ExpectedScore)
+        {
+            Expect(FMath::IsNearlyEqual(Mixer->MachineGain,ExpectedMachine,.00001f) &&
+                FMath::IsNearlyEqual(Mixer->ScoreGain,ExpectedScore,.00001f),TEXT("independent sound gains"));
+            Mixer->AuditMix();
+            Click("testaudio");
+            Expect(FX->AuditTestCues(),TEXT("same lever, chip and fanfare"));
+        };
+        auto AudibleClasses=[&]()
+        {
+            Expect(Mixer->VerifiedMix && Mixer->VerifiedMix->Load(),TEXT("actual sound class levels"));
+            Expect(FX->CueMask && FX->CueMask->Load()==7,TEXT("active cues on expected sound classes"));
+        };
+        if (SessionErrors) { Finish(); return; }
+        switch (SessionStep++)
+        {
+        case 0:
+            if (Reload)
+            {
+                Expect(!Settings.bMuted && Settings.Master==80 && Settings.Machine==75 &&
+                    Settings.Scoring==25 && G.Speed==4,TEXT("swapped levels restored in a fresh process"));
+            }
+            else if (G.bHasSlot) G.DeleteRun();
+            break;
+        case 1: Click("settings"); break;
+        case 2:
+            Expect(bSettings && G.bAtMenu,TEXT("open settings"));
+            if (!Reload)
+            {
+                ChangeVolume(0,80); ChangeVolume(1,25); ChangeVolume(2,75);
+                if (Settings.bMuted) Act("sound");
+                for (int I=0;I<2 && G.Speed!=4;++I) Act("speed");
+            }
+            break;
+        case 3:
+            if (Reload) CheckMix(.60f,.20f);
+            else CheckMix(.20f,.60f);
+            break;
+        case 4:
+            AudibleClasses();
+            if (Reload) { Finish(); return; }
+            ChangeVolume(1,75); ChangeVolume(2,25);
+            SessionStep=20; break;
+        case 20: CheckMix(.60f,.20f); break;
+        case 21: AudibleClasses(); Click("sound"); break;
+        case 22:
+        {
+            Mixer->AuditMix();
+            const int32 Before=FX->VoiceCount();
+            Click("testaudio");
+            Expect(FX->bMuted && !Mixer->MachineGain && !Mixer->ScoreGain && Before==FX->VoiceCount(),
+                TEXT("mute blocks test cues"));
+            break;
+        }
+        case 23:
+            Expect(Mixer->VerifiedMix && Mixer->VerifiedMix->Load(),TEXT("audio thread confirms master mute"));
+            Click("sound"); break;
+        case 24: Click("done"); break;
+        case 25: Click("play"); break;
+        case 26: Click("node",0); break;
+        case 27:
+            Expect(G.Phase==Phase::Ready && !bSettings && Modal.IsNone() && !G.bAtMenu &&
+                G.RunSpins==0 && G.SpinsLeft==4 && G.Speed==4,TEXT("ready before loading chain"));
+            if (SessionErrors) break;
+            G.MaxBagSlots=6; G.TargetScore=1.e9;
+            for (int32 R=0;R<5;++R)
+            {
+                G.AddCard("blueprint");
+                G.ActiveBag.Last().Abilities[0].Level=2;
+                for (auto& F:G.ReelStrips[R]) F.SymbolId="lemon";
+            }
+            G.AddCard("lemon_battery");
+            SessionStep=5; break;
+        case 5:
+            Expect(CanPull() && Hits.ContainsByPredicate([](const auto& H){ return H.Action=="lever"; }),
+                TEXT("cabinet rendered with a lever hit target"));
+            if (SessionErrors) break;
+            Click("lever");
+            Expect(G.Phase==Phase::Spinning && G.SpinsLeft==3 && G.RunSpins==1,TEXT("one lever debit"));
+            break;
+        case 6:
+            Expect(G.Phase==Phase::Nudging && G.RunSpins==1 && G.SpinsLeft==3 && G.Speed==4,
+                TEXT("single pull at 4x"));
+            if (SessionErrors) break;
+            Click("settle");
+            Expect(G.Phase==Phase::Scoring && G.ScoredSpinsThisRound==1,TEXT("one score playback"));
+            SessionNext=Clock; break;
+        case 9:
+            Expect(G.Phase==Phase::Ready && G.RoundScore==380880 && G.LastGain==G.RoundScore &&
+                G.ShownJokers==100 && G.FastJokers==215 && G.RunSpins==1 && G.ScoredSpinsThisRound==1 &&
+                !G.Settle() && !G.bOverloading,TEXT("315 triggers commit once"));
+            Shot(TEXT("RapidPaid")); break;
+        case 10: Finish();break;
+        default: Expect(false,TEXT("missing fast playback phase")); Finish();break;
+        }
+        return;
+    }
     if (SessionMode=="StationProof" || SessionMode=="StationWrite" || SessionMode=="StationRead")
     {
         const auto Setup=[&]()
@@ -1160,23 +1284,27 @@ void USlatroHUDWidget::TestSession()
             }
             return;
         }
-        if (Stage==4 && SessionStep>=5)
+        if (Stage==4 && SessionStep>=6)
         {
             // Additional isolated display fixtures after the uninterrupted campaign.
             switch (SessionStep++)
             {
-            case 5: G.OpenMap(6); break;
-            case 6: Shot(TEXT("RunSixMap")); break;
-            case 7: G.OpenMap(7); break;
-            case 8: Click("node",0); break;
-            case 9: G.RoundScore=9420668; G.SaveRun(); break;
+            case 6:
+                Expect((G.Phase==Phase::Ready || G.Phase==Phase::Reward) && G.ScoredSpinsThisRound==1 &&
+                    G.RoundScore==G.LastGain && G.LastGain>0 && !G.Settle(),TEXT("endless first score, saved once"));
+                Shot(TEXT("RunEndlessResult")); break;
+            case 7: G.OpenMap(6); break;
+            case 8: Shot(TEXT("RunSixMap")); break;
+            case 9: G.OpenMap(7); break;
+            case 10: Click("node",0); break;
+            case 11: G.RoundScore=9420668; G.SaveRun(); break;
             default:
                 Expect(G.Phase==Phase::Ready && G.RoundScore<G.TargetScore &&
                     FMath::CeilToDouble(G.TargetScore)==9420669,TEXT("fractional threshold still short"));
                 Finish();
             }
         }
-        else if (Stage==4 && G.Phase==Phase::Ready)
+        else if (Stage==4 && SessionStep==4 && G.Phase==Phase::Ready)
         {
             Expect(G.Ante==4 && G.Route.HasSingleStart() && G.TargetScore==125000 && G.BlindReward==7 &&
                 G.Route.Path.Num()==1 && G.RunSpins>=6,TEXT("first endless battle"));
@@ -1217,7 +1345,11 @@ void USlatroHUDWidget::TestSession()
             if (!G.CanSettle()) return;
             int32 Dir=0;
             const int32 Reel=SlatroRunTest::Nudge(G,Dir);
-            if (Reel==INDEX_NONE) Click("settle");
+            if (Reel==INDEX_NONE)
+            {
+                Click("settle");
+                if (Stage==4) SessionStep=6;
+            }
             else Click(Dir>0?"up":"down",Reel);
         }
         else if (G.Phase==Phase::Reward)
@@ -1228,6 +1360,13 @@ void USlatroHUDWidget::TestSession()
         }
         else if (G.IsService())
         {
+            if (G.Phase==Phase::Workshop && SessionStep==3)
+            {
+                Shot(FString::Printf(TEXT("RunWorkshop%d"),Stage));
+                SessionStep=30;
+                return;
+            }
+            if (SessionStep==30) SessionStep=3;
             Expect(SlatroRunTest::Service(G),TEXT("campaign purchases and edits"));
             Click("next");
         }

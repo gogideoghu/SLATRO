@@ -46,6 +46,9 @@ private:
     UPROPERTY() TObjectPtr<class USoundConcurrency> RapidVoices;
 public:
     bool AuditVoices(bool bFirst);
+    bool AuditTestCues();
+    int32 VoiceCount() const { return Playing.Num(); }
+    TSharedPtr<TAtomic<int32>,ESPMode::ThreadSafe> CueMask;
     TArray<uint64> AuditIds;
     TSharedPtr<TAtomic<int32>,ESPMode::ThreadSafe> AuditMask;
 private:

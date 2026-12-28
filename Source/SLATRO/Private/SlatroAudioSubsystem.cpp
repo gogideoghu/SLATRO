@@ -41,6 +41,8 @@ void USlatroAudioSubsystem::Route(UAudioComponent* Component, ESlatroSfx Effect)
 void USlatroAudioSubsystem::Test()
 {
     auto* FX=GetGameInstance()->GetSubsystem<USlatroAudioFXSubsystem>();
+    // Let the player hear both sliders with a consistent set of cues.
+    FX->Play(ESlatroSfx::LeverPull,.24f);
     FX->PlayChipPop(1);
     FX->Play(ESlatroSfx::WinBlind);
 }
@@ -48,11 +50,13 @@ void USlatroAudioSubsystem::Test()
 void USlatroAudioSubsystem::AuditMix()
 {
     auto Device=GetWorld()->GetAudioDevice();
+    VerifiedMix=MakeShared<TAtomic<bool>,ESPMode::ThreadSafe>(false);
     if(!Device.IsValid() || !Mix) {UE_LOG(LogTemp,Warning,TEXT("SLATRO mix audit unavailable")); return;}
-    FAudioThread::RunCommandOnAudioThread([Device,A=MachineClass.Get(),B=ScoreClass.Get(),M=MachineGain,S=ScoreGain]() mutable
+    FAudioThread::RunCommandOnAudioThread([Device,A=MachineClass.Get(),B=ScoreClass.Get(),M=MachineGain,S=ScoreGain,Result=VerifiedMix]() mutable
     {
         const auto* X=Device->GetSoundClassCurrentProperties(A);
         const auto* Y=Device->GetSoundClassCurrentProperties(B);
+        Result->Store(X && Y && FMath::IsNearlyEqual(X->Volume,M,.001f) && FMath::IsNearlyEqual(Y->Volume,S,.001f));
         UE_LOG(LogTemp,Display,TEXT("SLATRO MIX actual %.3f %.3f expected %.3f %.3f"),X?X->Volume:-1.f,Y?Y->Volume:-1.f,M,S);
     });
 }

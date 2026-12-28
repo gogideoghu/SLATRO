@@ -1138,6 +1138,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     Test(G.CheckWild(),TEXT("WILD controls, acquisition, boss parity and migration"));
     Test(G.MeasureWild(),TEXT("WILD matched stop benchmarks"));
     Test(G.CheckExpansion(),TEXT("54 independent and fused cartridge effects"));
+    Test(G.CheckStrategies(),TEXT("integrated strategies, bounded settlement and visible descriptions"));
     Test(G.CheckBosses(),TEXT("boss expansion, interactions, deck migration and matched stops"));
     Test(G.CheckStations(),TEXT("station weights, transactions, restoration and outcomes"));
     Test(G.SimulateRuns(800,0),TEXT("seeded campaign, economy and endless entry"));

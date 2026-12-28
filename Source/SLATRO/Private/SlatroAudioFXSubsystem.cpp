@@ -39,6 +39,36 @@ void USlatroAudioFXSubsystem::LimitVoices(UAudioComponent* Audio,Sfx Effect)
     Audio->ConcurrencySet.Add(RapidVoices);
 }
 
+bool USlatroAudioFXSubsystem::AuditTestCues()
+{
+    // Called immediately after a test-button click in the isolated audio session.
+    auto Device=GetWorld()->GetAudioDevice();
+    if (!Device.IsValid() || Playing.Num()<3) return false;
+    const auto* Mix=GetGameInstance()->GetSubsystem<USlatroAudioSubsystem>();
+    TArray<uint64> Ids;
+    for (Sfx Effect:{Sfx::LeverPull,Sfx::ChipPop_02,Sfx::WinBlind})
+    {
+        const auto* Component=Playing[Playing.Num()-3+Ids.Num()].Get();
+        if (!Component || Component->Sound!=Effects[int32(Effect)]) return false;
+        Ids.Add(Component->GetAudioComponentID());
+    }
+    CueMask=MakeShared<TAtomic<int32>,ESPMode::ThreadSafe>(0);
+    FAudioThread::RunCommandOnAudioThread([Device,Ids,Machine=Mix->MachineClass.Get(),
+        Score=Mix->ScoreClass.Get(),Result=CueMask]() mutable
+    {
+        int32 Mask=0;
+        for (FActiveSound* Sound:Device->GetActiveSounds())
+        {
+            const int32 I=Ids.IndexOfByKey(Sound->GetAudioComponentID());
+            if (I>=0 && !Device->IsPendingStop(Sound) && Sound->GetSoundClass()==(I==0?Machine:Score))
+                Mask|=1<<I;
+        }
+        Result->Store(Mask);
+        UE_LOG(LogTemp,Display,TEXT("SLATRO lever / chip / fanfare active class mask %d"),Mask);
+    });
+    return true;
+}
+
 bool USlatroAudioFXSubsystem::AuditVoices(bool bFirst)
 {
     // Validate the actual components used by the mixer, including different WAV variants.

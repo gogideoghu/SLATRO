@@ -71,6 +71,7 @@ public:
     bool CheckEnergy();
     bool CheckStations();
     bool CheckBosses();
+    bool CheckStrategies();
     bool MeasureGears();
     int32 GearPreviews=0, GearSaveRequests=0;
     bool CheckWild();

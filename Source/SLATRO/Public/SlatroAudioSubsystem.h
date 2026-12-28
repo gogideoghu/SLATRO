@@ -17,6 +17,7 @@ public:
     void Route(UAudioComponent* Component, ESlatroSfx Effect);
     void Test();
     void AuditMix();
+    TSharedPtr<TAtomic<bool>,ESPMode::ThreadSafe> VerifiedMix;
     virtual void Deinitialize() override;
     UPROPERTY() TObjectPtr<USoundClass> MachineClass;
     UPROPERTY() TObjectPtr<USoundClass> ScoreClass;
