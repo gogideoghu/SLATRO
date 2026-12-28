@@ -214,7 +214,7 @@ void USlatroHUDWidget::NativeConstruct()
 void USlatroHUDWidget::ResetSelection()
 {
     Selected.Invalidate(); Second.Invalidate(); bSwapping=false;
-    Modal=StationId=NAME_None; Page=0;
+    Modal=StationId=NAME_None; Page=0; StationPlan={};
     WildReel=GearSwapFrom=INDEX_NONE;
     DrivePick=NAME_None; DriveOption=0;
 }
@@ -434,6 +434,60 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
     if (!Game) return;
     auto& G=*Game;
     if(G.Busy() || bQuitAfterWrite) return;
+    if (Modal=="facility" && Action!="close")
+    {
+        auto& P=StationPlan;
+        if (Action=="commitstation")
+        {
+            const int32 Before=G.ActiveBag.Num();
+            if (G.ApplyStation(StationId,P))
+            {
+                if (G.ActiveBag.Num()>Before) SeatCartridge(G.ActiveBag.Last().InstanceUid);
+                ResetSelection();
+                FX->Play(Sfx::Buy);
+            }
+        }
+        else if (Action=="gearlink") P.Link=Index;
+        else if (Action=="claimgear" || Action=="grant") P.Offer=Index;
+        else if (Action=="process") P.bModify=Index!=0;
+        else if (Action=="sourcecard" || Action=="targetcard")
+        {
+            const int32 Count=G.ActiveBag.Num()+G.StorageStash.Num();
+            if (!Count) return;
+            const int32 I=(Index+Count)%Count;
+            const auto Key=I<G.ActiveBag.Num()?G.ActiveBag[I].InstanceUid:G.StorageStash[I-G.ActiveBag.Num()].InstanceUid;
+            if (Action=="sourcecard") {P.Source=Key;P.Ability=0;}
+            else P.Target=Key;
+        }
+        else if (Action=="circuit") P.Ability=Index;
+        else if (Action=="copytab") Page=Index;
+        else if (Action=="facilityreel" && G.ReelStrips.IsValidIndex(Index))
+        {
+            if (StationId=="copy_factory" && Page) {P.Other=Index; P.Destination=-1;}
+            else {P.Reel=Index; P.Index=-1; P.Cuts.Reset();}
+        }
+        else if (Action=="socket")
+        {
+            if (StationId=="reel_compress")
+            {
+                if (!P.Cuts.Remove(Index) && P.Cuts.Num()<3) P.Cuts.Add(Index);
+            }
+            else if (StationId=="copy_factory" && Page) P.Destination=Index;
+            else P.Index=Index;
+        }
+        else if (Action=="undoadd" && !P.Inserts.IsEmpty()) P.Inserts.Pop();
+        else if (Action=="material")
+        {
+            const auto Items=StationId=="special_mod"?TArray<FName>{"foil","mult","glass","gold","poly","holo"}:G.Symbols->GetRowNames();
+            if (!Items.IsValidIndex(Index)) return;
+            if (StationId=="special_mod") P.Enhancement=Items[Index];
+            else if (StationId=="reel_expand") {if (P.Inserts.Num()<3) P.Inserts.Add(Items[Index]);}
+            else P.Symbol=Items[Index];
+        }
+        if (Action!="commitstation") FX->Play(Sfx::UIClick,.16f);
+        Hits.Reset();
+        return;
+    }
     if (Action=="energy")
     {
         if (!Modal.IsNone() || bSwapping || bSettings || G.bAtMenu || !G.EnergyVisible() ||
@@ -487,6 +541,12 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
         if (!Modal.IsNone() || bSwapping || bSettings || G.bAtMenu || !G.Gears.Links.IsValidIndex(Index) ||
             !(G.Phase==EPlay::Ready || G.Phase==EPlay::Nudging || G.AtService(EPlay::Workshop) || G.Phase==EPlay::Event)) return;
         ResetSelection();
+        if (G.Phase==EPlay::Event && !G.bLegacyGear)
+        {
+            Act("station",G.ActiveEventStations.IndexOfByKey("gear_forge"));
+            StationPlan.Link=Index;
+            return;
+        }
         Modal="gears"; GearLink=Index;
         Hits.Reset();
         FX->Play(Sfx::UIClick,.18f);
@@ -692,7 +752,8 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
         if (!G.AtService(EPlay::Event) || !G.ActiveEventStations.IsValidIndex(Index)) return;
         if (G.ResolvedChoices.Contains(G.ActiveEventStations[Index])) return;
         StationId=G.ActiveEventStations[Index];
-        Modal="station";
+        Modal=G.Facility(StationId)?"facility":"station";
+        if (Modal=="facility") Hits.Reset();
         return;
     }
     if (Action=="card")

@@ -139,13 +139,13 @@ namespace SlatroRunTest
                 for (int32 R=0;R<5 && G.Gold>=3+Reserve;++R)
                 {
                     const auto& Strip=G.ReelStrips[R];
-                    if (!Strip.IsValidIndex(I)) return false;
+                    if (!Strip.IsValidIndex(I)) continue;
                     const FReelCell& Cell=Strip[I];
                     if (Cell.SymbolId=="cherry")
                     {
                         if (Cell.EnhancementId.IsNone() && !G.EditReel(R,I,"enhance","glass")) return false;
                     }
-                    else if (Strip[(I+11)%12].SymbolId!="cherry" && Strip[(I+1)%12].SymbolId!="cherry" &&
+                    else if (Strip[(I+Strip.Num()-1)%Strip.Num()].SymbolId!="cherry" && Strip[(I+1)%Strip.Num()].SymbolId!="cherry" &&
                              !G.EditReel(R,I,"replace","cherry")) return false;
                 }
         }
@@ -245,7 +245,7 @@ bool USlatroGameSubsystem::CheckExpansion()
     return Unique.Num()==54 && Matches==162 && Spin() && NudgesThisSpin==0 && UsedNudges==2;
 }
 
-bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWild,bool bChooseGears,bool bPreferDrive,int32 EnergyPolicy)
+bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWild,bool bChooseGears,bool bPreferDrive,int32 EnergyPolicy,bool bFacilities)
 {
     using P=ESlatroGamePhase;
     using namespace SlatroRunTest;
@@ -253,6 +253,10 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWil
     int32 Arrivals[4]={}, Visits[3]={}, Spent[3]={}, Poor[3]={};
     int32 Battles=0, Spins=0, FirstWin=0, Resumes=0, Most=0, AtCap=0;
     int32 WildRuns=0,WildSpins=0,WildPicks=0;
+    int32 FreeOffered=0,Used[3]={},Skipped=0;
+    TSet<FName> Services;
+    TArray<double> Totals;
+    double Sum=0,SumSq=0;
     int32 Forged=0, WithGear=0, Complete=0, JointMoves=0;
     int32 DriveRewardOffers=0,DriveClaims=0,DriveStock=0,DriveBuys=0,DriveCost=0,DriveWins=0;
     int32 FirstDrive[3]={};
@@ -268,6 +272,7 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWil
         BeginRun();
         int32 Steps=0;
         bool HasWild=false,UsedDrive=false,UsedEnergy=false;
+        double Total=0;
         while (Phase!=P::GameOver)
         {
             if (++Steps>160 || Ante<1 || Ante>4 || Gold<0) return false;
@@ -336,6 +341,7 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWil
                 if (!Settle() || Queue.IsEmpty() || ScoredSpinsThisRound!=Count+1) return false;
                 while (Cursor<Queue.Num()) AdvanceScore();
                 AdvanceScore();
+                Total+=LastGain;
                 if (Active)
                 {
                     ++Live;
@@ -396,6 +402,23 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWil
                             if (Sold(Slot)) {++Bought; PricePaid+=Prices[Slot];}
                         }
                 }
+                if (K==2)
+                    for (FName Site:ActiveEventStations)
+                    {
+                        if (!Facility(Site)) continue;
+                        ++FreeOffered;
+                        if (!bFacilities) continue;
+                        // First usable offer. Keep both slots on the same opportunity budget.
+                        FSlatroStationPlan Plan;
+                        Plan.Offer=0; Plan.Index=0; Plan.Destination=0;
+                        Plan.Enhancement="foil"; Plan.Inserts={"seven"}; Plan.Symbol="seven"; Plan.Cuts={0};
+                        if (!ActiveBag.IsEmpty()) Plan.Source=ActiveBag[0].InstanceUid;
+                        if (ActiveBag.Num()>1) Plan.Target=ActiveBag[1].InstanceUid;
+                        if (!PreviewStation(Site,Plan).Allowed()) {++Skipped;continue;}
+                        if (!ApplyStation(Site,Plan)) return false;
+                        ++Used[Ante-1];
+                        Services.Add(Site);
+                    }
                 if (bChooseGears && K==2 && !Gears.Offers.IsEmpty())
                 {
                     // Fill links from the left. Keep the old independent-reel nudge
@@ -429,7 +452,12 @@ bool USlatroGameSubsystem::SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWil
             }
             else return false;
         }
+        Sum+=Total; SumSq+=Total*Total; Totals.Add(Total);
     }
+    Totals.Sort();
+    UE_LOG(LogTemp,Display,TEXT("SLATRO FACILITY policy=%d reserve=%d wild=%d gears=%d drive=%d energy=%d offers=%d used=%d/%d/%d skipped=%d sites=%d totalMean=%.1f var=%.3g p50=%.0f p99=%.0f max=%.0f endless=%d"),
+        int(bFacilities),Reserve,int(bChooseWild),int(bChooseGears),int(bPreferDrive),EnergyPolicy,FreeOffered,Used[0],Used[1],Used[2],Skipped,Services.Num(),Sum/Runs,SumSq/Runs-FMath::Square(Sum/Runs),Totals[(Runs-1)/2],Totals[(Runs-1)*99/100],Totals.Last(),Arrivals[3]);
+    if (bFacilities && (FreeOffered!=Used[0]+Used[1]+Used[2]+Skipped || Services.IsEmpty())) return false;
     UE_LOG(LogTemp,Display,TEXT("SLATRO POWER policy=%d drive=%d reserve=%d wild=%d gears=%d rewards=%d/%d buys=%d/%d spent=%d first=%d/%d/%d active=%d idle=%d power=%lld/%lld heat=%lld/%lld endless=%d"),
         EnergyPolicy,int(bPreferDrive),Reserve,int(bChooseWild),int(bChooseGears),Claims,Presented,Bought,Stock,PricePaid,
         FirstUse[0],FirstUse[1],FirstUse[2],Live,Idle,Generated,Debited,Heated,Cooled,Arrivals[3]);
@@ -474,7 +502,7 @@ void USlatroHUDWidget::TestSession()
     };
     auto Finish=[&]()
     {
-        if (Campaign || SessionMode.ToString().StartsWith(TEXT("Energy")) || SessionMode.ToString().StartsWith(TEXT("Drive")) || SessionMode.ToString().StartsWith(TEXT("Gear")) || SessionMode.ToString().StartsWith(TEXT("Wild")) || SessionMode.ToString().StartsWith(TEXT("Map")) || SessionMode.ToString().StartsWith(TEXT("Circuit")))
+        if (Campaign || SessionMode.ToString().StartsWith(TEXT("Station")) || SessionMode.ToString().StartsWith(TEXT("Energy")) || SessionMode.ToString().StartsWith(TEXT("Drive")) || SessionMode.ToString().StartsWith(TEXT("Gear")) || SessionMode.ToString().StartsWith(TEXT("Wild")) || SessionMode.ToString().StartsWith(TEXT("Map")) || SessionMode.ToString().StartsWith(TEXT("Circuit")))
             Expect(!bLayoutWarning,TEXT("session text bounds and minimum size"));
         UE_LOG(LogTemp,Display,TEXT("SLATRO SESSION %s errors=%d"),*SessionMode.ToString(),SessionErrors);
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(SessionMode.ToString()+(SessionErrors?TEXT("Fail.png"):TEXT("Pass.png"))),true,false);
@@ -534,6 +562,110 @@ void USlatroHUDWidget::TestSession()
         if (!Match) {Expect(false,*FString(TEXT("missing ")).Append(Name.ToString())); return;}
         ClickAt(FVector2f(Match->Rect.GetCenter()),HoverOnly);
     };
+    if (SessionMode=="StationProof" || SessionMode=="StationWrite" || SessionMode=="StationRead")
+    {
+        const auto Setup=[&]()
+        {
+            G.BeginRun();
+            for (int32 Seed=1;Seed<200;++Seed)
+            {
+                G.Route.Generate(Seed);
+                const int32 At=G.Route.Nodes.IndexOfByPredicate([](const auto& N){return N.Type==ESlatroMapNodeType::Event;});
+                if (At<0) continue;
+                G.Route.TraceTo(At);
+                G.Phase=Phase::Event;
+                G.ActiveEventStations={"copy_factory","power_plant"};
+                G.StockStations(42);
+                G.ReelStrips[0][0].SymbolId="lemon";G.ReelStrips[0][0].EnhancementId="gold";
+                G.ReelStrips[1][2].SymbolId="cherry";G.ReelStrips[1][2].bWild=true;
+                return true;
+            }
+            return false;
+        };
+        const int32 Step=SessionStep++;
+        if (SessionMode=="StationProof")
+        {
+            const TArray<FName> Sites={"gear_forge","special_mod","power_plant","hot_foundry","copy_factory","circuit_lab",
+                "reverse_lab","reel_expand","reel_compress","transmutation","machine_forge","tech_supply","power_plant","hot_foundry"};
+            if (!Step)
+            {
+                Expect(Setup(),TEXT("facility camera"));
+                G.AddCard("dual_motor"); G.AddCard("classic"); G.AddCard("micro_gen");
+                G.ReelStrips[0].SetNum(20);
+                for (int32 I=12;I<20;++I) G.ReelStrips[0][I]=G.ReelStrips[0][I-11];
+                G.ReelStrips[0][5].bWild=true;
+                G.ReelStrips[0][5].EnhancementId="poly";
+                return;
+            }
+            const int32 Site=(Step-1)/4;
+            if (!Sites.IsValidIndex(Site)) {Finish();return;}
+            const auto Id=Sites[Site];
+            switch ((Step-1)%4)
+            {
+            case 0:
+                G.ActiveEventStations={Id,"fusion_forge"};
+                G.StockStations(42);
+                break;
+            case 1:
+                Click("station",0);
+                StationPlan.Index=0; StationPlan.Destination=2; StationPlan.Offer=0;
+                StationPlan.Source=G.ActiveBag[Site==12?2:0].InstanceUid; StationPlan.Target=G.ActiveBag[1].InstanceUid;
+                StationPlan.bModify=Site>=12; StationPlan.Symbol="diamond"; StationPlan.Enhancement="glass";
+                StationPlan.Inserts={"lemon","seven","crown"};StationPlan.Cuts={1,3,16};
+                if (Id=="reel_expand") StationPlan.Reel=2;
+                break;
+            case 2:
+                Expect(Modal=="facility" && G.PreviewStation(Id,StationPlan).Allowed(),*Id.ToString());
+                Shot(TEXT("Panel_")+Id.ToString()+(StationPlan.bModify?TEXT("_alt"):TEXT(""))); break;
+            case 3: Click("close"); break;
+            }
+            return;
+        }
+        if (SessionMode=="StationRead")
+        {
+            switch(Step)
+            {
+            case 0: Click("resume");break;
+            case 1:
+                Expect(G.Phase==Phase::Event && G.ResolvedChoices.Contains("copy_factory") &&
+                    G.ReelStrips[1][2].SymbolId=="lemon" && G.ReelStrips[1][2].EnhancementId=="gold" &&
+                    G.ReelStrips[1][2].bWild && G.StationOffers("power_plant").Num()==3,TEXT("one receipt and stable stock"));
+                Click("station",1);break;
+            case 2: Click("grant",1);break;
+            case 3: Shot(TEXT("StationGrant"));break;
+            case 4: Click("commitstation");break;
+            case 5:
+                Expect(G.ActiveBag.Num()==1 && G.ActiveBag[0].Abilities[0].JokerId==G.StationOffers("power_plant")[1] &&
+                    G.ResolvedChoices.Num()==2 && G.Gold==6,TEXT("second station once"));
+                Shot(TEXT("StationUsed"));break;
+            case 6: Click("next");break;
+            case 7: Expect(G.Phase==Phase::MapSelect && !G.EnterNode(G.Route.Current) && G.ActiveBag.Num()==1,TEXT("no replay"));break;
+            default: Finish();
+            }
+            return;
+        }
+        switch (Step)
+        {
+        case 0: Expect(Setup(),TEXT("two facilities")); G.SaveRun();break;
+        case 1: Shot(TEXT("StationHub"));break;
+        case 2: Click("station",0);break;
+        case 3: Click("socket",0);break;
+        case 4: Click("copytab",1);break;
+        case 5: Click("socket",2);break;
+        case 6: Shot(TEXT("StationBefore"));break;
+        case 7: Click("close");break;
+        case 8:
+            Expect(Modal.IsNone() && G.ReelStrips[1][2].SymbolId=="cherry" && G.ResolvedChoices.IsEmpty(),TEXT("cancel"));
+            Click("station",0);break;
+        case 9: Click("socket",0);break;
+        case 10: Click("copytab",1);break;
+        case 11: Click("socket",2);break;
+        case 12: Click("commitstation");break;
+        case 13: Expect(G.SavedRun && G.SavedRun->ResolvedChoices.Contains("copy_factory") && Modal.IsNone(),TEXT("saved copy"));break;
+        default: Finish();
+        }
+        return;
+    }
     if (SessionMode=="EnergyWrite" || SessionMode=="EnergyRead")
     {
         auto Press=[&](FKey Key)
@@ -683,12 +815,17 @@ void USlatroHUDWidget::TestSession()
             {
             case 0: if (G.bHasSlot) G.DeleteRun();break;
             case 1: Click("play");break;
-            case 2: Expect(Visit(Node::Event) && G.Gears.Offers.Num()==3,TEXT("three forge options"));break;
-            case 3: Click("gears");break;
+            case 2:
+                Expect(Visit(Node::Event),TEXT("visit gear site"));
+                G.ActiveEventStations={"gear_forge","fusion_forge"};
+                G.StockStations(G.Dice.GetCurrentSeed());
+                Expect(G.Gears.Offers.Num()==3,TEXT("three forge options"));break;
+            case 3: Click("station",0);break;
             case 4: Click("gearlink",2);break;
             case 5: Shot(TEXT("GearOffers"));break;
             case 6: Click("claimgear",0);break;
-            case 7:
+            case 7: Click("commitstation");break;
+            case 8:
                 Expect(G.Gears.bClaimed && G.SavedRun && G.SavedRun->Gears.bClaimed &&
                     !G.ClaimGear(1,0) && G.Gold==6,TEXT("one free connection saved"));break;
             default: Finish();
@@ -814,7 +951,7 @@ void USlatroHUDWidget::TestSession()
             }
             if (Id==INDEX_NONE) {Expect(false,TEXT("event path"));Finish();return;}
             G.Route.TraceTo(Id);
-            G.ActiveEventStations={"overclock_bench","fusion_forge"};
+            G.ActiveEventStations={"overclock_bench","fusion_forge"}; G.StockStations(27);
             G.BossDeck.Swap(0,G.BossDeck.IndexOfByKey(ESlatroBossGimmick::NoCherry));
             G.AddCard("lemon_battery"); G.AddCard("center_amp");
             for (auto& Strip:G.ReelStrips) for (auto& Face:Strip)
@@ -1196,7 +1333,7 @@ void USlatroHUDWidget::TestSession()
         {
             ResetSelection();
             G.Notice.Reset(); G.ResolvedChoices.Reset();
-            G.ActiveEventStations={Id,"fusion_forge"};
+            G.ActiveEventStations={Id,"fusion_forge"}; G.StockStations(27);
             G.ChangePhase(Phase::Event);
         };
         auto SeedOutcome=[&](int32 Win)

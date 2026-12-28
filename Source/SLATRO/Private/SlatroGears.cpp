@@ -85,6 +85,12 @@ bool USlatroGameSubsystem::ClaimGear(int32 Offer,int32 Link)
         !Gears.Offers.IsValidIndex(Offer) || !Gears.Links.IsValidIndex(Link)) return false;
     const GearKind Kind=Gears.Offers[Offer];
     if (Kind==GearKind::None || Gears.Earned[int32(Kind)]>=4) return false;
+    if (!bLegacyGear)
+    {
+        if (!ActiveEventStations.Contains("gear_forge") || ResolvedChoices.Contains("gear_forge") ||
+            Gears.Links[Link].Kind==Kind) return false;
+        ResolvedChoices.Add("gear_forge");
+    }
     ++Gears.Earned[int32(Kind)];
     Gears.bClaimed=true;
     auto& Target=Gears.Links[Link];

@@ -61,6 +61,7 @@ TArray<FName> USlatroGameSubsystem::DrawPool(int32 Count, bool bEliteReward, int
 
 void USlatroGameSubsystem::GenerateHubOffers()
 {
+    if (Phase==ESlatroGamePhase::Event && !ActiveEventStations.IsEmpty()) return;
     auto Draw=[&](TArray<FName>& Pool) -> FName
     {
         if (Pool.IsEmpty()) return NAME_None;
@@ -75,10 +76,7 @@ void USlatroGameSubsystem::GenerateHubOffers()
         ResolvedChoices.Reset();
         AltarUseCount=GambleUses=0;
         bDismantled=false;
-        FName Primary=Dice.FRand()<.6f?"fusion_forge":"upgrade_altar";
-        auto Pool=EventStations->GetRowNames();
-        Pool.Remove(Primary);
-        ActiveEventStations={Primary,Draw(Pool)};
+        DrawStations();
     }
     if (AtService(ESlatroGamePhase::Shop))
     {
@@ -408,7 +406,7 @@ bool USlatroGameSubsystem::FuseTwoJokers(FGuid Primary, FGuid Secondary)
 
 int32 USlatroGameSubsystem::StationCost(FName Id) const
 {
-    if(Id=="dismantle_bench" || IsChoice(Id)) return 0;
+    if(Id=="dismantle_bench" || Facility(Id) || IsChoice(Id)) return 0;
     return Price(Id=="upgrade_altar"?4+3*AltarUseCount:Id=="gambler_anvil"?2+2*GambleUses:3);
 }
 

@@ -34,6 +34,18 @@ bool USlatroGameSubsystem::LoadCatalog()
     Vouchers = CatalogItem<UDataTable>("Data","DT_Vouchers");
     Blinds = CatalogItem<UDataTable>("Data","DT_Blinds");
     EventStations = CatalogItem<UDataTable>("Data","DT_EventStations");
+    EventOdds=CatalogItem<UDataTable>("Data","DT_EventOdds");
+    auto InvalidStation=[](const TCHAR* Why,FName Key=NAME_None)
+    {
+        UE_LOG(LogTemp,Error,TEXT("SLATRO station catalog: %s [%s]"),Why,*Key.ToString());
+        return false;
+    };
+    if (!EventOdds || EventOdds->GetRowNames().Num()!=3) return InvalidStation(TEXT("odds table"));
+    for (FName Key:{"ante1","ante2","ante3"})
+    {
+        const auto* Rate=EventOdds->FindRow<FSlatroEventOddsRow>(Key,TEXT("Station pools"));
+        if (!Rate || Rate->Legacy<=0 || Rate->Facility<=0 || Rate->Legacy+Rate->Facility!=100) return InvalidStation(TEXT("group rates"),Key);
+    }
     if (!Symbols || !Combos || !Enhancements || !Jokers || !Tickets || !Vouchers || !Blinds || !EventStations) return false;
     for (int32 i=1;i<=BossCount;++i)
     {
@@ -54,6 +66,28 @@ bool USlatroGameSubsystem::LoadCatalog()
     {
         Textures.Add(*Name, CatalogItem<UTexture2D>("Textures",Name));
     };
+    if (EventStations->GetRowNames().Num()!=19) return InvalidStation(TEXT("row count"));
+    for (FName Id:EventStations->GetRowNames())
+    {
+        const auto& Data=*EventStations->FindRow<FSlatroEventStationRow>(Id,TEXT("Station"));
+        if ((!Facility(Id) && Data.Pool!="legacy") || (Facility(Id) && Data.Pool!="facility") ||
+            Data.Weight<1 || Data.Weight>1000 || Data.Boost<0 || Data.Boost>1000) return InvalidStation(TEXT("pool or weight"),Id);
+        if (!Facility(Id)) continue;
+        if (Data.TextureName!=TEXT("T_Event_")+Id.ToString().ToLower()+TEXT("_512")) return InvalidStation(TEXT("texture mapping"),Id);
+        LoadIcon(Data.TextureName);
+        UTexture2D* Icon=Textures.FindRef(*Data.TextureName);
+        if (!Icon || Icon->GetFName()!=FName(*Data.TextureName)) return InvalidStation(TEXT("icon"),Id);
+#if WITH_EDITOR
+        if (!FPlatformProperties::RequiresCookedData())
+        {
+            if (Icon->Source.GetSizeX()!=512 || Icon->Source.GetSizeY()!=512 || !Icon->AssetImportData ||
+                FPaths::GetCleanFilename(Icon->AssetImportData->GetFirstFilename())!=Data.TextureName+TEXT(".png"))
+                return InvalidStation(TEXT("source icon"),Id);
+            continue;
+        }
+#endif
+        if (Icon->GetSizeX()!=512 || Icon->GetSizeY()!=512) return InvalidStation(TEXT("cooked icon"),Id);
+    }
     for (FName Id : Symbols->GetRowNames()) LoadIcon(Symbol(Id).TextureName);
     const TArray<FName> JokerIds=Jokers->GetRowNames();
     int32 Verified=0;
@@ -308,7 +342,7 @@ void USlatroGameSubsystem::StartNewRun()
     bDismantled=bOverkill=false;
     OwnedTickets.Reset(); OwnedVouchers.Reset(); ActiveBag.Reset(); StorageStash.Reset();
     ComboLevels.Reset(); JokerUpgradePurchases.Reset();
-    ActiveEventStations.Reset(); Offers.Reset();
+    ActiveEventStations.Reset(); StationStock.Reset(); bLegacyGear=false; Offers.Reset();
     for (FName Id: ComboOrder) ComboLevels.Add(Id,1);
     ReelStrips.Reset();
     ReelIndices.Init(0,5);

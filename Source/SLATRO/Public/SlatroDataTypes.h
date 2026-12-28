@@ -197,6 +197,45 @@ struct SLATRO_API FSlatroEventStationRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DisplayName;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Description;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0",ClampMax="1")) float WildChance=0.f;
+    UPROPERTY(EditAnywhere) FName Pool;
+    UPROPERTY(EditAnywhere) int32 Weight=10;
+    UPROPERTY(EditAnywhere) FName Affinity;
+    UPROPERTY(EditAnywhere) int32 Boost=0;
+    UPROPERTY(EditAnywhere) FString TextureName;
+};
+
+USTRUCT()
+struct SLATRO_API FSlatroEventOddsRow : public FTableRowBase
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere) int32 Legacy=0;
+    UPROPERTY(EditAnywhere) int32 Facility=0;
+};
+
+USTRUCT()
+struct SLATRO_API FSlatroStationStock
+{
+    GENERATED_BODY()
+    UPROPERTY(SaveGame) FName Id;
+    UPROPERTY(SaveGame) TArray<FName> Cards;
+};
+
+// Selections are transient. Only a confirmed change and the consumed
+// station are stored together. Card references survive bag reordering.
+struct FSlatroStationPlan
+{
+    int32 Reel=0,Index=-1,Other=1,Destination=-1,Offer=-1,Link=0,Ability=0;
+    FGuid Source,Target;
+    FName Symbol,Enhancement;
+    TArray<int32> Cuts;
+    TArray<FName> Inserts;
+    bool bModify=false;
+};
+
+struct FSlatroStationPreview
+{
+    FString Before,After,Note,Blocked;
+    bool Allowed() const {return Blocked.IsEmpty();}
 };
 
 // ============================================================================

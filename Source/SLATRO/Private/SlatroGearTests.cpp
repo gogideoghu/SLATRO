@@ -205,6 +205,8 @@ bool USlatroGameSubsystem::CheckGears()
         return false;
     };
     if (!Visit(ESlatroMapNodeType::Event)) return false;
+    ActiveEventStations={"gear_forge","fusion_forge"};
+    StockStations(Dice.GetCurrentSeed());
     const auto Offered=Gears.Offers;
     const int32 SeedBefore=Dice.GetCurrentSeed();
     if (Offered.Num()!=3 || !Reload()) return false;

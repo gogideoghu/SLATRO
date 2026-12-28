@@ -26,7 +26,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         }
     };
     G.StartNewRun(); G.EnterNode(0);
-    Test(G.Textures.Num()==160 && G.Jokers->GetRowNames().Num()==146,TEXT("asset inventory"));
+    Test(G.Textures.Num()==172 && G.Jokers->GetRowNames().Num()==146,TEXT("asset inventory"));
     for (const auto& Tex:G.Textures)
         Test(IsValid(Tex.Value) && Tex.Value->Source.GetSizeX()==512 && Tex.Value->Source.GetSizeY()==512,Tex.Key.ToString());
     Test(G.Backgrounds.Num()==3,TEXT("three felt backgrounds"));
@@ -85,7 +85,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         G.Route.TraceTo(G.Route.Nodes.Num()-1);
         G.StartBlind(2);
     };
-    Test(G.EventStations->GetRowNames().Num()==7,TEXT("seven stations"));
+    Test(G.EventStations->GetRowNames().Num()==19,TEXT("seven legacy and twelve new stations"));
     for (int32 Seed=1;Seed<=128;++Seed)
     {
         G.Dice.Initialize(Seed);
@@ -984,12 +984,13 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     G.StartNewRun(); G.Phase=P::Event;
     for (int i=0;i<512;++i)
     {
+        G.ActiveEventStations.Reset();
         G.GenerateHubOffers();
         if (G.ActiveEventStations.Num()==2 && G.ActiveEventStations[0]!=G.ActiveEventStations[1])
             for (FName Id:G.ActiveEventStations) Events.Add(Id);
         else Test(false,TEXT("invalid station pair"));
     }
-    Test(Events.Num()==7,TEXT("all seven stations offered"));
+    Test(Events.Num()==19,TEXT("all nineteen stations offered"));
     auto EventFixture=[&](FName Id)
     {
         G.StartNewRun();
@@ -1002,7 +1003,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
             break;
         }
         G.Phase=P::Event; G.Gold=30;
-        G.ActiveEventStations={Id,"fusion_forge"};
+        G.ActiveEventStations={Id,"fusion_forge"}; G.StockStations(27);
     };
     EventFixture("black_market");
     Test(!G.ChooseEvent("scrap_salvage",1,{}) && !G.ChooseEvent("black_market",3,{}),TEXT("reject absent event or branch"));
@@ -1134,6 +1135,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     Test(G.CheckWild(),TEXT("WILD controls, acquisition, boss parity and migration"));
     Test(G.MeasureWild(),TEXT("WILD matched stop benchmarks"));
     Test(G.CheckExpansion(),TEXT("54 independent and fused cartridge effects"));
+    Test(G.CheckStations(),TEXT("station weights, transactions, restoration and outcomes"));
     Test(G.SimulateRuns(800,0),TEXT("seeded campaign, economy and endless entry"));
     Test(G.SimulateRuns(800,6),TEXT("paired workshop reserve policy"));
     Test(G.SimulateRuns(800,0,true),TEXT("campaign with WILD selection"));
@@ -1141,6 +1143,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     Test(G.SimulateRuns(800,6,true,false,true),TEXT("campaign with automatic drive priority"));
     Test(G.SimulateRuns(800,6,true,false,false,1),TEXT("campaign with energy priority"));
     Test(G.SimulateRuns(800,6,true,false,false,2),TEXT("campaign with production before consumers"));
+    Test(G.SimulateRuns(800,6,true,false,false,0,true),TEXT("campaign with free facilities"));
     Test(G.SimulateRuns(800,6,true,true),TEXT("campaign with WILD, gears and original nudge policy"));
     UE_LOG(LogTemp,Display,TEXT("SLATRO tests: %d passed, %d failed"),Count-Failed,Failed);
     return Failed>0?1:0;

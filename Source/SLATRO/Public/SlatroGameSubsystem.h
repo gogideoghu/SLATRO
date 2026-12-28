@@ -69,12 +69,13 @@ public:
     bool CheckGears();
     bool CheckDrive();
     bool CheckEnergy();
+    bool CheckStations();
     bool MeasureGears();
     int32 GearPreviews=0, GearSaveRequests=0;
     bool CheckWild();
     bool MeasureWild();
     bool AutoWild();
-    bool SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWild=false,bool bChooseGears=false,bool bPreferDrive=false,int32 EnergyPolicy=0);
+    bool SimulateRuns(int32 Runs,int32 Reserve,bool bChooseWild=false,bool bChooseGears=false,bool bPreferDrive=false,int32 EnergyPolicy=0,bool bFacilities=false);
 #endif
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Symbols;
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Enhancements;
@@ -84,6 +85,16 @@ public:
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Vouchers;
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Blinds;
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> EventStations;
+    UPROPERTY() TObjectPtr<UDataTable> EventOdds;
+    TArray<FSlatroStationStock> StationStock;
+    bool bLegacyGear=false;
+    bool Facility(FName Id) const;
+    bool StationCard(FName StationId,FName CardId) const;
+    void DrawStations();
+    void StockStations(int32 Seed);
+    const TArray<FName>& StationOffers(FName Id) const;
+    FSlatroStationPreview PreviewStation(FName Id,const FSlatroStationPlan& Plan) const;
+    bool ApplyStation(FName Id,const FSlatroStationPlan& Plan);
     UPROPERTY() TMap<FName,TObjectPtr<UTexture2D>> Textures;
     TMap<FName,FVector4> CartridgeBounds;
     UPROPERTY() TArray<TObjectPtr<UTexture2D>> Backgrounds;

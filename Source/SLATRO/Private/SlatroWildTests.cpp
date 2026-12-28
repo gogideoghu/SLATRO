@@ -55,7 +55,7 @@ bool USlatroGameSubsystem::CheckWild()
         Dice.Initialize(Seed);
         BeginRun();
         Phase=P::Event;
-        ActiveEventStations={Bench,"fusion_forge"};
+        ActiveEventStations={Bench,"fusion_forge"}; StockStations(27);
         const int32 Old=Grants;
         if (!ChooseEvent(Bench,1,{}) || ChooseEvent(Bench,1,{})) return false;
         int32 Wild=0,Enhanced=0;

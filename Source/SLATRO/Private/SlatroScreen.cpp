@@ -191,7 +191,7 @@ struct FTable
             while(Size.X>w && Font.Size>1) { Font.Size-=1; Size=Measure->Measure(S,Font); }
         }
         if(U.SessionStep>0 && !U.bLayoutWarning && (Size.X>w+.5f || Size.Y>h+3.5f || Font.Size<14.f) &&
-           (U.SessionMode=="BayProof" || U.SessionMode.ToString().StartsWith(TEXT("Energy")) || U.SessionMode.ToString().StartsWith(TEXT("Drive")) || U.SessionMode.ToString().StartsWith(TEXT("Gear")) || U.SessionMode.ToString().StartsWith(TEXT("Wild")) || U.SessionMode.ToString().StartsWith(TEXT("Map")) || U.SessionMode.ToString().StartsWith(TEXT("Circuit"))))
+           (U.SessionMode=="BayProof" || U.SessionMode.ToString().StartsWith(TEXT("Station")) || U.SessionMode.ToString().StartsWith(TEXT("Energy")) || U.SessionMode.ToString().StartsWith(TEXT("Drive")) || U.SessionMode.ToString().StartsWith(TEXT("Gear")) || U.SessionMode.ToString().StartsWith(TEXT("Wild")) || U.SessionMode.ToString().StartsWith(TEXT("Map")) || U.SessionMode.ToString().StartsWith(TEXT("Circuit"))))
         {
             U.bLayoutWarning=true;
             UE_LOG(LogTemp,Warning,TEXT("SLATRO text check %s %.1fx%.1f in %.1fx%.1f size=%.1f"),*S,Size.X,Size.Y,w,h,float(Font.Size));
@@ -458,6 +458,7 @@ struct FTable
     void NudgeKey(int r,bool Up,bool Enabled);
     void WildPicker();
     void GearPanel();
+    void FacilityPanel();
     void DrivePanel();
     void GearRail();
     void Cog(float X,float Y,float Size,uint32 Color);
@@ -1504,7 +1505,7 @@ void FTable::Hub()
     else
     {
         Text(Workshop?TEXT("릴 작업장"):ShowEvent?TEXT("이벤트 스테이션"):TEXT("카트리지 상점"),573,368,550,68,30,Workshop?Mint:ShowEvent?Violet:Gold,ETypeFace::Bold,-1);
-        if (ShowEvent && !G.Gears.Offers.IsEmpty())
+        if (ShowEvent && G.bLegacyGear && !G.Gears.Offers.IsEmpty())
             Btn("gears",0,G.Gears.bClaimed?TEXT("기어 제작소  ·  완료"):TEXT("기어 제작소  ·  무료 1회"),1310,371,509,55,G.Gears.bClaimed?Steel:Gold,G.Gears.bClaimed?Pearl:Ink);
         else Text(Workshop?TEXT("원하는 릴과 칸을 직접 편집합니다"):ShowEvent?TEXT("두 시설을 자유롭게 이용하세요"):
             G.Ante==1?TEXT("첫 칸  ·  고급 이상 보장"):TEXT("첫 칸  ·  희귀 이상 보장"),1125,372,694,62,21,Muted,ETypeFace::Body,1);
@@ -1537,11 +1538,11 @@ void FTable::Hub()
             Box(x,476,617,401,Ink,13);
             Box(x+4,480,609,389,Color,11,.092f);
             for(int j=0;j<4;j++) Box(x+172+j*23,500+j*15,273-j*46,164-j*30,Color,60,.05f);
-            const FName EventIcon=Altar?FName("T_Ticket_poly_beam"):FName(*G.Joker(Forge?"fusion_reactor":Anvil?"compound_wizard":Market?"curse_eater":Bench?"neon_overdrive":Choice?"piggy_bank":"chain_reactor").TextureName);
+            const FName EventIcon=G.Facility(Id)?FName(*Event.TextureName):Altar?FName("T_Ticket_poly_beam"):FName(*G.Joker(Forge?"fusion_reactor":Anvil?"compound_wizard":Market?"curse_eater":Bench?"neon_overdrive":Choice?"piggy_bank":"chain_reactor").TextureName);
             Icon(EventIcon,x+218,489,182);
             Text(Event.DisplayName,x+20,671,577,49,27,Color);
             Paragraph(Event.Description,x+24,719,569,62,19,Pearl,2,0);
-            FString Label=Choice?FString(TEXT("선택지 보기")):Id=="dismantle_bench"?FString(TEXT("분해하기")):TEXT("이용하기  ")+Dollars(G.StationCost(Id));
+            FString Label=G.Facility(Id)?FString(TEXT("무료 1회  ·  선택하기")):Choice?FString(TEXT("선택지 보기")):Id=="dismantle_bench"?FString(TEXT("분해하기")):TEXT("이용하기  ")+Dollars(G.StationCost(Id));
             if (G.ResolvedChoices.Contains(Id) || (Id=="dismantle_bench" && G.bDismantled)) Btn(NAME_None,0,TEXT("이용 완료"),x+85,787,447,56,Slate,Muted);
             else Btn("station",i,Label,x+85,787,447,56,Color,Ink,20);
         }
@@ -1765,6 +1766,151 @@ void FTable::GearRail()
             Text(FString(Info.Name)+TEXT("   ·   ")+Note,643,757,1002,54,19,Pearl);
         }
     }
+}
+
+void FTable::FacilityPanel()
+{
+    const FName Id=U.StationId;
+    const auto& P=U.StationPlan;
+    const auto& Site=*G.EventStations->FindRow<FSlatroEventStationRow>(Id,TEXT("Facility"));
+    const auto V=G.PreviewStation(Id,P);
+    const auto& Offers=G.StationOffers(Id);
+    Panel(133,53,1654,974,Slate,Edge,22);
+    Box(155,74,1610,108,Deck,12);
+    Icon(*Site.TextureName,173,82,92);
+    Text(Site.DisplayName,285,87,336,78,31,Mint,ETypeFace::Bold,-1);
+    Paragraph(Site.Description,628,84,870,90,21,Pearl,2,-1);
+    Btn("close",0,TEXT("취소   ESC"),1525,100,212,55);
+    auto Pick=[&](FName Act,int32 I,FString Label,float X,float Y,float Width,bool On)
+    {
+        Btn(Act,I,Label,X,Y,Width,56,On?Mint:Steel,On?Ink:Pearl,20);
+    };
+    const bool Mode=Id=="power_plant" || Id=="hot_foundry";
+    if (Mode)
+    {
+        Pick("process",0,TEXT("카트리지 획득"),184,206,760,!P.bModify);
+        Pick("process",1,Id=="power_plant"?TEXT("전력 회로 강화"):TEXT("열 발생기 부여"),976,206,760,P.bModify);
+    }
+    if (Id=="gear_forge")
+    {
+        for (int32 I=0;I<4;++I)
+            Pick("gearlink",I,N(I+1)+TEXT(" – ")+N(I+2)+TEXT("    ")+FSlatroGearTrain::Spec(G.Gears.Links[I].Kind).Name,184+I*392,208,375,P.Link==I);
+        for (int32 I=0;I<G.Gears.Offers.Num();++I)
+        {
+            const auto& Spec=FSlatroGearTrain::Spec(G.Gears.Offers[I]);
+            const float X=184+I*524;
+            Inset(X,292,504,389);
+            Cog(X+252,382,111,P.Offer==I?Mint:Gold);
+            Text(Spec.Name,X+16,453,472,53,27,Pearl);
+            Paragraph(Spec.Rule,X+23,509,458,85,20,Muted,2,0);
+            Pick("claimgear",I,P.Offer==I?TEXT("선택됨"):TEXT("이 기어 선택"),X+22,606,460,P.Offer==I);
+        }
+    }
+    else if (!Offers.IsEmpty() && !P.bModify)
+    {
+        if (!Mode) Text(TEXT("세 제안 중 한 장을 선택하세요"),184,204,1552,62,24,Gold);
+        for (int32 I=0;I<Offers.Num();++I)
+        {
+            const auto& J=G.Joker(Offers[I]);
+            const float X=184+I*524;
+            Inset(X,282,504,406);
+            Icon(*J.TextureName,X+174,296,156);
+            Text(J.DisplayName,X+15,454,474,48,25,P.Offer==I?Mint:Pearl);
+            Paragraph(G.Describe(Offers[I],1),X+23,502,458,100,20,Pearl,3,0);
+            Pick("grant",I,P.Offer==I?TEXT("선택됨"):TEXT("이 카트리지 선택"),X+22,611,460,P.Offer==I);
+        }
+    }
+    else if (Mode || Id=="reverse_lab" || Id=="machine_forge")
+    {
+        const int32 Count=G.ActiveBag.Num()+G.StorageStash.Num();
+        if (!Mode) Text(Id=="machine_forge"?TEXT("옮길 기계형 카트리지와 받을 대상을 선택하세요"):TEXT("추출할 회로와 받을 대상을 선택하세요"),184,206,1552,56,24,Gold);
+        if (!Count) Text(TEXT("보유 카트리지가 없습니다. 취소 후 다른 시설을 이용할 수 있습니다"),188,324,1544,137,25,Pearl);
+        for (int32 Row=0;Count && Row<(Mode?1:2);++Row)
+        {
+            const float Y=Row?523:287;
+            const auto Key=Row?P.Target:P.Source;
+            const FName Act=Row?"targetcard":"sourcecard";
+            Inset(184,Y,1552,153);
+            int32 At=INDEX_NONE;
+            for (int32 I=0;I<Count;++I)
+            {
+                const bool Bag=I<G.ActiveBag.Num();
+                const auto& C=Bag?G.ActiveBag[I]:G.StorageStash[I-G.ActiveBag.Num()];
+                if (C.InstanceUid!=Key) continue;
+                At=I;
+                Icon(*G.Joker(C.Abilities[0].JokerId).TextureName,551,Y+19,115);
+                Text(FString(Bag?TEXT("장착"):TEXT("창고"))+TEXT("   ")+N(I+1)+TEXT(" / ")+N(Count)+(C.bIsCursed?TEXT("   저주"):TEXT("")),
+                    706,Y+12,741,51,22,C.bIsCursed?Violet:Mint,ETypeFace::Bold,-1);
+                TArray<FString> Names;
+                for (const auto& A:C.Abilities)
+                    Names.Add(G.Joker(A.JokerId).DisplayName+TEXT(" Lv.")+N(A.Level));
+                Paragraph(FString::Join(Names,TEXT("  +  ")),706,Y+63,765,78,20,Pearl,2,-1);
+                if (!Row && (Id=="power_plant" || Id=="reverse_lab"))
+                    for (int32 J=0;J<Names.Num();++J) Pick("circuit",J,Names[J],184+J*524,452,505,P.Ability==J);
+                break;
+            }
+            Text(Row?TEXT("대상"):Mode?TEXT("보유"):TEXT("원본"),200,Y+46,158,61,23,Gold);
+            if (At<0) Text(TEXT("화살표로 카트리지를 고르세요"),582,Y+44,871,62,23,Muted);
+            Btn(Act,At<0?Count-1:At-1,TEXT("<  이전"),364,Y+47,157,60);
+            Btn(Act,At+1,TEXT("다음  >"),1528,Y+47,176,60);
+        }
+        if (Count && Mode) Text(Id=="power_plant"?TEXT("레벨을 올릴 전력 회로 하나를 선택하세요"):TEXT("열 발생기는 빈 회로에만 연결할 수 있습니다"),184,547,1552,84,23,Pearl);
+    }
+    else
+    {
+        const bool Copy=Id=="copy_factory",To=Copy && U.Page;
+        const bool Cut=Id=="reel_compress",Add=Id=="reel_expand",Enh=Id=="special_mod";
+        const int32 R=To?P.Other:P.Reel;
+        const auto& Strip=G.ReelStrips[R];
+        for (int32 I=0;I<5;++I)
+            Pick("facilityreel",I,TEXT("릴 ")+N(I+1)+TEXT("   /   ")+N(G.ReelStrips[I].Num())+TEXT("칸"),184+I*314,204,296,R==I);
+        for (int32 I=0;I<Strip.Num();++I)
+        {
+            const auto& F=Strip[I];
+            const float X=184+(I%10)*157, Y=283+(I/10)*143;
+            const bool Chosen=Cut?P.Cuts.Contains(I):I==(To?P.Destination:P.Index);
+            const bool Locked=Cut && (F.bWild || (!Chosen && P.Cuts.Num()>=3));
+            const bool Hover=!Locked && Hit("socket",I,X,Y,139,132);
+            Box(X,Y,139,132,Chosen?Mint:Hover?Gold:F.bWild?Violet:Steel,10);
+            Box(X+4,Y+4,131,124,Chosen?Deck:Well,7);
+            Text(N(I+1),X+8,Y+6,50,31,17,Chosen?Mint:Pearl,ETypeFace::Bold,-1);
+            Icon(*G.Symbol(F.SymbolId).TextureName,X+47,Y+10,80);
+            Text(FString(F.bWild?TEXT("W "):TEXT(""))+G.Enhancement(F.EnhancementId).Label,X+4,Y+90,131,34,17,F.bWild?Violet:Chosen?Mint:Pearl);
+            if (Chosen) Box(X+10,Y+51,22,8,Mint);
+        }
+        if (Copy)
+        {
+            auto Selection=[](int32 I){return I<0?FString(TEXT("선택")):N(I+1)+TEXT("칸");};
+            Pick("copytab",0,TEXT("복제 원본   R")+N(P.Reel+1)+TEXT("   ")+Selection(P.Index),184,595,751,!To);
+            Pick("copytab",1,TEXT("붙여넣기   R")+N(P.Other+1)+TEXT("   ")+Selection(P.Destination),971,595,751,To);
+        }
+        else if (Cut)
+            Text(TEXT("삭제할 칸을 다시 누르면 선택을 해제합니다    ·    WILD 보호    ·    ")+N(P.Cuts.Num())+TEXT(" / 3"),186,587,1548,76,22,Gold);
+        else
+        {
+            const auto Items=Enh?TArray<FName>{"foil","mult","glass","gold","poly","holo"}:G.Symbols->GetRowNames();
+            const float Step=Enh?261:Add?197:224;
+            for (int32 I=0;I<Items.Num();++I)
+            {
+                const auto Item=Items[I];
+                Pick(Add && P.Inserts.Num()>=3?NAME_None:FName("material"),I,
+                    Enh?G.Enhancement(Item).Label:G.Symbol(Item).DisplayName,184+I*Step,595,Step-17,
+                    (Enh?P.Enhancement:P.Symbol)==Item);
+            }
+            if (Add) Btn(P.Inserts.IsEmpty()?NAME_None:FName("undoadd"),0,TEXT("하나 취소"),1563,595,173,56);
+        }
+    }
+    Inset(178,716,1560,166);
+    for (int32 I=0;I<2;++I)
+    {
+        const float X=201+I*778;
+        Text(I?TEXT("변경 후"):TEXT("변경 전"),X,724,723,49,20,I?Mint:Muted,ETypeFace::Bold,-1);
+        const auto& Detail=I?V.After:V.Before;
+        Paragraph(Detail.IsEmpty()?FString(TEXT("선택 대기")):Detail,X,777,730,94,22,Pearl,2);
+    }
+    Box(957,737,3,121,Steel);
+    Paragraph(V.Allowed()?V.Note:V.Blocked,188,896,1075,89,21,V.Allowed()?Pearl:Gold,2);
+    Btn(V.Allowed()?FName("commitstation"):NAME_None,0,TEXT("무료 1회   ·   확정"),1293,906,442,66,Gold,Ink,23);
 }
 
 void FTable::DrivePanel()
@@ -2036,6 +2182,7 @@ void FTable::Dialog()
         Text(TEXT("전력은 장착 순서대로 소비합니다. 열은 임계점이 우선이며 터빈이 만든 전력은 다음 정산에 씁니다."),368,839,1184,52,20,Pearl);
         return;
     }
+    if(Id=="facility") {FacilityPanel();return;}
     if(Id=="controls") {DrivePanel();return;}
     if(Id=="gears") {GearPanel();return;}
     if(Id=="wild") {WildPicker();return;}
@@ -2279,7 +2426,7 @@ void FTable::Dialog()
             Text(Pick?G.Joker(IconId).DisplayName:Salvage?FString(TEXT("인양 성공률 50%")):FString(TEXT("상단 슬롯이나 창고에서 선택")),
                  613,716,484,51,22,Pearl,ETypeFace::Bold);
             FString Note;
-            if (Salvage) Note=TEXT("실패하면 보유 골드의 20%를 잃습니다");
+            if (Salvage) Note=TEXT("실패 시  ")+Dollars(G.Gold)+TEXT("  →  ")+Dollars(G.Gold-FMath::Min(G.Gold,FMath::Max(1,FMath::RoundToInt(G.Gold*.2))));
             else if (!Card) Note=Market?TEXT("선택하지 않으면 새 카트리지에 저주 부여"):TEXT("기존 강화는 유지됩니다");
             else if (Market) Note=Card->bIsCursed?TEXT("저주 상태 · 정화 가능"):TEXT("이 카트리지에 저주 부여");
             else
@@ -2303,11 +2450,18 @@ void FTable::Dialog()
             }
             else
             {
-                Option(0,Market?TEXT("저주 1개  ·  희귀 또는 전설 1개 획득"):TEXT("회로 +2 Lv  ·  다음 블라인드 스핀 -1"),556,Gold,
-                    Market?(!Card || !Card->bIsCursed):Card!=nullptr);
-                const FString Upgrade=FString::Printf(TEXT("무작위 2칸 강화  ·  칸마다 WILD %d%%"),FMath::RoundToInt(Service.WildChance*100));
+                const bool Space=G.ActiveBag.Num()<G.MaxBagSlots || G.StorageStash.Num()<G.MaxStashSlots;
+                const bool Upgradeable=Card && Card->Abilities.ContainsByPredicate([](const auto& A){return A.Level<10;});
+                int32 Free=0;
+                if (!Market)
+                    for (const auto& Strip:G.ReelStrips) for (const auto& F:Strip) Free+=F.EnhancementId.IsNone();
+                const FString Deal=Market?(Space?TEXT("저주 1개  ·  희귀 또는 전설 1개 획득"):TEXT("장착 또는 창고 한 칸 필요")):
+                    (Card && !Upgradeable?TEXT("모든 회로가 최고 레벨입니다"):TEXT("회로 +2 Lv  ·  다음 블라인드 스핀 -1"));
+                Option(0,Deal,556,Gold,Market?Space && (!Card || !Card->bIsCursed):Upgradeable);
+                const FString Upgrade=Free<2?FString(TEXT("기본 심볼 두 칸 필요")):
+                    FString::Printf(TEXT("무작위 2칸 강화  ·  칸마다 WILD %d%%"),FMath::RoundToInt(Service.WildChance*100));
                 Option(1,Market?FString(TEXT("선택한 카트리지 정화   $6")):Upgrade,663,Mint,
-                    !Market || (Card && Card->bIsCursed && G.Gold>=6));
+                    Market?(Card && Card->bIsCursed && G.Gold>=6):Free>=2);
                 Option(2,TEXT("거절"),770,Muted,true);
             }
             return;
@@ -2335,13 +2489,38 @@ void FTable::Dialog()
         if (U.StationId=="dismantle_bench")
         {
             Btn(U.Selected.IsValid()?FName("service"):NAME_None,0,TEXT("모든 족보 +1 Lv"),672,796,516,75,Blue,Ink,20);
-            Btn(U.Selected.IsValid()?FName("service"):NAME_None,1,TEXT("+$8 · 빈칸에 랜덤 티켓"),1211,796,516,75,Red,Ink,20);
+            Btn(U.Selected.IsValid()?FName("service"):NAME_None,1,G.OwnedTickets.Num()>=2?TEXT("+$8 · 티켓 가득 참"):TEXT("+$8 · 랜덤 티켓 1장"),1211,796,516,75,Red,Ink,20);
         }
         else
         {
-            bool Can=U.Selected.IsValid() && (!Pair || U.Second.IsValid());
-            int Cost=G.StationCost(U.StationId);
-            Btn(Can?FName("service"):NAME_None,0,Can?Service.DisplayName+TEXT(" 이용  ")+Dollars(Cost):TEXT("카트리지를 선택하세요"),836,791,729,78,Can?Gold:Steel,Can?Ink:Muted,21);
+            const int Cost=G.StationCost(U.StationId);
+            const auto* A=G.FindCard(U.Selected);
+            const auto* B=G.FindCard(U.Second);
+            FString Block;
+            if (!A || (Pair && (!B || A==B))) Block=Pair?TEXT("서로 다른 두 장을 선택하세요"):TEXT("카트리지를 선택하세요");
+            else if (Pair && A->Abilities.Num()+B->Abilities.Num()>3) Block=TEXT("한 장에 최대 3회로까지 융합됩니다");
+            else if (!Pair && !A->Abilities.ContainsByPredicate([](const auto& X){return X.Level<10;})) Block=TEXT("모든 회로가 최고 레벨입니다");
+            else if (G.Gold<Cost) Block=TEXT("골드 부족  ·  필요 ")+Dollars(Cost);
+            const bool Can=Block.IsEmpty();
+            if (Can)
+            {
+                FString Effect;
+                if (Pair)
+                    Effect=FString(TEXT("원본 두 장 → "))+N(A->Abilities.Num()+B->Abilities.Num())+TEXT("회로 한 장")+
+                        (A->bIsCursed || B->bIsCursed?TEXT("  ·  저주 유지"):TEXT(""));
+                else
+                {
+                    const bool Gamble=U.StationId=="gambler_anvil";
+                    for (const auto& X:A->Abilities)
+                    {
+                        if (!Effect.IsEmpty()) Effect+=TEXT("    /    ");
+                        Effect+=N(X.Level)+TEXT(" → ")+N(FMath::Min(10,X.Level+(Gamble?2:1)));
+                        if (Gamble) Effect+=TEXT(" 또는 ")+N(FMath::Min(10,X.Level+1))+TEXT(" 저주");
+                    }
+                }
+                Text(Effect+TEXT("    ·    ")+Dollars(G.Gold)+TEXT(" → ")+Dollars(G.Gold-Cost),620,744,1164,38,18,Mint);
+            }
+            Btn(Can?FName("service"):NAME_None,0,Can?Service.DisplayName+TEXT(" 이용  ")+Dollars(Cost):Block,836,791,729,78,Can?Gold:Steel,Can?Ink:Muted,21);
         }
         return;
     }

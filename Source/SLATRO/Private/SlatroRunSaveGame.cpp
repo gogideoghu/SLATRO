@@ -69,6 +69,8 @@ void USlatroRunSaveGame::Capture(const USlatroGameSubsystem& G)
     ReelIndices=G.ReelIndices;
     OwnedTickets=G.OwnedTickets;
     ActiveEventStations=G.ActiveEventStations;
+    StationStock=G.StationStock;
+    bLegacyGear=G.bLegacyGear;
     Offers=G.Offers;
     ComboOffers=G.ComboOffers;
     ModOffers=G.ModOffers;
@@ -113,7 +115,7 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
         if (NoiseReel!=INDEX_NONE && (Boss!=ESlatroBossGimmick::StaticNoise || NoiseReel<0 || NoiseReel>=5)) return false;
         if (Boss==ESlatroBossGimmick::StaticNoise && GamePhase==ERunPhase::Nudging && NoiseReel==INDEX_NONE) return false;
         for (FName Id:ResolvedChoices)
-            if (!G.IsChoice(Id) || !ActiveEventStations.Contains(Id)) return false;
+            if ((!G.IsChoice(Id) && !G.Facility(Id)) || !ActiveEventStations.Contains(Id)) return false;
     }
     if (Version<3)
     {
@@ -200,7 +202,26 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
     const bool Combined=Hub || (Win && (Version<3 || !Offers.IsEmpty()));
     const int32 Cards=Version<3?4:5;
     if ((Combined || Shop) && (Offers.Num()!=Cards+3 || ComboOffers.Num()!=2)) return false;
-    if ((Combined || Event) && ActiveEventStations.Num()!=2) return false;
+    if ((Combined || Event) && (ActiveEventStations.Num()!=2 || ActiveEventStations[0]==ActiveEventStations[1])) return false;
+    if (Version>=11)
+    {
+        TSet<FName> Stocks;
+        for (const auto& Stock:StationStock)
+        {
+            if (!Event || !ActiveEventStations.Contains(Stock.Id) || Stocks.Contains(Stock.Id) || Stock.Cards.Num()!=3) return false;
+            Stocks.Add(Stock.Id);
+            for (int32 I=0;I<3;++I)
+                if (!G.StationCard(Stock.Id,Stock.Cards[I]) || Stock.Cards.IndexOfByKey(Stock.Cards[I])!=I) return false;
+        }
+        for (FName Id:ActiveEventStations)
+        {
+            if (G.Facility(Id) && !Event) return false;
+            if ((Id=="power_plant" || Id=="hot_foundry" || Id=="circuit_lab" || Id=="tech_supply") && !Stocks.Contains(Id)) return false;
+        }
+        const bool Forge=ActiveEventStations.Contains("gear_forge");
+        if (Forge && (bLegacyGear || Gears.Offers.Num()!=3 || Gears.bClaimed!=ResolvedChoices.Contains("gear_forge"))) return false;
+        if (!Forge && (bLegacyGear!=!Gears.Offers.IsEmpty())) return false;
+    }
     if ((Combined || Workshop) && ModOffers.Num()!=2) return false;
     if (Version>=3 && !Combined && !Shop && (!Offers.IsEmpty() || PurchasedMask)) return false;
     for (int32 i=0;i<Offers.Num();++i)
@@ -280,6 +301,8 @@ void USlatroRunSaveGame::Restore(USlatroGameSubsystem& G) const
     G.ReelIndices=ReelIndices;
     G.OwnedTickets=OwnedTickets;
     G.ActiveEventStations=ActiveEventStations;
+    G.StationStock=Version>=11?StationStock:TArray<FSlatroStationStock>();
+    G.bLegacyGear=Version>=11?bLegacyGear:(GamePhase==ERunPhase::Event && !G.Gears.Offers.IsEmpty());
     G.Offers=Offers;
     G.ComboOffers=ComboOffers;
     G.ModOffers=ModOffers;

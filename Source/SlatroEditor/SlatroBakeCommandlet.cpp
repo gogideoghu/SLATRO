@@ -68,7 +68,7 @@ namespace SlatroBake
     {
         UDataTable* T = Media<UDataTable>(TEXT("Data"), TEXT("DT_")+Name);
         if (!T) return;
-        T->EmptyTable();
+        if (T->RowStruct) T->EmptyTable();
         T->RowStruct = Row;
         for (const FString& Issue : T->CreateTableFromCSVString(Read(TEXT("Data/DT_")+Name+TEXT(".csv"))))
             UE_LOG(LogTemp, Error, TEXT("%s: %s"), *Name, *Issue);
@@ -272,6 +272,18 @@ namespace SlatroBake
 int32 USlatroBakeCommandlet::Main(const FString& Params)
 {
     using namespace SlatroBake;
+    if (FParse::Param(*Params,TEXT("Facilities")))
+    {
+        const FString Path=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("Art/Textures"));
+        TArray<FString> Files;
+        IFileManager::Get().FindFiles(Files,*(Path/TEXT("T_Event_*_512.png")),true,false);
+        if (Files.Num()!=12) return 1;
+        for (const auto& File:Files)
+            if (!ImportImage(Path/File,FPaths::GetBaseFilename(File),512,512)) return 1;
+        Table(TEXT("EventStations"),FSlatroEventStationRow::StaticStruct());
+        Table(TEXT("EventOdds"),FSlatroEventOddsRow::StaticStruct());
+        return 0;
+    }
     if (FParse::Param(*Params,TEXT("Encounters")) || FParse::Param(*Params,TEXT("Balance")))
     {
         Table(TEXT("Blinds"),FSlatroBlindRow::StaticStruct());
@@ -330,6 +342,7 @@ int32 USlatroBakeCommandlet::Main(const FString& Params)
         Table(TEXT("Vouchers"), FSlatroVoucherRow::StaticStruct());
         Table(TEXT("Blinds"), FSlatroBlindRow::StaticStruct());
         Table(TEXT("EventStations"), FSlatroEventStationRow::StaticStruct());
+        Table(TEXT("EventOdds"), FSlatroEventOddsRow::StaticStruct());
     }
     UTexture2D* Default = Params.Contains(TEXT("OnlyMaterials")) ?
         LoadObject<UTexture2D>(nullptr,TEXT("/Game/SLATRO/Textures/T_Sym_cherry.T_Sym_cherry")) : Textures();

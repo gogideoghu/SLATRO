@@ -73,6 +73,7 @@ public:
     FVector2f Mouse={-100,-100};
     FGuid Selected, Second;
     FName Modal, StationId;
+    FSlatroStationPlan StationPlan;
     int32 WildReel=INDEX_NONE, WildPulseReel=INDEX_NONE;
     int32 GearLink=0, GearSwapFrom=INDEX_NONE;
     int32 DriveReel=2, DriveOption=0;
