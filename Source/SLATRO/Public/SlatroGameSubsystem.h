@@ -16,6 +16,8 @@ class UTexture2D;
 struct FSlatroScoreContext;
 
 enum class ESlatroCardContainer : uint8 { Equipped, Stash };
+// One notification per committed change. Invalid GUID means no card on that side.
+DECLARE_MULTICAST_DELEGATE_TwoParams(FSlatroEquipmentChanged,FGuid /* Equipped */,FGuid /* Unequipped */);
 
 struct FSlatroCardSlot
 {
@@ -74,6 +76,7 @@ public:
 #if WITH_EDITOR
     bool CheckExpansion();
     bool CheckBayOrder();
+    bool CheckStashDrag();
     bool CheckMachine();
     bool CheckGears();
     bool CheckDrive();
@@ -134,6 +137,12 @@ public:
     UPROPERTY(BlueprintReadOnly) TArray<FJokerCardInstance> ActiveBag;
     // ActiveBag stays dense and in firing order. Empty mapping means slots 0..N-1.
     TArray<int32> BaySlots;
+    TArray<int32> StashSlots;
+    FSlatroEquipmentChanged OnEquipmentChanged;
+    int32 CardCapacity(ESlatroCardContainer Container) const;
+    int32 CardSlot(ESlatroCardContainer Container,int32 Order) const;
+    int32 CardOrder(FSlatroCardSlot Address) const;
+    const FJokerCardInstance* CardAt(FSlatroCardSlot Address) const;
     int32 BaySlot(int32 Order) const;
     int32 BayOrder(int32 Slot) const;
     int32 FirstFreeBay() const;
@@ -332,7 +341,11 @@ public:
 private:
     friend class USlatroHUDWidget;
     friend class FSlatroMachine;
-    void InsertEquipped(FJokerCardInstance&& Card);
+    bool bCommittingCards=false;
+    int32 FirstFreeSlot(ESlatroCardContainer Container) const;
+    void InsertCard(FSlatroCardSlot To,FJokerCardInstance&& Card);
+    FJokerCardInstance TakeCard(ESlatroCardContainer Container,int32 Order,bool bKeepHole);
+    bool CommitCards(FGuid Equipped={},FGuid Removed={},const FString& Message={});
     bool UpgradeEventCell(FName Station,int32 Reel,int32 Index,FName EnhancementId);
     void VisitAbilities(TFunctionRef<void(const FSlatroTrigger&)> Accept);
     void CommitCell(ESlatroCause Cause,int32 Reel,int32 Index,const FReelCell& Before,

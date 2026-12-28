@@ -907,7 +907,8 @@ void FTable::Card(const FJokerCardInstance& J,float x,float y,float w,int Idx,bo
     if(!U.bReducedMotion) y+=T<1.f?Snap:Hot?-5.f:Pulse?-U.Spark*10.f:0.f;
     if(Active || Pulse || Hot || T<1.f)
         Box(x-6,y-6,w+12,160,Active?Gold:T<1.f?Mint:Pearl,11);
-    Housing(x,y,w,144,Data.Tier(),!U.bStash,J.IsFused(),J.bIsCursed);
+    const bool InBay=bFloating && U.Drag.bMoving?U.Drag.From.Container==ESlatroCardContainer::Equipped:!U.bStash;
+    Housing(x,y,w,144,Data.Tier(),InBay,J.IsFused(),J.bIsCursed);
     Box(x+13,y+23,w-26,72,0xC4BA9F,5);
     Box(x+13,y+23,w-26,69,Pearl,5);
     const int32 Count=J.Abilities.Num();
@@ -932,7 +933,7 @@ void FTable::Card(const FJokerCardInstance& J,float x,float y,float w,int Idx,bo
         Text(Data.DisplayName.Mid(Break+1),x+10,y+112,w-20,22,16,Pearl,ETypeFace::Bold);
     }
     else Text(Data.DisplayName,x+10,y+94,w-20,37,18,Pearl,ETypeFace::Bold);
-    if (!U.bStash && G.DisabledCard(Idx))
+    if (InBay && G.DisabledCard(Idx))
     {
         Box(x+4,y+4,w-8,133,Ink,7,.62f);
         Box(x+9,y+41,w-18,46,Ink,6);
@@ -945,30 +946,64 @@ void FTable::Card(const FJokerCardInstance& J,float x,float y,float w,int Idx,bo
 
 void FTable::FloatingCards()
 {
+    using BoxType=ESlatroCardContainer;
     const float T=U.GlideProgress();
+    if (!U.Drag.Active() && U.Glide.Crossed() && U.Glide.Time>=0 && U.Clock-U.Glide.Time<1.7f &&
+        U.Modal.IsNone() && !U.bSettings && U.bStash && G.CanManage())
+    {
+        const auto Bay=U.Glide.From.Container==BoxType::Equipped?U.Glide.From:U.Glide.To;
+        const auto Store=U.Glide.From.Container==BoxType::Stash?U.Glide.From:U.Glide.To;
+        Panel(702,338,865,70,Well,Edge,10);
+        auto Result=[&](FSlatroCardSlot Place,float X,uint32 Accent,const TCHAR* Label)
+        {
+            const auto* Item=G.CardAt(Place);
+            Text(FString(Label)+TEXT(" ")+N(Place.Index+1),X,345,100,54,18,Accent,ETypeFace::Bold);
+            if (Item)
+            {
+                const auto& D=G.Joker(Item->Abilities[0].JokerId);
+                Icon(*D.TextureName,X+106,349,44);
+                Text(D.DisplayName,X+161,345,210,54,18,Pearl,ETypeFace::Bold,-1);
+            }
+            else Text(TEXT("빈 칸"),X+111,345,200,54,18,Muted,ETypeFace::Body,-1);
+        };
+        Result(Bay,715,Mint,TEXT("장착"));
+        Box(1108,349,3,48,Edge,1);
+        Result(Store,1135,Gold,TEXT("창고"));
+    }
     if (!U.Drag.bMoving && T>=1.f) return;
-    const FSlatroBayLayout Layout{G.MaxBagSlots};
+    const auto Container=U.Drag.bMoving?U.Drag.From.Container:U.TrayContainer();
+    const auto& List=Container==BoxType::Stash?G.StorageStash:G.ActiveBag;
+    const FSlatroBayLayout Layout{G.CardCapacity(Container)};
     for (FGuid Key:{U.Glide.Other,U.Drag.bMoving?U.Drag.Card:U.Glide.Card})
     {
         if (!Key.IsValid()) continue;
-        const int32 Order=G.ActiveBag.IndexOfByPredicate([Key](const auto& C){return C.InstanceUid==Key;});
+        const int32 Order=List.IndexOfByPredicate([Key](const auto& C){return C.InstanceUid==Key;});
         if (Order==INDEX_NONE) continue;
-        const int32 Slot=G.BaySlot(Order);
+        const int32 Slot=G.CardSlot(Container,Order);
         if (!U.Drag.bMoving && Slot/5!=U.Page) continue;
         const FVector2f Start=Key==U.Glide.Other?U.Glide.OtherStart:U.Glide.Start;
         const FVector2f At=U.Drag.bMoving?U.Mouse-U.Drag.Grab:
-            FMath::Lerp(Start,FVector2f(Layout.Socket(Slot).GetTopLeft()),T);
-        const float W=Layout.Pitch()-14;
+            FMath::Lerp(Start,Layout.Socket(Slot).GetTopLeft2f(),T);
+        const float W=U.Drag.bMoving?U.Drag.Width:Layout.Pitch()-14;
         Box(At.X+6,At.Y+8,W+3,147,Ink,10,.64f);
-        Card(G.ActiveBag[Order],At.X,At.Y,W,Order,true);
+        Card(List[Order],At.X,At.Y,W,Order,true);
         if (U.Drag.bMoving)
         {
             const bool Valid=G.CanMoveCard(Key,U.Drag.From,U.Drag.Target);
+            const bool Cross=Container!=U.TrayContainer();
             Rim(At.X-3,At.Y-3,W+6,150,Valid?Mint:Muted,3);
-            const FString Action=U.Drag.PageHover>=0?TEXT("다음 쪽"):
-                Valid?(G.BayOrder(U.Drag.Target.Index)==INDEX_NONE?TEXT("이동"):TEXT("교환")):TEXT("원위치");
-            Box(At.X+W*.5f-49,At.Y-39,98,32,Ink,6);
-            Text(Action,At.X+W*.5f-47,At.Y-39,94,32,17,Valid?Mint:Pearl,ETypeFace::Bold);
+            FString Action=TEXT("원위치");
+            if (U.Drag.SwitchAt>=0) Action=U.bStash?TEXT("장착 보기"):TEXT("창고 열기");
+            else if (U.Drag.PageHover>=0) Action=TEXT("다음 쪽");
+            else if (Valid)
+            {
+                if (G.CardAt(U.Drag.Target)) Action=TEXT("교환");
+                else if (Cross) Action=U.bStash?TEXT("보관"):TEXT("장착");
+                else Action=TEXT("이동");
+            }
+            const float X=At.X+W*.5f-61;
+            Box(X,At.Y-39,122,32,Ink,6);
+            Text(Action,X+2,At.Y-39,118,32,17,Valid?Mint:Pearl,ETypeFace::Bold);
         }
     }
 }
@@ -994,14 +1029,25 @@ void FTable::Tray(bool Service)
     for(int n=0;n<Segments;n++)
         Box(658+n*PitchX,206,PitchX-2,9,G.BayOrder(n)!=INDEX_NONE?Mint:Steel,2);
     Btn("stash",0,FString::Printf(TEXT("창고  %d/%d"),G.StorageStash.Num(),G.MaxStashSlots),558,246,204,50,U.bStash?Gold:Steel,U.bStash?Ink:Pearl,18);
+    if (U.Drag.bMoving)
+    {
+        const float Y=U.bStash?161.f:246.f, H=U.bStash?72.f:50.f;
+        const uint32 Accent=U.bStash?Mint:Gold;
+        Rim(554,Y-4,212,H+8,Accent,3);
+        if (U.Drag.SwitchAt>=0)
+        {
+            const float Progress=1.f-FMath::Clamp(float((U.Drag.SwitchAt-FPlatformTime::Seconds())/FSlatroCardDrag::TabDelay),0.f,1.f);
+            Box(559,Y+H-6,202*Progress,6,Accent,2);
+        }
+    }
     // The partial last page uses the same physical socket pitch as the first.
     const float W=Layout.Pitch();
     for (int k=0;k<Count;k++)
     {
         int I=Page*5+k;
         const float x=Layout.Socket(I).Left;
-        const int32 Order=U.bStash?I:G.BayOrder(I);
-        const bool Source=U.Drag.bMoving && I==U.Drag.From.Index;
+        const int32 Order=G.CardOrder({U.TrayContainer(),I});
+        const bool Source=U.Drag.bMoving && U.Drag.From.Container==U.TrayContainer() && I==U.Drag.From.Index;
         if (List.IsValidIndex(Order) && !Source)
         {
             const auto& Item=List[Order];
@@ -1030,7 +1076,7 @@ void FTable::Tray(bool Service)
         }
         if (U.Drag.bMoving)
         {
-            const bool Target=I==U.Drag.Target.Index && !Source;
+            const bool Target=I==U.Drag.Target.Index && G.CanMoveCard(U.Drag.Card,U.Drag.From,U.Drag.Target);
             Rim(x-4,155,W-6,155,Source?Gold:Target?Mint:Edge,Target?5:2);
             if (Target) Box(x+10,309,W-34,6,Mint,2);
         }

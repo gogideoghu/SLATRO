@@ -1139,6 +1139,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     Test(G.MeasureWild(),TEXT("WILD matched stop benchmarks"));
     Test(G.CheckExpansion(),TEXT("54 independent and fused cartridge effects"));
     Test(G.CheckBayOrder(),TEXT("physical cartridge slots, copies, firing order and save migration"));
+    Test(G.CheckStashDrag(),TEXT("stash transfers, swaps, layouts and atomic equipment changes"));
     Test(G.CheckStrategies(),TEXT("integrated strategies, bounded settlement and visible descriptions"));
     Test(G.CheckBosses(),TEXT("boss expansion, interactions, deck migration and matched stops"));
     Test(G.CheckStations(),TEXT("station weights, transactions, restoration and outcomes"));

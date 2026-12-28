@@ -65,16 +65,30 @@ struct FSlatroBayLayout
 
 struct FSlatroCardDrag
 {
+    static constexpr float Distance=8.f, Buffer=12.f;
+    static constexpr double TabDelay=.25, PageDelay=.45;
     FGuid Session, Card;
     FSlatroCardSlot From, Target;
-    int32 User=0, Capacity=0, StartPage=0;
+    int32 User=0, Capacity=0, StashCapacity=0, StartPage=0;
     uint32 Pointer=0;
     ESlatroGamePhase Phase=ESlatroGamePhase::Ready;
-    TArray<FGuid> Order;
-    TArray<int32> Slots;
+    // No card instances or widget pointers in the session. Check both lists,
+    // including changes to the abilities of a card that kept its GUID.
+    struct FStamp
+    {
+        FGuid Id;
+        int32 Upgrades;
+        bool Cursed;
+        TArray<FJokerAbilityInstance> Abilities;
+        bool Matches(const FJokerCardInstance& Item) const;
+    };
+    TArray<FStamp> Order;
+    int32 EquippedCount=0;
+    TArray<int32> Slots, StoredSlots;
     FVector2f Press{}, Grab{}, Size{};
-    float Scale=1, PageHover=-1;
-    bool bMoving=false;
+    float Scale=1, Width=0;
+    double PageHover=-1, SwitchAt=-1;
+    bool bMoving=false, bOpenedStash=false, bPageLatched=false;
     bool Active() const { return Session.IsValid(); }
     bool Owns(const FPointerEvent& E) const { return int32(E.GetUserIndex())==User && E.GetPointerIndex()==Pointer; }
 };
@@ -84,6 +98,8 @@ struct FSlatroCardGlide
     FGuid Card, Other;
     FVector2f Start{}, OtherStart{};
     float Time=-1;
+    FSlatroCardSlot From{}, To{};
+    bool Crossed() const { return From.Container!=To.Container; }
 };
 
 UCLASS(Blueprintable)
@@ -111,6 +127,7 @@ public:
     int SessionStep=0;
     float SessionNext=2.f;
     FName SessionMode;
+    FGuid ProofDragSession;
     int SessionErrors=0;
     mutable bool bProofHovered=false;
     mutable bool bLayoutWarning=false;
@@ -119,6 +136,7 @@ public:
     FGuid Selected, Second;
     FSlatroCardDrag Drag;
     FSlatroCardGlide Glide;
+    ESlatroCardContainer TrayContainer() const {return bStash?ESlatroCardContainer::Stash:ESlatroCardContainer::Equipped;}
     float GlideProgress() const;
     FName Modal, StationId;
     FSlatroStationPlan StationPlan;
@@ -177,6 +195,7 @@ private:
     bool DragValid(const FGeometry& Geo) const;
     void BeginCardPress(int32 Order,const FGeometry& Geo,const FPointerEvent& Event);
     void TrackCard(const FGeometry& Geo,const FPointerEvent& Event);
+    void AdvanceDrag(double Now);
     void CancelCardPress(bool bReturn=false);
     void ApplicationActive(bool bActive);
 public:

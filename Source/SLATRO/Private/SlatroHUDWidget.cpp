@@ -291,12 +291,7 @@ void USlatroHUDWidget::NativeTick(const FGeometry& Geometry,float Delta)
     Super::NativeTick(Geometry,Delta);
     if (!Game || !FX) return;
     if (Drag.Active() && !DragValid(Geometry)) CancelCardPress();
-    if (Drag.bMoving && Drag.PageHover>=0 && Clock-Drag.PageHover>=.45f)
-    {
-        Page=(Page+1)%FSlatroBayLayout{Drag.Capacity}.Pages();
-        Drag.PageHover=-1;
-        Drag.Target.Index=INDEX_NONE;
-    }
+    if (Drag.bMoving) AdvanceDrag(FPlatformTime::Seconds());
     if(LeverFocused() && !CanPull()) SetKeyboardFocus();
     SyncPanels();
     if(bQuitAfterWrite && !Game->Writing())
@@ -874,11 +869,11 @@ FReply USlatroHUDWidget::NativeOnMouseButtonDown(const FGeometry& Geo,const FPoi
         // current socket from the model instead of using a stale draw index.
         if (CanDragCard())
         {
-            const FSlatroBayLayout Layout{Game->MaxBagSlots};
+            const FSlatroBayLayout Layout{Game->CardCapacity(TrayContainer())};
             const int32 SocketIndex=Layout.At(FMath::Clamp(Page,0,Layout.Pages()-1),Mouse);
             if (SocketIndex!=INDEX_NONE)
             {
-                const int32 Order=Game->BayOrder(SocketIndex);
+                const int32 Order=Game->CardOrder({TrayContainer(),SocketIndex});
                 if (Order==INDEX_NONE) return FReply::Handled();
                 BeginCardPress(Order,Geo,Event);
                 return FReply::Handled().SetUserFocus(TakeWidget(),EFocusCause::Mouse).CaptureMouse(TakeWidget());

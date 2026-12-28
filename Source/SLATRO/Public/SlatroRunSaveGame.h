@@ -16,7 +16,7 @@ class SLATRO_API USlatroRunSaveGame : public USaveGame
 {
     GENERATED_BODY()
 public:
-    static constexpr int32 CurrentVersion=13;
+    static constexpr int32 CurrentVersion=14;
     UPROPERTY(SaveGame) TArray<FSlatroStationStock> StationStock;
     UPROPERTY(SaveGame) bool bLegacyGear=false;
     UPROPERTY(SaveGame) FSlatroEnergy Energy;
@@ -91,6 +91,7 @@ public:
     UPROPERTY(SaveGame) TMap<int32,FName> WildSelections;
     UPROPERTY(SaveGame) TArray<FJokerCardInstance> ActiveBag;
     UPROPERTY(SaveGame) TArray<int32> BaySlots;
+    UPROPERTY(SaveGame) TArray<int32> StashSlots;
     UPROPERTY(SaveGame) TArray<FJokerCardInstance> StorageStash;
     void Capture(const USlatroGameSubsystem& G);
     bool CanRestore(const USlatroGameSubsystem& G) const;

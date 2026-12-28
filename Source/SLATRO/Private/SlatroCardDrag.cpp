@@ -1,11 +1,28 @@
 #include "SlatroHUDWidget.h"
+#include "SlatroAudioFXSubsystem.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
+
+using ETray=ESlatroCardContainer;
+
+bool FSlatroCardDrag::FStamp::Matches(const FJokerCardInstance& Item) const
+{
+    if (Id!=Item.InstanceUid || Upgrades!=Item.UpgradeCount || Cursed!=Item.bIsCursed ||
+        Abilities.Num()!=Item.Abilities.Num()) return false;
+    for (int32 I=0;I<Abilities.Num();++I)
+    {
+        const auto& A=Abilities[I];
+        const auto& B=Item.Abilities[I];
+        if (A.JokerId!=B.JokerId || A.Level!=B.Level || A.StoredMult!=B.StoredMult || A.Learned!=B.Learned)
+            return false;
+    }
+    return true;
+}
 
 bool USlatroHUDWidget::CanDragCard() const
 {
     return Game && !Game->bAtMenu && !Game->Busy() && Game->CanManage() && !bQuitAfterWrite &&
-        !bStash && !bSwapping && !bSettings && Modal.IsNone();
+        !bSwapping && !bSettings && Modal.IsNone();
 }
 
 float USlatroHUDWidget::GlideProgress() const
@@ -20,8 +37,8 @@ FReply USlatroHUDWidget::NativeOnMouseButtonDoubleClick(const FGeometry& Geo,con
     if (CanDragCard() && !Drag.Active() && Event.GetEffectingButton()==EKeys::LeftMouseButton)
     {
         MoveMouse(Geo,Event);
-        const FSlatroBayLayout Layout{Game->MaxBagSlots};
-        if (Game->BayOrder(Layout.At(FMath::Clamp(Page,0,Layout.Pages()-1),Mouse))!=INDEX_NONE)
+        const FSlatroBayLayout Layout{Game->CardCapacity(TrayContainer())};
+        if (Game->CardAt({TrayContainer(),Layout.At(FMath::Clamp(Page,0,Layout.Pages()-1),Mouse)}))
             return NativeOnMouseButtonDown(Geo,Event);
     }
     return Super::NativeOnMouseButtonDoubleClick(Geo,Event);
@@ -31,8 +48,8 @@ void USlatroHUDWidget::BeginCardPress(int32 Order,const FGeometry& Geo,const FPo
 {
     Glide={};
     Drag.Session=FGuid::NewGuid();
-    Drag.Card=Game->ActiveBag[Order].InstanceUid;
-    Drag.From={ESlatroCardContainer::Equipped,Game->BaySlot(Order)};
+    Drag.From={TrayContainer(),Game->CardSlot(TrayContainer(),Order)};
+    Drag.Card=Game->CardAt(Drag.From)->InstanceUid;
     Drag.Target=Drag.From;
     Drag.User=Event.GetUserIndex();
     Drag.Pointer=Event.GetPointerIndex();
@@ -42,19 +59,28 @@ void USlatroHUDWidget::BeginCardPress(int32 Order,const FGeometry& Geo,const FPo
     Page=Drag.StartPage;
     Drag.Size=Geo.GetLocalSize();
     Drag.Scale=Geo.GetAccumulatedLayoutTransform().GetScale();
-    Drag.Press=FVector2f(Event.GetScreenSpacePosition());
-    Drag.Grab=Mouse-FVector2f(FSlatroBayLayout{Drag.Capacity}.Socket(Drag.From.Index).GetTopLeft());
+    Drag.Press=FVector2f(Geo.AbsoluteToLocal(Event.GetScreenSpacePosition()));
+    const FSlatroBayLayout Layout{Game->CardCapacity(TrayContainer())};
+    Drag.Grab=Mouse-Layout.Socket(Drag.From.Index).GetTopLeft2f();
+    Drag.Width=Layout.Pitch()-14.f;
     Drag.Slots=Game->BaySlots;
-    for (const auto& C:Game->ActiveBag) Drag.Order.Add(C.InstanceUid);
+    Drag.StoredSlots=Game->StashSlots;
+    Drag.StashCapacity=Game->MaxStashSlots;
+    Drag.EquippedCount=Game->ActiveBag.Num();
+    for (const auto* List:{&Game->ActiveBag,&Game->StorageStash})
+        for (const auto& C:*List) Drag.Order.Add({C.InstanceUid,C.UpgradeCount,C.bIsCursed,C.Abilities});
 }
 
 bool USlatroHUDWidget::DragValid(const FGeometry& Geo) const
 {
     if (!Drag.Active() || !CanDragCard() || Drag.Phase!=Game->Phase || Game->MaxBagSlots!=Drag.Capacity ||
+        Game->MaxStashSlots!=Drag.StashCapacity || Drag.Target.Container!=TrayContainer() ||
         Drag.Size!=FVector2f(Geo.GetLocalSize()) || Drag.Scale!=Geo.GetAccumulatedLayoutTransform().GetScale() ||
-        Game->BaySlots!=Drag.Slots || Game->ActiveBag.Num()!=Drag.Order.Num()) return false;
-    for (int32 I=0;I<Drag.Order.Num();++I)
-        if (Drag.Order[I]!=Game->ActiveBag[I].InstanceUid) return false;
+        Game->BaySlots!=Drag.Slots || Game->StashSlots!=Drag.StoredSlots || Game->ActiveBag.Num()!=Drag.EquippedCount ||
+        Drag.EquippedCount+Game->StorageStash.Num()!=Drag.Order.Num()) return false;
+    int32 I=0;
+    for (const auto* List:{&Game->ActiveBag,&Game->StorageStash})
+        for (const auto& C:*List) if (!Drag.Order[I++].Matches(C)) return false;
     return true;
 }
 
@@ -62,14 +88,49 @@ void USlatroHUDWidget::TrackCard(const FGeometry& Geo,const FPointerEvent& Event
 {
     if (!DragValid(Geo)) { CancelCardPress(); return; }
     MoveMouse(Geo,Event);
-    const float Travel=(FVector2f(Event.GetScreenSpacePosition())-Drag.Press).SizeSquared();
-    if (!Drag.bMoving && Travel<FSlateApplication::Get().GetDragTriggerDistanceSquared()) return;
+    const FVector2f Local=Geo.AbsoluteToLocal(Event.GetScreenSpacePosition());
+    if (!Drag.bMoving && (Local-Drag.Press).SizeSquared()<FMath::Square(FSlatroCardDrag::Distance)) return;
     Drag.bMoving=true;
-    Drag.Target.Index=FSlatroBayLayout{Drag.Capacity}.At(Page,Mouse);
-    const bool OverPage=Hits.ContainsByPredicate([this](const FSlatroHit& H)
-        {return H.Action=="page" && H.Rect.ContainsPoint(Mouse);});
-    if (!OverPage) Drag.PageHover=-1;
-    else if (Drag.PageHover<0) Drag.PageHover=Clock;
+    const FSlatroBayLayout Layout{Game->CardCapacity(TrayContainer())};
+    Drag.Target.Index=Layout.At(Page,Mouse);
+    const double Now=FPlatformTime::Seconds();
+    const bool OverPage=Layout.Pages()>1 && FSlateRect(1460,205,1500,255).ContainsPoint(Mouse);
+    if (!OverPage) { Drag.PageHover=-1; Drag.bPageLatched=false; }
+    else if (Drag.PageHover<0 && !Drag.bPageLatched) Drag.PageHover=Now;
+
+    // All sockets, their gaps and the page control are one continuous region.
+    // Convert the buffer from Slate units to cabinet coordinates at this DPI.
+    const float Pad=FSlatroCardDrag::Buffer/FMath::Max(.001f,CabinetScale(Drag.Size));
+    const bool Inside=FSlateRect(786-Pad,159-Pad,1500+Pad,305+Pad).ContainsPoint(Mouse);
+    const bool OverBag=FSlateRect(558,161,762,233).ContainsPoint(Mouse);
+    const bool OverStash=FSlateRect(558,246,762,296).ContainsPoint(Mouse);
+    const bool AutoOpen=!bStash && !Drag.bOpenedStash && !OverBag && !Inside;
+    const bool Change=AutoOpen || (bStash?OverBag:OverStash);
+    if (!Change) Drag.SwitchAt=-1;
+    else if (Drag.SwitchAt<0) Drag.SwitchAt=Now+FSlatroCardDrag::TabDelay;
+}
+
+void USlatroHUDWidget::AdvanceDrag(double Now)
+{
+    if (!Drag.bMoving) return;
+    if (Drag.SwitchAt>=0 && Now>=Drag.SwitchAt)
+    {
+        // Both pages share this HUD and its captured pointer. Act("stash")
+        // would cancel that capture and reset the session.
+        bStash=!bStash;
+        if (bStash) Drag.bOpenedStash=true;
+        Page=Drag.From.Container==TrayContainer()?Drag.StartPage:0;
+        Drag.Target={TrayContainer(),INDEX_NONE};
+        Drag.SwitchAt=Drag.PageHover=-1;
+        Drag.bPageLatched=false;
+    }
+    else if (Drag.PageHover>=0 && Now-Drag.PageHover>=FSlatroCardDrag::PageDelay)
+    {
+        Page=(Page+1)%FSlatroBayLayout{Game->CardCapacity(TrayContainer())}.Pages();
+        Drag.PageHover=-1;
+        Drag.bPageLatched=true;
+        Drag.Target.Index=INDEX_NONE;
+    }
 }
 
 void USlatroHUDWidget::CancelCardPress(bool bReturn)
@@ -77,6 +138,7 @@ void USlatroHUDWidget::CancelCardPress(bool bReturn)
     if (!Drag.Active()) return;
     const int32 User=Drag.User;
     const uint32 Pointer=Drag.Pointer;
+    bStash=Drag.From.Container==ETray::Stash;
     Page=Drag.StartPage;
     if (bReturn && Drag.bMoving) Glide={Drag.Card,{},Mouse-Drag.Grab,{},Clock};
     Drag={}; // Capture loss can synchronously call back here.
@@ -96,28 +158,42 @@ FReply USlatroHUDWidget::NativeOnMouseButtonUp(const FGeometry& Geo,const FPoint
     if (Session!=Drag.Session) return FReply::Handled();
     const auto Press=MoveTemp(Drag);
     Drag={};
-    const FSlatroBayLayout Layout{Press.Capacity};
+    const FSlatroBayLayout Layout{Game->CardCapacity(TrayContainer())};
     const int32 SocketIndex=Layout.At(Page,Mouse);
     if (!Press.bMoving)
     {
-        if (SocketIndex==Press.From.Index) Act("card",Game->BayOrder(SocketIndex));
+        if (SocketIndex==Press.From.Index) Act("card",Game->CardOrder(Press.From));
     }
     else
     {
-        const int32 Other=Game->BayOrder(SocketIndex);
-        const FGuid OtherId=Other==INDEX_NONE?FGuid{}:Game->ActiveBag[Other].InstanceUid;
+        const auto* Other=Game->CardAt(Press.Target);
+        const FGuid OtherId=Other?Other->InstanceUid:FGuid{};
         const bool Moved=SocketIndex==Press.Target.Index && Game->MoveCard(Press.Card,Press.From,Press.Target);
-        if (Moved) SeatCartridge(Press.Card);
-        else Page=Press.StartPage;
-        Glide={Press.Card,Moved?OtherId:FGuid{},Mouse-Press.Grab,
-            FVector2f(Layout.Socket(FMath::Max(0,SocketIndex)).GetTopLeft()),Clock};
+        const bool Cross=Moved && Press.From.Container!=Press.Target.Container;
+        const FVector2f Start=Mouse-Press.Grab;
+        if (!Moved)
+        {
+            bStash=Press.From.Container==ETray::Stash;
+            Page=Press.StartPage;
+        }
+        else if (Cross || bStash)
+        {
+            // After a transfer stay on the page containing the changed storage socket.
+            bStash=true;
+            Page=(Press.From.Container==ETray::Stash?Press.From.Index:Press.Target.Index)/FSlatroBayLayout::PerPage;
+            FX->Play(ESlatroSfx::Nudge,.32f);
+        }
+        else SeatCartridge(Press.Card);
+        Glide={Press.Card,Moved?OtherId:FGuid{},Start,
+            Cross?Start:Layout.Socket(FMath::Max(0,SocketIndex)).GetTopLeft2f(),Clock,
+            Press.From,Moved?Press.Target:Press.From};
     }
     return FReply::Handled().ReleaseMouseCapture();
 }
 
 void USlatroHUDWidget::NativeOnMouseCaptureLost(const FCaptureLostEvent& Event)
 {
-    if (Drag.Active()) Page=Drag.StartPage;
+    if (Drag.Active()) { bStash=Drag.From.Container==ETray::Stash; Page=Drag.StartPage; }
     Drag={};
     Super::NativeOnMouseCaptureLost(Event);
 }

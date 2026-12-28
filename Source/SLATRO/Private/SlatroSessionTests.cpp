@@ -219,7 +219,7 @@ bool USlatroGameSubsystem::CheckBayOrder()
     };
     Verify(Reload(12) && BaySlots.IsEmpty() && At(0)==A && At(1)==B && Intact(),TEXT("v12 compact"));
     Verify(!MoveCard(B,Bay(0),Bay(1)) && !MoveCard(A,Bay(0),Bay(0)) && !MoveCard(A,Bay(0),Bay(4)) &&
-        !MoveCard(A,Bay(0),{Container::Stash,0}),TEXT("stale, same, invalid and stash"));
+        !MoveCard(A,Bay(0),{Container::Stash,MaxStashSlots}),TEXT("stale, same, invalid and out-of-range stash"));
     Verify(MoveCard(B,Bay(1),Bay(3)) && At(0)==A && !At(1).IsValid() && At(2)==C && At(3)==B &&
         Intact(),TEXT("empty socket keeps other positions"));
     Verify(Reload(USlatroRunSaveGame::CurrentVersion) && At(0)==A && !At(1).IsValid() && At(2)==C &&
@@ -727,7 +727,7 @@ void USlatroHUDWidget::TestSession()
         }
         return false;
     };
-    if (SessionMode=="DragWrite" || SessionMode=="DragRead")
+    if (SessionMode=="DragWrite" || SessionMode=="DragRead" || SessionMode=="StashWrite" || SessionMode=="StashRead")
     {
         if (SessionErrors) {Finish();return;}
         const auto& Geo=GetCachedGeometry();
@@ -735,7 +735,7 @@ void USlatroHUDWidget::TestSession()
         const float Scale=CabinetScale(Size);
         auto Window=App.FindWidgetWindow(TakeWidget());
         if (!Window) {Expect(false,TEXT("drag window")); Finish();return;}
-        const FSlatroBayLayout Layout{G.MaxBagSlots};
+        const FSlatroBayLayout Layout{G.CardCapacity(TrayContainer())};
         auto Center=[&](int32 Index){return FVector2f(Layout.Socket(Index).GetCenter());};
         auto IdAt=[&](int32 Index)
         {
@@ -776,13 +776,195 @@ void USlatroHUDWidget::TestSession()
             App.ProcessKeyDownEvent(E);
             App.ProcessKeyUpEvent(E);
         };
+        if (SessionMode=="StashWrite" || SessionMode=="StashRead")
+        {
+            using Box=ESlatroCardContainer;
+            auto Store=[](int32 I){return FSlatroCardSlot{Box::Stash,I};};
+            auto Bay=[](int32 I){return FSlatroCardSlot{Box::Equipped,I};};
+            auto Is=[&](FSlatroCardSlot Address,FName Name)
+            {
+                const auto* C=G.CardAt(Address);
+                return C && C->Abilities[0].JokerId==Name;
+            };
+            auto Grown=[&](FSlatroCardSlot Address)
+            {
+                const auto* C=G.CardAt(Address);
+                return Is(Address,"compound_wizard") && C->IsFused() && C->Abilities[0].StoredMult==4.75 &&
+                    C->Abilities[0].Level==3 && C->Abilities[1].JokerId=="chip_starter" && C->UpgradeCount==2;
+            };
+            const FVector2f Outside(1070,475),BagTab(653,192);
+            auto Dwell=[&]()
+            {
+                Expect(Drag.SwitchAt>0,TEXT("switch armed"));
+                AdvanceDrag(Drag.SwitchAt+.001);
+            };
+            if (SessionMode=="StashRead")
+            {
+                switch (SessionStep++)
+                {
+                case 0: Expect(G.bHasSlot && G.SavedRun && G.SavedRun->Version==14,TEXT("v14 on disk"));break;
+                case 1: Click("resume");break;
+                case 2:
+                    Expect(G.BaySlots==TArray<int32>{0,1,2} || G.BaySlots.IsEmpty(),TEXT("compact equipped after reload"));
+                    Expect(Grown(Bay(1)) && Is(Bay(0),"blueprint") && !G.CardAt(Bay(3)) &&
+                        G.StashSlots==TArray<int32>{2,3} && Is(Store(2),"heat_amp") && Is(Store(3),"seven_chip"),
+                        TEXT("restored exact slots and fused growth"));
+                    Click("stash");break;
+                case 3: Shot(TEXT("StashRestored"));Click("card",0);break;
+                case 4:
+                    Expect(Modal=="card" && G.CardAt(Store(2)) && Selected==G.CardAt(Store(2))->InstanceUid,
+                        TEXT("sparse stash details")); Escape();break;
+                case 5: Click("bag");break;
+                case 6: Click("lever");break;
+                case 7:
+                    Expect(G.Phase==Phase::Nudging,TEXT("stopped in nudge phase"));
+                    Start(1,Outside);Dwell();
+                    Send(Center(2),Input::Up);
+                    Expect(Grown(Store(2)) && Is(Bay(1),"heat_amp"),TEXT("nudge transfer"));
+                    break;
+                case 8:
+                    Click("settle");
+                    Expect(G.Phase==Phase::Scoring && !G.Queue.ContainsByPredicate([](const auto& Step)
+                        {return Step.Caption.Contains(TEXT("복리 마법사"));}),TEXT("stored circuit not copied or fired"));
+                    Start(2,BagTab); Send(BagTab,Input::Up);
+                    Expect(!Drag.Active() && Grown(Store(2)),TEXT("scoring rejects stash drag"));
+                    break;
+                default: Expect(G.RunSpins==1 && !G.Settle(),TEXT("single settlement"));Finish();break;
+                }
+                return;
+            }
+            switch (SessionStep++)
+            {
+            case 0: if(G.bHasSlot) G.DeleteRun();break;
+            case 1: Click("play");break;
+            case 2: Click("node");break;
+            case 3:
+            {
+                for (FName Id:{"blueprint","compound_wizard","classic","seven_chip","heat_amp"}) G.AddCard(Id);
+                auto& C=G.ActiveBag[1];
+                C.UpgradeCount=2; C.Abilities[0].Level=3; C.Abilities[0].StoredMult=4.75;
+                C.Abilities.Add(G.CreateJokerInstance("chip_starter").Abilities[0]);
+                G.SaveRun();
+                break;
+            }
+            case 4:
+            {
+                Send(Center(1),Input::Down);
+                Send(Center(1)+FVector2f(7.f/Scale,0),Input::Move);
+                Expect(Drag.Active() && !Drag.bMoving,TEXT("7 Slate units stay a click"));
+                Send(Center(1)+FVector2f(9.f/Scale,0),Input::Move);
+                Expect(Drag.bMoving,TEXT("9 Slate units drag"));
+                Send(FVector2f(959,227),Input::Move);
+                Expect(Drag.SwitchAt<0,TEXT("gap does not switch"));
+                Send(FVector2f(959,305+11.f/Scale),Input::Move);
+                Expect(Drag.SwitchAt<0,TEXT("inside 12 unit buffer"));
+                Send(Outside,Input::Move);
+                AdvanceDrag(Drag.SwitchAt-.001);
+                Expect(!bStash && Drag.SwitchAt>0,TEXT("no early switch"));
+                Send(Center(2),Input::Move); AdvanceDrag(FPlatformTime::Seconds()+1.);
+                Expect(!bStash && Drag.SwitchAt<0,TEXT("re-entry disarms"));
+                Send(Outside,Input::Move);
+                ProofDragSession=Drag.Session;
+                Shot(TEXT("StashBefore"));break;
+            }
+            case 5:
+                Expect(bStash && Drag.Session==ProofDragSession && Drag.bMoving && HasMouseCapture() &&
+                    Drag.Card==IdAt(1) && Grown(Bay(1)) && !G.CardAt(Store(3)),TEXT("same captured session after real dwell"));
+                Shot(TEXT("StashAfter"));
+                G.SaveRun();break;
+            case 6:
+                Expect(G.SavedRun && G.SavedRun->ActiveBag.Num()==4 && G.SavedRun->StorageStash.Num()==1 &&
+                    G.SavedRun->ActiveBag[1].InstanceUid==Drag.Card,TEXT("mid-drag save captures only committed state"));
+                Send(Center(3)+FVector2f(-58,46),Input::Move);
+                Send(Center(3),Input::RightDown); Send(Center(3),Input::RightUp);
+                Expect(bStash && Drag.Target.Index==3 && Drag.Session==ProofDragSession && HasMouseCapture() &&
+                    Modal.IsNone(),TEXT("right-click keeps capture and target"));
+                Shot(TEXT("StashPreview"));break;
+            case 7:
+                Send(Center(3),Input::Up);
+                Expect(!Drag.Active() && bStash && Grown(Store(3)) && !G.CardAt(Bay(1)) && Is(Bay(2),"classic"),
+                    TEXT("dropped into exact storage socket"));Shot(TEXT("StashStored"));break;
+            case 8:
+                Drop(3,2);Drop(2,0);
+                Expect(Grown(Store(0)) && Is(Store(2),"heat_amp") && !G.CardAt(Store(3)),TEXT("reorder within storage"));
+                Start(0,BagTab);break;
+            case 9:
+                Expect(!bStash && Drag.bMoving && HasMouseCapture(),TEXT("hover equipped tab"));
+                Send(Center(1),Input::Up);
+                Expect(bStash && Grown(Bay(1)) && !G.CardAt(Store(0)),TEXT("equip and stay in storage"));break;
+            case 10: Click("bag");break;
+            case 11: Start(1,Outside);break;
+            case 12:
+                Send(Center(2)+FVector2f(-60,50),Input::Move);
+                Expect(bStash && Grown(Bay(1)) && Is(Store(2),"heat_amp"),TEXT("preview has not swapped yet"));
+                Shot(TEXT("StashSwap"));break;
+            case 13:
+                Send(Center(2),Input::Up);
+                Expect(bStash && Grown(Store(2)) && Is(Bay(1),"heat_amp"),TEXT("cross swap"));
+                Shot(TEXT("StashSwapped"));break;
+            case 14:
+                Start(2,BagTab);Dwell(); Send(Center(1),Input::Up);
+                Expect(bStash && Grown(Bay(1)) && Is(Store(2),"heat_amp"),TEXT("reverse swap"));
+                Start(2,BagTab); Dwell(); Escape(); Send(Center(3),Input::Up);
+                Expect(bStash && !Drag.Active() && Modal.IsNone() && Is(Store(2),"heat_amp"),TEXT("cross escape"));
+                Start(2,BagTab); Dwell(); ApplicationActive(false); Send(Center(3),Input::Up);
+                Expect(!Drag.Active() && bStash && Is(Store(2),"heat_amp"),TEXT("cross focus loss"));
+                break;
+            case 15: Click("bag");break;
+            case 16:
+            {
+                Start(1,Outside); Dwell(); Send(BagTab,Input::Move); Dwell();
+                Send(Outside,Input::Move); AdvanceDrag(FPlatformTime::Seconds()+2.);
+                Expect(!bStash && Drag.bOpenedStash && Drag.SwitchAt<0,TEXT("no automatic oscillation"));
+                Send(Outside,Input::Up);
+                Expect(!Drag.Active() && Grown(Bay(1)),TEXT("outside drop cancelled"));
+                Start(1,Outside); Dwell();
+                G.ActiveBag[1].Abilities[0].StoredMult+=1;
+                Send(Center(2),Input::Up);
+                G.ActiveBag[1].Abilities[0].StoredMult-=1;
+                Expect(!bStash && !Drag.Active() && Grown(Bay(1)),TEXT("source mutation rejects stale drop"));
+                Start(1,Outside); Dwell();
+                ++G.StorageStash[0].UpgradeCount;
+                Send(Center(2),Input::Up);
+                Expect(!bStash && !Drag.Active() && Grown(Bay(1)),TEXT("target mutation rejects stale drop"));
+                for (int32 I=0;I<3;++I) G.AddCard("classic");
+                break;
+            }
+            case 17:
+                Start(1,Outside); Dwell(); Send(Center(2),Input::Up);
+                Expect(bStash && G.StorageStash.Num()==4 && Grown(Store(2)) && Is(Bay(1),"heat_amp"),
+                    TEXT("full storage swap"));
+                Start(2,BagTab);Dwell(); Send(Center(1),Input::Up);
+                Expect(Grown(Bay(1)) && Is(Store(2),"heat_amp"),TEXT("full reverse swap"));
+                break;
+            case 18:
+                for (int32 I=0;I<3;++I)
+                {
+                    const auto* Temp=G.StorageStash.FindByPredicate([](const auto& Item){return Item.Abilities[0].JokerId=="classic";});
+                    if (Temp) G.Sell(Temp->InstanceUid);
+                }
+                if (Is(Store(0),"heat_amp")) Drop(0,2);
+                Click("bag");break;
+            case 19: Start(3,Outside);Dwell(); Send(Center(3),Input::Up);break;
+            default:
+                Expect(bStash && !Drag.Active() && G.SavedRun && G.SavedRun->StashSlots==TArray<int32>{2,3} &&
+                    G.SavedRun->ActiveBag.Num()==3 && Grown(Bay(1)),TEXT("last committed stash layout"));
+                Finish();break;
+            }
+            return;
+        }
         if (SessionMode=="DragRead")
         {
             switch (SessionStep++)
             {
-            case 0: Expect(G.bAtMenu && G.SavedRun && G.SavedRun->Version==13,TEXT("disk snapshot")); break;
+            case 0:
+                Expect(G.bAtMenu && G.SavedRun && G.SavedRun->Version==
+                    (FParse::Param(FCommandLine::Get(),TEXT("SlatroFromV13"))?13:USlatroRunSaveGame::CurrentVersion),
+                    TEXT("disk snapshot")); break;
             case 1: Click("resume"); break;
             case 2:
+                Expect(G.SavedRun && G.SavedRun->Version==USlatroRunSaveGame::CurrentVersion &&
+                    G.StashSlots.IsEmpty(),TEXT("current schema after resume"));
                 Expect(G.Phase==Phase::Ready && G.ActiveBag.Num()==3 && G.BaySlots==TArray<int32>{1,2,5} &&
                     G.ActiveBag[0].Abilities[0].JokerId=="blueprint" && G.ActiveBag[1].IsFused() &&
                     G.ActiveBag[1].Abilities[0].Level==3 && G.ActiveBag[1].Abilities[0].StoredMult==3.25 &&
