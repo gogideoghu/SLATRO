@@ -1435,27 +1435,25 @@ namespace
 
 void FTable::RouteStatus()
 {
-    Panel(55,141,439,874);
-    Panel(77,164,395,122,Ink,Gold,10);
-    Text(TEXT("ANTE  ")+N(G.Ante),98,173,346,56,29,Gold,ETypeFace::Bold,-1);
+    Panel(55,141,439,184);
+    Panel(77,159,395,116,Ink,Gold,10);
+    Text(TEXT("ANTE  ")+N(G.Ante),98,167,346,56,29,Gold,ETypeFace::Bold,-1);
     const int32 Floor=G.Route.Path.Num();
-    Text(G.Phase==Phase::MapSelect?TEXT("다음 경로  ")+N(Floor+1)+TEXT("층"):TEXT("현재 위치  ")+N(Floor)+TEXT("층"),98,229,345,42,22,Pearl,ETypeFace::Body,-1);
-    for (int i=0;i<6;i++) Box(83+65*i,309,57,10,i<Floor?Mint:Steel,2);
-    Inset(78,344,392,100);
-    Text(TEXT("보유 골드"),102,348,183,91,21,Muted,ETypeFace::Body,-1);
-    Text(Dollars(G.Gold),250,348,197,91,29,Gold,ETypeFace::Bold,1);
-    const TCHAR* Notes[]={TEXT("카트리지 3택 1"),TEXT("고급 이상 + 티켓"),TEXT("구매 · 족보 강화"),TEXT("릴 편집 · 개조"),TEXT("이벤트 시설 2곳"),TEXT("통과 시 슬롯 +1")};
-    for (int32 i=0;i<6;++i)
-    {
-        const float Y=468+i*71;
-        Box(79,Y,389,61,Well,7);
-        Box(86,Y+9,6,43,NodeColor[i],2);
-        Text(NodeName[i],106,Y,126,61,19,NodeColor[i],ETypeFace::Bold,-1);
-        Text(Notes[i],225,Y,225,61,18,Pearl,ETypeFace::Body,1);
-    }
+    Text(G.Phase==Phase::MapSelect?TEXT("다음 경로  ")+N(Floor+1)+TEXT("층"):TEXT("현재 위치  ")+N(Floor)+TEXT("층"),98,220,345,42,22,Pearl,ETypeFace::Body,-1);
+    for (int i=0;i<6;i++) Box(83+65*i,293,57,10,i<Floor?Mint:Steel,2);
+
+    // Centre the two readouts beside the route. Only the warning needs extra space.
+    const float Height=G.PendingSpinPenalty?442.f:376.f;
+    const float Y=686.f-Height*.5f;
+    Panel(55,Y,439,Height);
+    Inset(77,Y+22,395,156);
+    Text(TEXT("보유 골드"),93,Y+34,363,46,22,Muted);
+    Text(Dollars(G.Gold),93,Y+80,363,82,38,Gold,ETypeFace::Bold);
+    Inset(77,Y+196,395,156);
+    Text(TEXT("창고"),93,Y+208,363,46,22,Muted);
+    Text(N(G.StorageStash.Num())+TEXT(" / ")+N(G.MaxStashSlots),93,Y+254,363,82,34,Pearl,ETypeFace::Bold);
     if (G.PendingSpinPenalty)
-        Text(TEXT("다음 전투 스핀 -")+N(G.PendingSpinPenalty)+TEXT("회"),88,915,370,58,21,Gold,ETypeFace::Bold);
-    else Text(TEXT("창고  ")+N(G.StorageStash.Num())+TEXT(" / ")+N(G.MaxStashSlots),88,915,370,58,21,Muted);
+        Text(TEXT("다음 전투 스핀 -")+N(G.PendingSpinPenalty)+TEXT("회"),88,Y+364,370,58,21,Gold,ETypeFace::Bold);
 }
 
 void FTable::Board()
