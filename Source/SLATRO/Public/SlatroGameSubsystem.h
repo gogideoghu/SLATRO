@@ -213,7 +213,9 @@ public:
     int32 UpgradeLevel(FName Id) const;
     int32 ModPrice(FName Type) const;
     bool BuyMod(int32 Slot);
-    int32 EditCost(FName Mode,FName Id) const;
+    int32 PaidReplacements=0;
+    int64 ReplacementPrice(int32 Paid) const;
+    int64 EditCost(FName Mode,FName Id) const;
     bool EditReel(int32 Reel,int32 Index,FName Mode,FName Id);
     int32 FreeAdds=0,FreeCuts=0;
     int32 StationCost(FName Id) const;

@@ -138,18 +138,19 @@ namespace SlatroRunTest
         else if (G.Phase==Phase::Workshop)
         {
             // Spread replacements across all five strips, then enhance cherries.
-            for (int32 I=0;I<12 && G.Gold>=3+Reserve;++I)
-                for (int32 R=0;R<5 && G.Gold>=3+Reserve;++R)
+            for (int32 I=0;I<12;++I)
+                for (int32 R=0;R<5;++R)
                 {
                     const auto& Strip=G.ReelStrips[R];
                     if (!Strip.IsValidIndex(I)) continue;
                     const FReelCell& Cell=Strip[I];
                     if (Cell.SymbolId=="cherry")
                     {
-                        if (Cell.EnhancementId.IsNone() && !G.EditReel(R,I,"enhance","glass")) return false;
+                        if (Cell.EnhancementId.IsNone() && G.Gold-Reserve>=G.EditCost("enhance","glass") &&
+                            !G.EditReel(R,I,"enhance","glass")) return false;
                     }
                     else if (Strip[(I+Strip.Num()-1)%Strip.Num()].SymbolId!="cherry" && Strip[(I+1)%Strip.Num()].SymbolId!="cherry" &&
-                             !G.EditReel(R,I,"replace","cherry")) return false;
+                             G.Gold-Reserve>=G.EditCost("replace","cherry") && !G.EditReel(R,I,"replace","cherry")) return false;
                 }
         }
         else if (G.Phase==Phase::Event)
@@ -764,6 +765,67 @@ void USlatroHUDWidget::TestSession()
         }
         return false;
     };
+    if (SessionMode=="MapPriceWrite" || SessionMode=="MapPriceRead")
+    {
+        const bool Read=SessionMode=="MapPriceRead";
+        auto Pick=[&](FName Id){Click("picktype",G.Symbols->GetRowNames().IndexOfByKey(Id));};
+        auto Enabled=[&](){return Hits.ContainsByPredicate([](const auto& H){return H.Action=="applyedit";});};
+        auto Quote=[&](int32 Cost,int32 Balance)
+        {
+            return G.Gold==Balance && G.EditCost("replace","seven")==Cost &&
+                G.SavedRun && G.SavedRun->Gold==Balance && G.SavedRun->PaidReplacements==G.PaidReplacements;
+        };
+        if (SessionErrors) {Finish();return;}
+        switch (SessionStep++)
+        {
+        case 0:
+            if (Read) {Click("resume");break;}
+            G.BeginRun(); G.Gold=27;
+            Expect(Visit(ESlatroMapNodeType::Workshop),TEXT("price workshop"));
+            break;
+        case 1:
+            Expect(G.Phase==Phase::Workshop && (Read?Quote(8,19) &&
+                G.ReelStrips[0][0].SymbolId=="seven" && G.ReelStrips[1][0].SymbolId=="bell":Quote(3,27)),
+                TEXT("workshop price and strips at entry"));
+            Click("reels");break;
+        case 2: Click("pickcell",Read?2:0);break;
+        case 3: Pick(Read?"cherry":"seven");break;
+        case 4:
+            Expect(Enabled() && (Read?Quote(8,19):Quote(3,27)),TEXT("selection has no charge"));
+            Shot(Read?TEXT("PriceResumed"):TEXT("PriceFirst"));break;
+        case 5: Click("applyedit");break;
+        case 6:
+            Expect(!Enabled() && (Read?Quote(12,11):Quote(5,24)),TEXT("successful purchase increments once"));
+            Click("close");break;
+        case 7: Click("reels");break;
+        case 8: Click("pickcell",Read?3:1);break;
+        case 9: Pick(Read?"crown":"lemon");break;
+        case 10: Expect(!Enabled(),TEXT("same symbol disabled"));Pick("bell");break;
+        case 11:
+            Expect(Enabled()!=Read && (Read?Quote(12,11):Quote(5,24)),TEXT("shared quote across reels after reopen"));
+            Shot(Read?TEXT("PriceShort"):TEXT("PriceSecond"));break;
+        case 12:
+            if (!Read) Click("applyedit");
+            else Click("close");
+            break;
+        case 13:
+            if (!Read) {Expect(Quote(8,19),TEXT("second purchase saved"));Finish();return;}
+            Expect(Quote(12,11) && G.ReelStrips[3][0].SymbolId=="crown",TEXT("cancel leaves price intact"));
+            Click("next");break;
+        case 14:
+            Expect(G.Phase==Phase::MapSelect && Visit(ESlatroMapNodeType::Workshop) && !G.PaidReplacements,
+                TEXT("fresh workshop resets price"));
+            break;
+        case 15:
+            Expect(Quote(3,11),TEXT("reset saved on entry"));
+            Click("reels");break;
+        case 16: Click("pickcell",3);break;
+        case 17: Pick("bell");break;
+        case 18: Expect(Enabled() && Quote(3,11),TEXT("reset visible and affordable"));Shot(TEXT("PriceReset"));break;
+        default: Finish();
+        }
+        return;
+    }
     if (SessionMode=="PopProof")
     {
         switch (SessionStep++)
@@ -1045,7 +1107,7 @@ void USlatroHUDWidget::TestSession()
             {
                 switch (SessionStep++)
                 {
-                case 0: Expect(G.bHasSlot && G.SavedRun && G.SavedRun->Version==14,TEXT("v14 on disk"));break;
+                case 0: Expect(G.bHasSlot && G.SavedRun && G.SavedRun->Version==USlatroRunSaveGame::CurrentVersion,TEXT("current stash on disk"));break;
                 case 1: Click("resume");break;
                 case 2:
                     Expect(G.BaySlots==TArray<int32>{0,1,2} || G.BaySlots.IsEmpty(),TEXT("compact equipped after reload"));

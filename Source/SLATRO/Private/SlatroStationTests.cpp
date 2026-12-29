@@ -77,7 +77,7 @@ bool USlatroGameSubsystem::CheckStations()
         if (!ApplyStation(Id,Q)) {Test(false,Case+TEXT(" claim"));continue;}
         Test(Gold==6 && !ApplyStation(Id,Q) && ResolvedChoices.Num()==1,Case+TEXT(" consume once"));
         if (!Reload()) {Test(false,Case+TEXT(" resume"));continue;}
-        Test(!ApplyStation(Id,Q) && StationOffers(Id)==Stock && Gold==6,Case+TEXT(" durable"));
+        Test(!ApplyStation(Id,Q) && StationOffers(Id)==Stock && Gold==6 && !PaidReplacements,Case+TEXT(" durable"));
         const auto& R=ReelStrips[0];
         bool Valid=false;
         if (Id=="gear_forge") Valid=Gears.bClaimed && Gears.Links[2].Kind==GearStock[1] && !ClaimGear(0,0);

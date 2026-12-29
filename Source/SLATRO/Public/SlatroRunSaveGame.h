@@ -16,7 +16,7 @@ class SLATRO_API USlatroRunSaveGame : public USaveGame
 {
     GENERATED_BODY()
 public:
-    static constexpr int32 CurrentVersion=14;
+    static constexpr int32 CurrentVersion=15;
     UPROPERTY(SaveGame) TArray<FSlatroStationStock> StationStock;
     UPROPERTY(SaveGame) bool bLegacyGear=false;
     UPROPERTY(SaveGame) FSlatroEnergy Energy;
@@ -66,6 +66,7 @@ public:
     UPROPERTY(SaveGame) int32 RunSpins;
     UPROPERTY(SaveGame) int32 FreeAdds;
     UPROPERTY(SaveGame) int32 FreeCuts;
+    UPROPERTY(SaveGame) int32 PaidReplacements=0;
     UPROPERTY(SaveGame) double RoundScore;
     UPROPERTY(SaveGame) double LastGain;
     UPROPERTY(SaveGame) double RunBest;

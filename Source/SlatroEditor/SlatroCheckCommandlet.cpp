@@ -106,7 +106,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     }
     Test(G.GetVisible3x5Grid().Num()==15 && G.Gold==6 && G.NudgesLeft==4 && G.SpinsLeft==4,TEXT("initial state"));
     for (const auto& Strip:G.ReelStrips) Test(Strip.Num()==12,TEXT("strip length"));
-    constexpr int64 Targets[]={750,1600,3000,4000,8200,15000,19000,39000,68000,
+    constexpr int64 Targets[]={750,1600,3000,4000,8200,15000,17500,35000,60000,
         125000,206250,287500,412500,680625,948750,1742400,2874960,4007520};
     constexpr int32 Rewards[]={4,6,7,5,7,8,6,8,10,7,10,12,9,12,14,11,14,16};
     for (int i=0;i<UE_ARRAY_COUNT(Targets);i++)
@@ -385,13 +385,32 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     G.AddCard("foil_smith"); Expect(99,16,994);
     Test(!G.EditReel(0,0,"replace","lemon") && !G.EditReel(0,0,"replace","invalid") &&
         !G.EditReel(-1,0,"add","bell") && !G.EditReel(0,12,"cut",NAME_None) && G.Gold==994,TEXT("reject unsafe edits"));
+    // Enter through the actual node gate. Opening the edit window or refreshing
+    // offers must never start a new price ladder.
+    auto VisitWorkshop=[&](int32 Seed)
+    {
+        if (G.IsService()) G.ContinueRun();
+        for (int32 I=0;I<100;++I)
+        {
+            G.Route.Generate(Seed+I);
+            const int32 Id=G.Route.Nodes.IndexOfByPredicate([](const auto& N){return N.Type==ESlatroMapNodeType::Workshop;});
+            if (Id<0) continue;
+            G.Route.TraceTo(Id);
+            G.Route.Path.Pop();
+            G.Route.Current=G.Route.Path.Last();
+            return G.EnterNode(Id);
+        }
+        return false;
+    };
+    int32 VisitSeed=100;
     for(int r=0;r<5;++r)
     {
         Test(G.EditReel(r,11,"enhance","gold"),TEXT("select last cell"));
         for(FName Id:G.Symbols->GetRowNames())
         {
             if(G.ReelStrips[r][11].SymbolId==Id) continue;
-            Test(G.EditReel(r,11,"replace",Id) && G.Cell(r,-1).SymbolId==Id &&
+            Test(VisitWorkshop(VisitSeed+=10) && G.EditCost("replace",Id)==3 &&
+                G.EditReel(r,11,"replace",Id) && G.Cell(r,-1).SymbolId==Id &&
                 G.Cell(r,-1).EnhancementId=="gold" && G.ReelStrips[r].Num()==12,Id.ToString());
         }
     }
@@ -922,11 +941,62 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
             G.BossDeck==Saved->BossDeck && G.BossCycle==Saved->BossCycle && G.Boss==Saved->Boss &&
             G.NoiseReel==Saved->NoiseReel && G.PendingSpinPenalty==Saved->PendingSpinPenalty &&
             G.LastHandId==Saved->LastHandId && G.NudgesThisSpin==Saved->NudgesThisSpin &&
-            G.ResolvedChoices==Saved->ResolvedChoices &&
+            G.ResolvedChoices==Saved->ResolvedChoices && G.PaidReplacements==Saved->PaidReplacements &&
             G.Dice.GetCurrentSeed()==Saved->Seed;
         Trips+=Ok;
         return Ok;
     };
+    for (bool VIP:{false,true})
+    {
+        G.StartNewRun();
+        Test(VisitWorkshop(1),TEXT("new price visit"));
+        if (VIP) G.OwnedVouchers.Add("vip_discount");
+        G.ReelStrips[0][0].bWild=true;
+        G.ReelStrips[0][0].EnhancementId="foil";
+        const int32 Base[]={3,5,8,12,18,27,41,62,93,140};
+        for (int32 I=0;I<UE_ARRAY_COUNT(Base);++I)
+        {
+            const int32 R=I%5, Due=VIP?Base[I]*3/4:Base[I];
+            const auto Before=G.ReelStrips[R][0];
+            const FName To=Before.SymbolId=="seven"?"cherry":"seven";
+            G.Gold=Due-1;
+            Test(G.EditCost("replace",To)==Due && !G.EditReel(R,0,"replace",To) &&
+                G.Gold==Due-1 && G.ReelStrips[R][0].SymbolId==Before.SymbolId && G.PaidReplacements==I,
+                TEXT("price shortfall leaves quote and strip intact"));
+            G.Gold=Due;
+            Test(!G.EditReel(R,0,"replace",Before.SymbolId) && !G.EditReel(R,0,"replace","invalid") &&
+                !G.EditReel(R,99,"replace",To) && G.Gold==Due && G.EditCost("replace",To)==Due,
+                TEXT("invalid changes cannot raise price"));
+            Test(G.EditReel(R,0,"replace",To) && !G.Gold && G.PaidReplacements==I+1 &&
+                G.ReelStrips[R][0].bWild==Before.bWild && G.ReelStrips[R][0].EnhancementId==Before.EnhancementId,
+                TEXT("shared price ladder and exact VIP charge"));
+            if (I==2)
+            {
+                G.GenerateHubOffers();
+                Test(RoundTrip() && G.EditCost("replace",To)==(VIP?9:12),TEXT("price survives refresh and save"));
+            }
+        }
+        G.Gold=30;
+        G.FreeAdds=G.FreeCuts=1;
+        Test(G.EditReel(1,1,"add","seven") && G.EditReel(1,2,"cut",NAME_None) && G.Gold==30 &&
+            G.EditReel(1,1,"enhance","glass") && G.Gold==30-(VIP?2:3) && G.PaidReplacements==10,
+            TEXT("insertion and cut credits and upgrades never advance replacement"));
+        const auto BeforeOverflow=G.ReelStrips[0][0];
+        G.Gold=MAX_int32;
+        G.PaidReplacements=MAX_int32;
+        Test(G.EditCost("replace","lemon")>G.Gold && !G.EditReel(0,0,"replace","lemon") &&
+            G.ReelStrips[0][0].SymbolId==BeforeOverflow.SymbolId && G.ReelStrips[0][0].bWild && G.Gold==MAX_int32,
+            TEXT("wide quote rejects unpayable edit without overflow"));
+        Test(VisitWorkshop(321) && !G.PaidReplacements && G.EditCost("replace","bell")==(VIP?2:3),
+            TEXT("new workshop resets all reels"));
+        auto* Legacy=NewObject<USlatroRunSaveGame>();
+        Legacy->Capture(G);
+        Legacy->Version=14;
+        Legacy->PaidReplacements=5;
+        G.PaidReplacements=7;
+        Legacy->Restore(G);
+        Test(!G.PaidReplacements && G.EditCost("replace","bell")==(VIP?2:3),TEXT("pre-price save starts fresh"));
+    }
     auto RepeatHand=[&](bool bRestore)
     {
         Begin("streak_capacitor"); G.TargetScore=1e8; ResolveScore(); G.FinishScore();

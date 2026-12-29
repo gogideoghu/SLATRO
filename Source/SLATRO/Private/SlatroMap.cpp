@@ -166,6 +166,7 @@ ESlatroBossGimmick USlatroGameSubsystem::UpcomingBoss() const
 
 void USlatroGameSubsystem::OpenMap(int32 NewAnte)
 {
+    PaidReplacements=0;
     WildSelections.Reset();
     Gears.Leave(); StationStock.Reset(); bLegacyGear=false;
     Circuit={};
@@ -202,6 +203,7 @@ bool USlatroGameSubsystem::EnterNode(int32 Id)
         return true;
     }
     Phase=Type==Node::Shop?State::Shop:Type==Node::Workshop?State::Workshop:State::Event;
+    if (Type==Node::Shop || Type==Node::Workshop) PaidReplacements=0;
     GenerateHubOffers();
     ChangePhase(Phase);
     return true;

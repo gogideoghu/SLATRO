@@ -42,7 +42,7 @@ FString N(int64 V)
     for (int i=S.Len()-3;i>0;i-=3) S.InsertAt(i,TEXT(","));
     return S;
 }
-FString Dollars(int V) {return TEXT("$")+N(V);}
+FString Dollars(int64 V) {return TEXT("$")+N(V);}
 FString Scientific(double Value,int32 Precision=2)
 {
     const FString Form=Precision==2?FString::Printf(TEXT("%.2e"),Value):FString::Printf(TEXT("%.16e"),Value);
@@ -2463,7 +2463,15 @@ void FTable::Dialog()
                     }
                     else Desc+=TEXT("   →   종류를 선택하세요");
                 }
-                const int Cost=G.EditCost(U.EditType,U.EditSymbol);
+                const int64 Cost=G.EditCost(U.EditType,U.EditSymbol);
+                if (U.EditType=="replace")
+                {
+                    FString Quote=TEXT("교체 ")+Dollars(Cost);
+                    if (Cost<=G.Gold) Quote+=TEXT("   →   다음 ")+Dollars(G.ReplacementPrice(G.PaidReplacements+1));
+                    if (G.OwnedVouchers.Contains("vip_discount")) Quote+=TEXT("   (VIP)");
+                    Text(Quote,326,925,540,43,18,Cost<=G.Gold?Mint:Gold,ETypeFace::Bold,-1);
+                    Text(TEXT("5개 릴 공통  ·  교체마다 기본가 1.5배  ·  다음 작업장 초기화"),867,925,728,43,17,Pearl,ETypeFace::Body,1);
+                }
                 Box(305,835,925,85,Ink,11);
                 FString Synergy;
                 if(Ready && !Cut && !Enh)

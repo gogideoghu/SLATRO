@@ -56,6 +56,7 @@ void USlatroRunSaveGame::Capture(const USlatroGameSubsystem& G)
     RunSpins=G.RunSpins;
     FreeAdds=G.FreeAdds;
     FreeCuts=G.FreeCuts;
+    PaidReplacements=G.PaidReplacements;
     RoundScore=G.RoundScore;
     LastGain=G.LastGain;
     RunBest=G.RunBest;
@@ -92,6 +93,7 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
     for(double Value:{TargetScore,RoundScore,LastGain,RunBest,Display.Chips,Display.Mult})
         if(!FMath::IsFinite(Value) || Value<0) return false;
     if (Version>=6 && !Machine.Valid()) return false;
+    if (Version>=15 && PaidReplacements<0) return false;
     if((Version<1 || Version>CurrentVersion) || Ante<1 || BlindIndex<0 || Ante!=BlindIndex/3+1 || TargetScore<=0 ||
        ReelStrips.Num()!=5 || ReelIndices.Num()!=5 || RoundScore<0 || SpinsLeft<0 || NudgesLeft<0 ||
        MaxBagSlots<1 || ActiveBag.Num()>MaxBagSlots || StorageStash.Num()>MaxStashSlots || OwnedTickets.Num()>2 ||
@@ -308,6 +310,7 @@ void USlatroRunSaveGame::Restore(USlatroGameSubsystem& G) const
     G.RunSpins=RunSpins;
     G.FreeAdds=FreeAdds;
     G.FreeCuts=FreeCuts;
+    G.PaidReplacements=Version>=15?PaidReplacements:0;
     G.RoundScore=RoundScore;
     G.LastGain=LastGain;
     G.RunBest=RunBest;

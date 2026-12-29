@@ -1,6 +1,7 @@
 #include "SlatroGameSubsystem.h"
 
 #if WITH_EDITOR
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 // Shared visible-row policy used by the packaged RunFirst..RunEndless sessions.
@@ -79,8 +80,17 @@ namespace SlatroStrategies
         return false;
     }
 
+    // Editor-only alternatives use the same wallet, strip operations and visit order.
+    enum class EEditPlan { Normal, Defer, Rebuild, Skip };
+    struct FVisit
+    {
+        int32 Stage=0,Floor=0,Before=0,After=0,Replaced=0,Cost=0,Pairs=0,PairCost=0,Enhanced=0;
+        int32 Reels[5]={};
+        int32 Variety=0,Desired=0,Blocked=0,NextWin=0,NextPaid=0;
+    };
     struct FSample
     {
+        TArray<FVisit> Workshops;
         int32 First=0,Battles=0,Wins=0,Bosses=0,BossWins=0,Spins=0,Nudges=0,Spent=0,Paid=0;
         int32 Seen=0,Taken=0,Changes=0,Endless=0,EndWin=0,EndPlayed=0,Failure=0,Actions=0;
         int64 Produced=0,Consumed=0,Heated=0,Cooled=0;
@@ -152,7 +162,7 @@ namespace SlatroStrategies
         return true;
     }
 
-    bool Visit(Game& G,int32 Plan,bool Reserve,FSample& Sample)
+    bool Visit(Game& G,int32 Plan,bool Reserve,FSample& Sample,EEditPlan Edits)
     {
         const int32 Before=G.Gold;
         const FName Desired=Plan==Seven?"seven":"cherry";
@@ -162,16 +172,49 @@ namespace SlatroStrategies
         }
         else if (G.Phase==P::Workshop)
         {
+            auto& V=Sample.Workshops.AddDefaulted_GetRef();
+            V.Stage=G.Ante;
+            V.Floor=G.Route.Path.Num();
+            V.Before=Before;
             for (int32 I=0;I<12;++I) for (int32 R=0;R<5;++R)
             {
                 const auto& Strip=G.ReelStrips[R];
-                if (!Strip.IsValidIndex(I) || G.Gold<3+(Reserve?6:0)) continue;
+                if (!Strip.IsValidIndex(I)) continue;
+                const int32 Budget=G.Gold-(Reserve?6:0);
                 if (Strip[I].SymbolId==Desired)
                 {
-                    if (Strip[I].EnhancementId.IsNone() && !G.EditReel(R,I,"enhance","glass")) return false;
+                    if (Strip[I].EnhancementId.IsNone() && Budget>=G.EditCost("enhance","glass"))
+                    {
+                        if (!G.EditReel(R,I,"enhance","glass")) return false;
+                        ++V.Enhanced;
+                    }
+                    continue;
                 }
-                else if (Strip[(I+Strip.Num()-1)%Strip.Num()].SymbolId!=Desired && Strip[(I+1)%Strip.Num()].SymbolId!=Desired &&
-                    !G.EditReel(R,I,"replace",Desired)) return false;
+                if (Edits==EEditPlan::Skip || Strip[(I+Strip.Num()-1)%Strip.Num()].SymbolId==Desired ||
+                    Strip[(I+1)%Strip.Num()].SymbolId==Desired) continue;
+                const auto Cost=G.EditCost("replace",Desired);
+                const auto Pair=G.EditCost("add",Desired)+G.EditCost("cut",NAME_None);
+                if (Edits==EEditPlan::Defer && Cost>Pair) continue;
+                if (Edits==EEditPlan::Rebuild && Cost>Pair && Budget>=Pair && Strip.Num()<20 &&
+                    !Strip[I].bWild && Strip[I].EnhancementId.IsNone())
+                {
+                    if (!G.EditReel(R,I,"add",Desired) || !G.EditReel(R,I,"cut",NAME_None)) return false;
+                    ++V.Pairs;
+                    V.PairCost+=int32(Pair);
+                    continue;
+                }
+                if (Budget<Cost) {V.Blocked=1;continue;}
+                if (!G.EditReel(R,I,"replace",Desired)) return false;
+                ++V.Replaced;
+                ++V.Reels[R];
+                V.Cost+=int32(Cost);
+            }
+            V.After=G.Gold;
+            for (const auto& Strip:G.ReelStrips)
+            {
+                TSet<FName> Ids;
+                for (const auto& Face:Strip) {Ids.Add(Face.SymbolId); V.Desired+=Face.SymbolId==Desired;}
+                V.Variety+=Ids.Num();
             }
         }
         else if (G.Phase==P::Event)
@@ -209,6 +252,12 @@ bool USlatroGameSubsystem::CheckStrategies()
     using namespace SlatroStrategies;
     if (GetWorld() || !bNoSave || Jokers->GetRowNames().Num()!=146) return false;
     int32 Descriptions=0;
+    FString Policy;
+    FParse::Value(FCommandLine::Get(),TEXT("ReelPolicy="),Policy);
+    const EEditPlan Edits=Policy=="defer"?EEditPlan::Defer:Policy=="rebuild"?EEditPlan::Rebuild:
+        Policy=="skip"?EEditPlan::Skip:EEditPlan::Normal;
+    if (!Policy.IsEmpty() && Edits==EEditPlan::Normal) return false;
+    FString Visits=TEXT("plan,mode,seed,ante,floor,before,after,replace,cost,pairs,paircost,glass,r1,r2,r3,r4,r5,variety,desired,blocked,nextwin,nextpaid\n");
     for (FName Id:Jokers->GetRowNames())
     {
         const auto& Row=Joker(Id);
@@ -321,6 +370,8 @@ bool USlatroGameSubsystem::CheckStrategies()
         if (Won)
         {
             ++S.Wins; S.Paid+=Gold-Before;
+            for (FVisit& V:S.Workshops)
+                if (!V.NextWin) {V.NextWin=1; V.NextPaid=Gold-Before;}
         }
         return !Settle() && Gold>=0 && Phase!=P::Scoring;
     };
@@ -341,6 +392,10 @@ bool USlatroGameSubsystem::CheckStrategies()
             Results.Appendf(TEXT("%.17g"),S.Gains[I]);
         }
         Results+=TEXT("\n");
+        for (const FVisit& V:S.Workshops)
+            Visits.Appendf(TEXT("%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n"),
+                Plans[Plan].Name,Mode,Seed,V.Stage,V.Floor,V.Before,V.After,V.Replaced,V.Cost,V.Pairs,V.PairCost,
+                V.Enhanced,V.Reels[0],V.Reels[1],V.Reels[2],V.Reels[3],V.Reels[4],V.Variety,V.Desired,V.Blocked,V.NextWin,V.NextPaid);
     };
     for (int32 Plan=0;Plan<SlatroStrategies::Count;++Plan)
     {
@@ -412,7 +467,7 @@ bool USlatroGameSubsystem::CheckStrategies()
                     }
                     else if (IsService())
                     {
-                        if (!Visit(*this,Plan,Mode==3,S)) return false;
+                        if (!Visit(*this,Plan,Mode==3,S,Edits)) return false;
                     }
                     else if (Phase==P::VictoryEndlessPrompt)
                     {
@@ -427,6 +482,8 @@ bool USlatroGameSubsystem::CheckStrategies()
         UE_LOG(LogTemp,Display,TEXT("Q14 POLICY %s matched=%d campaigns=%d"),Spec.Name,2*Runs,2*Runs);
     }
     const FString File=FPaths::ProjectSavedDir()/TEXT("SlatroStrategies.csv");
+    if (!FFileHelper::SaveStringToFile(Visits,*(FPaths::ProjectSavedDir()/TEXT("SlatroWorkshops.csv")),
+        FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) return false;
     if (!FFileHelper::SaveStringToFile(Results,*File,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
     {
         UE_LOG(LogTemp,Error,TEXT("Unable to write %s"),*File);

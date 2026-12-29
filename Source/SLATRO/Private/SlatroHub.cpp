@@ -7,6 +7,11 @@ namespace
         return J.Abilities.Num()==1 && J.Abilities[0].JokerId==Id && !J.bIsCursed;
     }
 
+    int64 Charge(int64 Base,bool VIP)
+    {
+        return VIP?FMath::Max<int64>(1,Base*3/4):Base;
+    }
+
 }
 bool USlatroGameSubsystem::CanManage() const
 {
@@ -104,7 +109,7 @@ int32 USlatroGameSubsystem::UpgradeLevel(FName Id) const
 
 int32 USlatroGameSubsystem::Price(int32 Cost) const
 {
-    return OwnedVouchers.Contains("vip_discount") ? FMath::Max(1,Cost*3/4) : Cost;
+    return int32(Charge(Cost,OwnedVouchers.Contains("vip_discount")));
 }
 
 int32 USlatroGameSubsystem::OfferPrice(int32 Slot) const
@@ -169,8 +174,21 @@ bool USlatroGameSubsystem::BuyMod(int32 Slot)
     return Tell(TEXT("릴 개조 상품 적용 완료"),true);
 }
 
-int32 USlatroGameSubsystem::EditCost(FName Mode,FName Id) const
+int64 USlatroGameSubsystem::ReplacementPrice(int32 Paid) const
 {
+    // Round each undiscounted step half up. Even a corrupt counter stops as
+    // soon as the quote exceeds every possible wallet, including with VIP.
+    constexpr int64 Start=3, Numerator=3, Denominator=2;
+    const bool VIP=OwnedVouchers.Contains("vip_discount");
+    int64 Base=Start;
+    for (int32 I=0;I<Paid && Charge(Base,VIP)<=MAX_int32;++I)
+        Base=(Base*Numerator+Denominator/2)/Denominator;
+    return Charge(Base,VIP);
+}
+
+int64 USlatroGameSubsystem::EditCost(FName Mode,FName Id) const
+{
+    if(Mode=="replace") return ReplacementPrice(PaidReplacements);
     if(Mode=="add") return FreeAdds?0:Price(Id=="seven"?5:4);
     if(Mode=="cut") return FreeCuts?0:Price(4);
     return Price(3);
@@ -185,7 +203,7 @@ bool USlatroGameSubsystem::EditReel(int32 Reel,int32 Index,FName Mode,FName Id)
     FReelCell Empty;
     Empty.SymbolId=NAME_None;
     const auto Before=Mode=="add"?Empty:Strip[Index];
-    const int32 Cost=EditCost(Mode,Id);
+    const int64 Cost=EditCost(Mode,Id);
     if(Gold<Cost) return Tell(TEXT("골드가 부족합니다"));
     if(Mode=="cut")
     {
@@ -221,7 +239,8 @@ bool USlatroGameSubsystem::EditReel(int32 Reel,int32 Index,FName Mode,FName Id)
         }
     }
     else return false;
-    Gold-=Cost;
+    Gold-=int32(Cost);
+    if (Mode=="replace" && Cost>0) ++PaidReplacements;
     Copies.Remove(Reel);
     const int32 Changed=Mode=="add"?Index+1:Index;
     CommitCell(ESlatroCause::Workshop,Reel,Changed,Before,Mode=="cut"?Empty:Strip[Changed],0,Mode);
