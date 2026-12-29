@@ -7,6 +7,30 @@
 #include "SlatroHUDWidget.generated.h"
 
 class USlatroHUDWidget;
+class SEditableText;
+
+// The search field is the only focusable child of the painted reference screen.
+UCLASS()
+class SLATRO_API USlatroKeywordSearch : public UUserWidget
+{
+    GENERATED_BODY()
+public:
+    UPROPERTY() TObjectPtr<USlatroHUDWidget> Host;
+    TSharedPtr<SEditableText> Field;
+    FVector2f LastSize=FVector2f::ZeroVector;
+    virtual TSharedRef<SWidget> RebuildWidget() override;
+    virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+};
+
+struct FSlatroHint
+{
+    FName Context, Action, Modal;
+    int32 Index=INDEX_NONE;
+    FGuid Card;
+    FSlateRect Anchor{}, Bounds{};
+    double Started=0, Last=0;
+    bool bVisible=false, bStash=false;
+};
 
 UCLASS(Blueprintable)
 class SLATRO_API USlatroPanelWidget : public UUserWidget
@@ -128,10 +152,23 @@ public:
     float SessionNext=2.f;
     FName SessionMode;
     FGuid ProofDragSession;
+    TOptional<FVector2f> ProofHover;
     int SessionErrors=0;
     mutable bool bProofHovered=false;
     mutable bool bLayoutWarning=false;
     mutable TArray<FSlatroHit> Hits;
+    UPROPERTY() TObjectPtr<USlatroKeywordSearch> KeywordSearch;
+    mutable FSlatroHint Hint;
+    FString Query;
+    TArray<FName> Matches;
+    int32 Filter=0, BookPage=0;
+    FName BookEntry, BookReturn;
+    mutable FName Inspected;
+    mutable FGuid InspectedCard;
+    void FilterBook(const FString& Text,int32 Category,FName Jump=NAME_None);
+    void BookAction(FName Action,int32 Index);
+    void CloseBook();
+    void UpdateSearchGeometry(FVector2f Size);
     FVector2f Mouse={-100,-100};
     FGuid Selected, Second;
     FSlatroCardDrag Drag;

@@ -9,6 +9,10 @@ set "PROJECT=%CD%\SLATRO.uproject"
 call "%BUILD%" SLATROEditor Win64 Development "-Project=%PROJECT%" -WaitMutex -NoHotReloadFromIDE -MaxParallelActions=4
 if errorlevel 1 exit /b 1
 if /i "%~1"=="editor" exit /b 0
+if /i "%~1"=="keywords" (
+    "%EDITOR%" "%PROJECT%" -run=SlatroBake -Keywords -nullrhi -nosound -unattended -nop4 -NoLiveCoding -stdout
+    if errorlevel 1 exit /b 1
+)
 if /i "%~1"=="ui" (
     "%EDITOR%" "%PROJECT%" -run=SlatroBake -OnlyMaterials -nullrhi -nosound -unattended -nop4 -NoLiveCoding -stdout
     if errorlevel 1 exit /b 1

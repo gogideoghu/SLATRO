@@ -46,6 +46,7 @@ FReply USlatroHUDWidget::NativeOnMouseButtonDoubleClick(const FGeometry& Geo,con
 
 void USlatroHUDWidget::BeginCardPress(int32 Order,const FGeometry& Geo,const FPointerEvent& Event)
 {
+    Hint={};
     Glide={};
     Drag.Session=FGuid::NewGuid();
     Drag.From={TrayContainer(),Game->CardSlot(TrayContainer(),Order)};
@@ -211,6 +212,7 @@ void USlatroHUDWidget::ApplicationActive(bool bActive)
 
 void USlatroHUDWidget::NativeDestruct()
 {
+    if (KeywordSearch) { KeywordSearch->RemoveFromParent(); KeywordSearch=nullptr; }
     if (FSlateApplication::IsInitialized())
         FSlateApplication::Get().OnApplicationActivationStateChanged().RemoveAll(this);
     CancelCardPress();

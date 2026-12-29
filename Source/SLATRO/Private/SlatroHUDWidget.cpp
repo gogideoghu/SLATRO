@@ -216,6 +216,8 @@ void USlatroHUDWidget::NativeConstruct()
 
 void USlatroHUDWidget::ResetSelection()
 {
+    if (Modal=="keywords") CloseBook();
+    Hint={}; Inspected=NAME_None; InspectedCard.Invalidate();
     CancelCardPress();
     Glide={};
     Selected.Invalidate(); Second.Invalidate(); bSwapping=false;
@@ -290,6 +292,7 @@ void USlatroHUDWidget::NativeTick(const FGeometry& Geometry,float Delta)
 {
     Super::NativeTick(Geometry,Delta);
     if (!Game || !FX) return;
+    if (Modal=="keywords") UpdateSearchGeometry(Geometry.GetLocalSize());
     if (Drag.Active() && !DragValid(Geometry)) CancelCardPress();
     if (Drag.bMoving) AdvanceDrag(FPlatformTime::Seconds());
     if(LeverFocused() && !CanPull()) SetKeyboardFocus();
@@ -411,6 +414,14 @@ void USlatroHUDWidget::NativeTick(const FGeometry& Geometry,float Delta)
             NativeOnMouseMove(Geometry,FPointerEvent(FSlateApplication::CursorPointerIndex,At,At,TSet<FKey>(),EKeys::Invalid,0,FModifierKeysState()));
         }
     }
+    if (ProofHover.IsSet() && (SessionMode=="KeywordsWrite" || SessionMode=="KeywordsRead"))
+    {
+        // Hold a synthetic pointer for the whole dwell, including scaled offscreen frames.
+        const FVector2f Size=Geometry.GetLocalSize();
+        const float Zoom=CabinetScale(Size);
+        const FVector2f At=FVector2f(Geometry.LocalToAbsolute((Size-FVector2f(1920,1080)*Zoom)*.5f+ProofHover.GetValue()*Zoom));
+        NativeOnMouseMove(Geometry,FPointerEvent(FSlateApplication::CursorPointerIndex,At,At,TSet<FKey>(),EKeys::Invalid,0,FModifierKeysState()));
+    }
     if(SessionMode=="ScoreProof" && SessionStep==22)
     {
         // A headless viewport synthesizes mouse moves between frames. Hold the test pointer over the record.
@@ -431,7 +442,8 @@ void USlatroHUDWidget::Back()
 {
     FX->Play(Sfx::UIClick,.17f);
     if(Game->Busy() || bQuitAfterWrite) return;
-    if (!Modal.IsNone() || bSwapping) ResetSelection();
+    if (Modal=="keywords") CloseBook();
+    else if (!Modal.IsNone() || bSwapping) ResetSelection();
     else if(bSettings) bSettings=false;
     else Modal="quit";
 }
@@ -442,6 +454,7 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
     if (Drag.Active()) CancelCardPress();
     auto& G=*Game;
     if(G.Busy() || bQuitAfterWrite) return;
+    if (Action=="keywords" || Modal=="keywords") { BookAction(Action,Index); return; }
     if (Modal=="facility" && Action!="close")
     {
         auto& P=StationPlan;
@@ -905,7 +918,8 @@ FReply USlatroHUDWidget::NativeOnKeyDown(const FGeometry& Geo,const FKeyEvent& E
     if (K==EKeys::Escape) Back();
     else if (!Modal.IsNone() || bSwapping)
     {
-        if (Modal=="wild")
+        if (K==EKeys::K && (Modal=="card" || Modal=="help")) Act("keywords");
+        else if (Modal=="wild")
         {
             const FKey Numbers[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven};
             for (int32 I=0;I<7;++I) if (K==Numbers[I]) Act("wildpick",I);
@@ -922,6 +936,7 @@ FReply USlatroHUDWidget::NativeOnKeyDown(const FGeometry& Geo,const FKeyEvent& E
     }
     // Only the focused lever's own OnKeyDown can turn Space into a pull.
     else if(K==EKeys::SpaceBar) return FReply::Handled();
+    else if (K==EKeys::K) Act("keywords");
     else if (K==EKeys::P) Act("energy");
     else if (K==EKeys::C) Act("controls");
     else if (K==EKeys::G && (Game->Gears.Installed() || Game->AtService(EPlay::Workshop) ||

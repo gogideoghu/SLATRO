@@ -25,6 +25,14 @@ namespace
     }
 }
 
+double USlatroGameSubsystem::ResourceEffect(FName Id,int32 Level,int64 Amount) const
+{
+    const double V=Joker(Id).Value*EffectiveLevel(Level);
+    if (Id=="heat_amp" || Id=="discharge")
+        return FMath::Pow(DecimalRound(1.+V,100.),double(Id=="heat_amp"?Amount/10:Amount));
+    return Amount*V;
+}
+
 FName USlatroGameSubsystem::EvaluatePayline() const
 {
     return EvaluateWith(INDEX_NONE,NAME_None);
@@ -196,18 +204,18 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
         S.Mult+=D.Extra*L*Count;
     };
     const int64 Paid=Energy.Paid.FindRef(C.Visit);
-    if (Id=="power_amp") S.Mult+=Energy.Input*V;
-    else if (Id=="power_chip") S.Chips+=Energy.Input*V;
+    if (Id=="power_amp") S.Mult+=ResourceEffect(Id,A.Level,Energy.Input);
+    else if (Id=="power_chip") S.Chips+=ResourceEffect(Id,A.Level,Energy.Input);
     else if (Id=="super_bank" && Energy.Input>0) S.Chips+=D.Value*(L-1.);
     else if (Id=="discharge" && Paid && ReadOverride==PrimaryRows)
-        S.Mult=Product(S.Mult,FMath::Pow(Round(1.+V),double(Paid)));
-    else if (Id=="heat_amp") S.Mult=Product(S.Mult,FMath::Pow(Round(1.+V),double(Energy.Peak/10)));
+        S.Mult=Product(S.Mult,ResourceEffect(Id,A.Level,Paid));
+    else if (Id=="heat_amp") S.Mult=Product(S.Mult,ResourceEffect(Id,A.Level,Energy.Peak));
     else if (Id=="cooling_fan" && Paid && ReadOverride==PrimaryRows) S.Chips+=V;
     else if (Id=="immortal_engine") S.Mult=Product(S.Mult,A.StoredMult);
     else if (Id=="critical_mass" && Paid && ReadOverride==PrimaryRows) S.Mult=Product(S.Mult,Round(1.+V));
-    else if (Id=="inertia_motor") S.Chips+=Drive.Streak*V;
-    else if (Id=="transmission") S.Chips+=Drive.Linked*V;
-    else if (Id=="reverse_amp") S.Mult+=Drive.Reversed*V;
+    else if (Id=="inertia_motor") S.Chips+=ResourceEffect(Id,A.Level,Drive.Streak);
+    else if (Id=="transmission") S.Chips+=ResourceEffect(Id,A.Level,Drive.Linked);
+    else if (Id=="reverse_amp") S.Mult+=ResourceEffect(Id,A.Level,Drive.Reversed);
     else if (Id=="gear_master")
     {
         for (int32 I=0;I<C.Connected;++I) S.Mult=Product(S.Mult,Round(1.+V));
@@ -476,7 +484,7 @@ void USlatroGameSubsystem::BuildQueue()
             Context.Scored[R]=true;
             if (!Pass && Circuit.PendingEcho<0 && (Boss==ESlatroBossGimmick::Echo || Boss==ESlatroBossGimmick::Overdrive))
                 Circuit.PendingEcho=R;
-            if (LinkActive(R-1) || LinkActive(R)) ++Context.Connected;
+            if (ConnectedReel(R)) ++Context.Connected;
             else ++Context.Independent;
             if (Best<0 || Symbol(ReadFace(R).SymbolId).BaseChips>Symbol(ReadFace(Best).SymbolId).BaseChips) Best=R;
             if (!Pass && R>0 && LinkActive(R-1) && EligibleFace(R-1)) bLinkedJackpot=true;

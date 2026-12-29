@@ -1,4 +1,5 @@
 #include "SlatroCheckCommandlet.h"
+#include "SlatroKeywords.h"
 #include "SlatroGameSubsystem.h"
 #include "SlatroRunSaveGame.h"
 #include "Kismet/GameplayStatics.h"
@@ -26,6 +27,66 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         }
     };
     G.StartNewRun(); G.EnterNode(0);
+    {
+        using namespace SlatroKeywords;
+        const auto All=G.SearchTerms(TEXT(""),0);
+        Test(All.Num()==G.Keywords->GetRowMap().Num() && All.Num()>=75,TEXT("glossary inventory"));
+        for (FName Id:All)
+        {
+            const auto& K=*G.Keyword(Id);
+            const auto Local=G.SearchTerms(K.Korean,K.Category);
+            const auto English=G.SearchTerms(K.English.ToUpper(),0);
+            Test(!Local.IsEmpty() && Local[0]==Id && !English.IsEmpty() && English[0]==Id,
+                TEXT("bilingual exact search ")+Id.ToString());
+        }
+        Test(G.SearchTerms(TEXT("역 회전"),1).Contains("reverse") &&
+            G.SearchTerms(TEXT("reverse rotation"),2).IsEmpty(),TEXT("category search"));
+        Test(Spans(G,"power_chip",TEXT("전력당 +15 칩")).Num()==2,TEXT("final one-character keyword terminates"));
+        const auto Marked=Spans(G,"heat_amp",TEXT("배열 과열 열을 열기 열 10당 ×1.1"));
+        Test(Marked.Num()==3 && Marked[0].Id=="heat" && Marked[0].Start==6 && Marked[1].Start==12 &&
+            Marked[2].Id=="factor",TEXT("Korean boundaries and particle"));
+        Test(Spans(G,"power_chip",TEXT("열 카트리지")).IsEmpty(),TEXT("no inferred references"));
+        const auto Initial=G.Energy;
+        const auto PriorGears=G.Gears;
+        TGuardValue<bool> InGame(G.bAtMenu,false);
+        const int Seed=G.Dice.GetCurrentSeed();
+        G.Energy.Power=18;
+        G.Energy.Heat=42;
+        for (const FName Id:G.Jokers->GetRowNames())
+        {
+            const auto IdsForCard=G.TermsFor(Id);
+            const auto* Row=G.KeywordLinks->FindRow<FSlatroKeywordLinkRow>(Id,TEXT("Preview check"));
+            FJokerAbilityInstance A;
+            A.JokerId=Id;
+            A.StoredMult=G.Joker(Id).InitialStoredMult;
+            for (A.Level=1;A.Level<=10;++A.Level)
+            {
+                const FString Desc=G.Describe(Id,A.Level);
+                const FString Preview=G.CircuitPreview(A);
+                bool Valid=!IdsForCard.IsEmpty() && !Desc.IsEmpty() && Row && Row->Preview.IsNone()==Preview.IsEmpty();
+                for (const auto& S:Spans(G,Id,Desc)) Valid &= IdsForCard.Contains(S.Id) && S.Start+S.Length<=Desc.Len();
+                Test(Valid,TEXT("keyword links and live values ")+Id.ToString());
+            }
+        }
+        FJokerAbilityInstance Sample;
+        Sample.Level=1;
+        Sample.JokerId="power_chip";
+        Test(G.CircuitPreview(Sample).Contains(TEXT("+270 ")) && G.ResourceEffect("power_chip",1,18)==270,TEXT("power chip snapshot"));
+        Sample.Level=2;
+        Test(G.CircuitPreview(Sample)!=TEXT("전력 18 기준 · 예상 +270 칩") &&
+             G.ResourceEffect("power_chip",2,18)>270,TEXT("level affects live preview"));
+        Sample.Level=1;
+        Sample.JokerId="heat_amp";
+        Test(G.CircuitPreview(Sample).Contains(TEXT("×1.4641")),TEXT("four complete groups of heat"));
+        G.Energy.Heat=39;
+        Test(G.CircuitPreview(Sample).Contains(TEXT("×1.331")),TEXT("heat boundary updates immediately"));
+        Sample.JokerId="gear_master";
+        G.Gears.Links[0].Kind=G.Gears.Links[2].Kind=ESlatroGear::Reverse;
+        Test(G.CircuitPreview(Sample).Contains(TEXT("4개")),TEXT("four connected reels preview"));
+        Test(Seed==G.Dice.GetCurrentSeed() && G.Energy.Power==18 && G.Energy.Heat==39,TEXT("read-only keywords"));
+        G.Energy=Initial;
+        G.Gears=PriorGears;
+    }
     Test(G.Textures.Num()==184 && G.Jokers->GetRowNames().Num()==146,TEXT("asset inventory"));
     for (const auto& Tex:G.Textures)
         Test(IsValid(Tex.Value) && Tex.Value->Source.GetSizeX()==512 && Tex.Value->Source.GetSizeY()==512,Tex.Key.ToString());

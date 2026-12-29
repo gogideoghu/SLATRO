@@ -29,6 +29,10 @@ struct SLATRO_API FSlatroEnergy
     static bool Owns(FName Id);
     static bool Switchable(FName Id);
     static int32 Units(FName Id,int32 Level);
+    static int64 Keep(int64 Amount,int32 Percent)
+    {
+        return (Amount/100)*Percent+(Amount%100)*Percent/100;
+    }
     static int32 Retention(int32 Level) {return 45+5*FMath::Clamp(Level,1,10);}
     bool Valid() const;
     void ResetFlow();

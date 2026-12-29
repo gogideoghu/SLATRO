@@ -1,0 +1,76 @@
+---,Korean,English,Category,Summary,Detail,Condition,Timing,Target,Duration,Reset,Stacking,Related,Icon,Tint,Aliases,Metric
+spin,스핀,Spin,1,레버를 당겨 다섯 릴을 돌립니다.,오른쪽 레버 또는 L로 레버에 포커스를 둔 뒤 Space를 누르세요.,대기 중 잔여 스핀 보유,레버 입력,전체 릴,정지까지,다음 입력,한 번에 스핀 1회 사용,nudge remaining luck,T_Joker_spin_addict_512,7FE3ED,,spins
+nudge,너지,Nudge,1,멈춘 릴을 위아래로 한 칸 옮깁니다.,같이 움직인 릴 수와 관계없이 한 번만 사용합니다. 무료 효과도 사용 횟수에 셉니다.,정지 후 조작 가능,정산 전,선택한 릴,한 번의 입력,다음 블라인드에 충전,기어 이동에 추가 차감 없음,link reel luck,T_Joker_nudge_master_512,7FE3ED,,nudges
+luck,행운,Luck,1,정지 위치 후보 수에 영향을 줍니다.,"같은 심볼과 이웃 칸, 강화를 비교해 후보를 고릅니다. 트리플 이상이면 25 감소하고 그 외에는 35 증가합니다.",일반 스핀,정지 위치 추첨,정지 후보,런 동안,새 런에서 20,0~100 범위로 누적,spin hand,T_Joker_forecast_sensor_512,7FE3ED,,luck
+reel,릴,Reel,1,심볼 칸이 순환하는 드럼입니다.,다섯 릴은 길이가 달라도 됩니다. 공방에서는 릴마다 5~20칸을 유지하세요.,스핀 또는 너지,이동 시,릴 한 줄,런 동안,새 런,끝을 지나면 처음으로 순환,line workshop slot,T_Joker_reel_trimmer_512,7FE3ED,,None
+link,연동,Link,1,기어를 통해 이웃 릴에 이동을 전달합니다.,다섯 릴 사이 네 곳에 기어를 꽂습니다. 끊긴 연결에서는 전달이 멈춥니다.,활성 연결,너지 시,연결된 릴,해당 입력,입력 종료,릴마다 한 번만 이동,sync reverse clutch,T_Joker_transmission_512,7FE3ED,연결된 기어,links
+sync,동기화,Synchronization,1,이웃 릴을 같은 방향으로 한 칸 옮깁니다.,한 번의 너지로 여러 릴을 맞춰 보세요. 일반 스핀의 정지 위치는 따로 정합니다.,동기화 기어 연결,너지 시,다음 릴,해당 입력,입력 종료,다음 연결로 방향 전달,link reverse,T_Joker_gear_master_512,7FE3ED,동기,None
+reverse,역회전,Reverse rotation,1,반대 방향으로 한 칸 전달합니다.,역회전 기어가 두 개 이어지면 두 번째 릴은 처음 입력과 같은 방향으로 움직입니다.,역회전 기어 연결,너지 시,다음 릴,해당 입력,입력 종료,연결마다 방향 반전,link sync,T_Joker_reverse_amp_512,7FE3ED,,None
+accelerate,가속,Acceleration,1,다음 릴만 두 칸 움직입니다.,한 번의 연동 이동으로 셉니다. 이후의 릴까지 이동 거리가 두 배로 늘지는 않습니다.,가속 기어 연결,너지 시,바로 다음 릴,해당 입력,입력 종료,방향만 다음 기어에 전달,link reduce,T_Joker_turbo_motor_512,7FE3ED,,None
+reduce,감속,Reduction,1,두 번 전달받을 때마다 한 칸 움직입니다.,양쪽 입력을 합쳐 셉니다. 1/2 표시는 다음 전달 방향으로 한 칸 움직일 준비가 된 상태입니다.,감속 기어 연결,두 번째 전달,다음 릴,해당 연결,이동 후 다시 0,첫 전달은 그 자리에서 멈춤,link accelerate,T_Joker_fine_control_512,7FE3ED,,None
+clutch,클러치,Clutch,1,정지한 뒤 연동 여부를 고릅니다.,클러치 기어가 연결되면 한 칸 동기화합니다. 보스가 제어하는 지점은 수동 전환이 제한됩니다.,클러치 기어 장착,정지 후,선택한 연결,이번 스핀,다음 정지 시 해제,연결 또는 해제 중 하나,link sync,T_Joker_fine_clutch_512,7FE3ED,,None
+replica,복제 기어,Replica gear,1,다른 길이의 릴에도 정지 위치를 맞춥니다.,정지할 때 왼쪽 릴의 위치를 오른쪽 릴에 맞춰 옮깁니다. 너지는 양방향으로 전달됩니다.,복제 기어 장착,정지 또는 너지,연결 상대,해당 이동,다음 이동에 갱신,심볼 종류는 복제하지 않음,link clone hold,T_Joker_symmetry_mirror_512,7FE3ED,,None
+generator,발전 기어,Generator gear,1,너지로 연동 이동 시 전력 1을 만듭니다.,같은 방향으로 한 칸 전달합니다. 전력이 없어도 기어를 움직일 수 있습니다.,발전 기어 연결,너지 시,이동한 연결,해당 입력,전력은 통과 시 정리,서로 다른 발전 기어는 합산,link generation,T_Joker_gear_dynamo_512,7FE3ED,,None
+hold,고정,Hold,1,스핀 전에 특정 릴의 위치를 유지합니다.,정지 위치를 다시 뽑을 때 고정된 릴은 원래 위치를 씁니다. 너지를 잠그는 보스 효과와 구별하세요.,고정 가능 회로,회전 전,지정한 릴,이번 스핀,다음 스핀에 다시 선택,허용된 릴 수만큼 선택,spin reroll,T_Joker_hold_control_512,7FE3ED,,None
+reroll,재회전,Respin,1,스핀 후 원하는 릴 하나를 다시 돌립니다.,기계 제어판에서 대상을 선택합니다. 남은 스핀을 사용해 전체를 돌리는 동작과 다릅니다.,재회전 횟수 보유,정산 전,선택한 릴,해당 스핀,다음 스핀에 충전,허용 횟수만큼 사용,hold nudge,T_Joker_solo_drive_512,7FE3ED,re-spin,None
+restore,복원,Restore,1,직전에 정산한 심볼을 다시 불러옵니다.,회로에 따라 한 칸이나 직전 줄을 되돌립니다. 점수와 사용한 자원은 되돌리지 않습니다.,직전 정산 기록 보유,정산 전,한 칸 또는 줄,현재 결과,다음 스핀,회로별 사용 횟수 적용,clone line,T_Joker_memory_core_512,7FE3ED,,None
+power,전력,Power,2,전기 회로가 생산하고 활용하는 자원입니다.,전력이 0이어도 스핀과 너지를 쓸 수 있습니다. 소비를 끄면 모은 전력을 다음 기회에 쓸 수 있습니다.,발전 효과 발생,회전·너지·정산,보유 전력,현재 블라인드,통과 시 축전분만 유지,생산량은 더해짐,generation spend bank,T_Joker_power_chip_512,FFAE76,,power
+generation,발전,Generation,2,전력 잔액을 늘립니다.,"회로마다 정지, 너지, 정산 등 발생 시점이 다릅니다. 주 정산의 득점 릴 수는 한 번만 셉니다.",발전 조건 충족,해당 동작 직후,보유 전력,현재 블라인드,통과 시 정리,회로별 생산량 합산,power generator,T_Joker_micro_gen_512,FFAE76,생산,None
+spend,전력 소비,Power consumption,2,모은 전력으로 추가 효과를 켭니다.,자원 제어에서 소비 회로를 켜거나 끄세요. 잔액이 부족하면 앞에서 먼저 처리한 회로가 우선합니다.,회로 켜짐·잔액 충분,주 정산 시작,남은 전력,해당 정산,정산마다 다시 판정,같은 전력을 두 번 쓸 수 없음,power discharge,T_Joker_electric_control_512,FFAE76,,None
+bank,축전,Power retention,2,블라인드 통과 시 전력 일부를 남깁니다.,남는 전력은 보유량에 보존 비율을 곱하고 소수점 아래를 버립니다.,축전 회로 장착,통과 시,남은 전력,다음 블라인드,새 런,가장 높은 보존율 하나 적용,power heat_bank,T_Joker_power_bank_512,FFAE76,전력 보존,None
+discharge,방전,Discharge,2,남은 전력을 한꺼번에 소비합니다.,앞선 소비가 끝난 후 실제로 쓴 양에 따라 주 정산의 곱배율이 정해집니다.,활성 회로·전력 보유,전력 소비 단계,주 페이라인,이번 정산,다음 정산,전력 한 단위마다 곱함,spend factor,T_Joker_discharge_512,FFAE76,,None
+heat,열,Heat,2,과열 계열 회로에서 쓰는 자원입니다.,열이 쌓여도 기본 조작에는 불이익이 없습니다. 열을 보유하거나 소모하는 회로를 조합하세요.,열 생성 효과,연동 또는 정산,보유 열,현재 블라인드,통과 시 보존분만 유지,생성한 열은 더해짐,overheat cool heat_bank,T_Joker_heat_gen_512,FFAE76,,heat
+overheat,과열,Overheat,2,쌓인 열을 시너지로 바꾸는 계열입니다.,과열 회로 보스의 배수 감소는 별도 규칙입니다. 발동 연출 100회 후 고속 집계도 열과 무관합니다.,관련 회로 장착,열 처리 단계,열 기반 효과,각 효과에 따름,블라인드 종료,회로별 조건을 따로 판정,heat heat_spend rapid,T_Joker_friction_gear_512,FFAE76,,None
+cool,냉각,Cooling,2,열을 줄여 다른 보상을 얻습니다.,제거한 열로 전력을 만들 수 있습니다. 이때 생긴 전력은 같은 정산의 전력 소비로 되돌아가지 않습니다.,냉각 조건 충족,열 생성 후,남은 열,해당 정산,매 정산,실제로 제거한 양만 사용,heat_spend generation,T_Joker_cooling_fan_512,FFAE76,방열,None
+heat_spend,열 소비,Heat consumption,2,필요한 만큼 열을 빼고 효과를 적용합니다.,모두 방출하는 임계 효과가 먼저입니다. 이후 남은 양으로 냉각과 추가 판독을 처리합니다.,사용할 열 보유,전력 소비 후,보유 열,해당 정산,정산마다 다시 판정,소비한 열은 재사용 불가,heat cool overclock,T_Joker_cooling_turbine_512,FFAE76,,None
+overclock,오버클럭,Overclock,2,열을 써서 주 득점 릴을 재발동합니다.,열 20을 사용할 수 있고 득점 대상이 있을 때 작동합니다. 자원 제어에서 끌 수 있습니다.,활성 회로·열 20 이상,주 정산,득점 릴,현재 정산,정산 종료,추가 판독으로 열을 다시 쓰지 않음,heat_spend retrigger,T_Joker_overclock_512,FFAE76,,None
+heat_bank,열 보존,Heat retention,2,남은 열 일부를 다음 블라인드에 넘깁니다.,보존율을 적용한 뒤 소수점 이하는 버립니다. 전력을 남기는 축전과 따로 계산합니다.,열 보존 회로,블라인드 통과,남은 열,다음 블라인드,새 런,가장 높은 보존율 하나 적용,heat bank,T_Joker_heat_bank_512,FFAE76,,None
+chips,칩,Chips,3,배수와 곱해 점수가 되는 값입니다.,"족보의 시작 칩에 득점 심볼, 강화, 카트리지의 칩을 더합니다.",족보 결정,한 줄 정산,현재 줄,해당 줄,다음 줄에 다시 계산,추가 칩은 합산,mult base score,T_Joker_chip_starter_512,FBDB87,,None
+mult,배수,Multiplier,3,칩에 곱하는 수치입니다.,+4 배수는 현재 배수에 4를 더합니다. 더하기와 곱하기가 실행되는 순서를 확인하세요.,배수 효과 발생,정산 중,현재 줄,해당 줄,줄마다 초기화,더하기는 그 시점에 적용,chips factor,T_Joker_classic_512,FBDB87,배율,None
+factor,곱배율,Multiplicative bonus,3,현재 배수에 표시된 비율을 곱합니다.,배수 3에서 +4 후 ×2는 14입니다. ×2 후 +4는 10입니다. 장착 순서를 활용하세요.,곱셈 효과 발생,발동 순서대로,현재 배수,해당 줄,다음 줄,곱셈은 차례대로 적용,mult direction,T_Joker_high_roller_512,FBDB87,×배수,None
+base,기본 칩,Base chips,3,심볼 자체가 가진 원래 칩입니다.,강화와 카트리지로 더한 칩은 기본 칩 비교에서 제외됩니다.,심볼 득점,심볼 판독,심볼 하나,한 번의 판독,다시 읽을 때 재계산,재발동 시 다시 획득,chips face,T_Joker_center_focus_512,FBDB87,,None
+face,득점 심볼,Scoring symbol,3,족보에 포함되어 칩과 효과를 주는 심볼입니다.,"원 페어는 짝을 이룬 두 심볼만, 하이 심볼은 가장 높은 기본 칩의 심볼이 득점합니다.",족보에 포함·무효 아님,심볼 판독,선택된 칸,해당 줄,줄마다 판정,재발동 시 다시 처리,scored hand base,T_Joker_dual_reader_512,FBDB87,,None
+scored,득점 릴,Scoring reel,3,해당 줄에 득점 심볼이 있는 릴입니다.,릴 수를 셀 때 같은 릴의 재발동은 새 릴로 세지 않습니다. 무효인 릴은 제외됩니다.,득점 가능,줄 판정,각 릴,해당 줄,다음 줄,한 릴은 한 번만 셈,face line link,T_Joker_odd_reels_512,FBDB87,,None
+score,정산,Settlement,3,족보와 효과를 순서대로 계산해 점수를 얻습니다.,너지와 심볼 선택을 마치고 하단 버튼이나 Enter로 확정합니다. 정산 중에는 배치를 바꿀 수 없습니다.,릴 정지 후,정산 확정,현재 스핀,연출 종료까지,다음 스핀,여러 줄도 점수는 한 번에 지급,hand direction rapid,T_Joker_first_strike_512,FBDB87,,None
+retrigger,재발동,Retrigger,3,득점 심볼을 추가로 한 번 더 읽습니다.,"기본 칩과 남은 강화, 심볼 발동 효과를 다시 처리합니다. 줄 끝 효과 전체를 반복하지 않습니다.",추가 판독 조건 충족,심볼 정산 중,해당 심볼,현재 줄,릴마다 새로 계산,일반 릴 재발동 6회와 공진·판독기 별도,face resonance score,T_Joker_center_amp_512,FBDB87,,None
+direction,정산 방향,Scoring direction,3,릴을 읽는 순서입니다.,기본은 왼쪽부터입니다. 방향을 바꿔도 카트리지의 물리적 이웃과 복사 방향은 유지됩니다.,주 줄 결정,정산 시작,다섯 릴,해당 정산,다음 정산에 재확인,거울은 선택 방향을 뒤집음,backwards copy,T_Joker_reverse_cpu_512,FBDB87,,None
+backwards,역방향 정산,Reverse scoring,3,오른쪽 릴부터 왼쪽으로 읽습니다.,같은 줄에서도 곱하기와 더하기의 발동 순서가 달라질 수 있습니다. 릴 위치는 바뀌지 않습니다.,역방향이 적용된 줄,심볼 판독,5번부터 1번까지,해당 정산,방향 변경 시,거울과 역방향이 겹치면 정방향,direction factor,T_Joker_edge_sniper_512,FBDB87,역방향,None
+line,페이라인,Payline,3,족보를 판정할 다섯 칸입니다.,기본은 중앙 줄입니다. 센서나 보스 규칙에 따라 위·아래 줄 또는 릴별 행을 사용할 수 있습니다.,릴 정지,정산 직전,릴마다 한 칸,현재 스핀,스핀마다 확인,주 줄의 족보는 한 개,aux hand face,T_Joker_variable_bus_512,FBDB87,정산 행 중앙 줄,None
+aux,보조 페이라인,Extra payline,3,주 정산 후 다른 줄을 추가로 읽습니다.,추가 줄의 족보와 점수를 따로 계산해 합칩니다. 주 정산 자원 소비는 반복하지 않습니다.,보조 판독 회로 장착,주 줄 다음,보조 줄,해당 스핀,정산 종료,회로가 제공한 횟수만큼 적용,line score,T_Joker_parallel_cpu_512,FBDB87,보조 줄,None
+resonance,공진,Resonance,3,연결 양쪽의 같은 심볼이 득점하면 반응합니다.,공진 기어는 오른쪽 심볼을 한 번 더 읽습니다. 기어 공진은 같은 족보를 요구하는 보스와 별개입니다.,두 릴 모두 유효 득점,심볼 정산,오른쪽 심볼,한 줄,줄마다 재판정,공진이 공진을 다시 부르지 않음,retrigger link,T_Joker_resonance_amp_512,FBDB87,,None
+hand,족보,Hand,3,심볼 개수와 색상으로 정하는 점수 조합입니다.,족보표에서 위쪽 조건을 먼저 적용합니다. 족보 레벨은 해당 조합의 시작 칩과 배수를 올립니다.,줄 구성 확정,줄 정산 시작,선택한 줄,한 줄,줄마다 재판정,가장 높은 족보 하나만 적용,jackpot face line,T_Joker_combo_scholar_512,FBDB87,플러시 트리플 투페어 원페어 풀하우스,None
+jackpot,잭팟,Jackpot,3,같은 심볼 다섯 개로 만드는 최고 족보입니다.,WILD 선택이나 복제 결과도 줄에서 읽는 심볼이 같으면 조건에 포함됩니다.,동일 심볼 5개,족보 판정,페이라인,이번 줄,다음 줄,다른 족보와 합산하지 않음,hand wild,T_Joker_all_in_jackpot_512,FBDB87,,None
+rapid,고속 집계,Fast tally,3,긴 카트리지 연출의 뒷부분을 모아 보여 줍니다.,100회를 넘긴 발동의 표시를 압축해도 계산한 점수는 유지합니다. 열을 소비하지 않습니다.,카트리지 발동 100회 초과,정산 연출 중,남은 연출,현재 정산,정산 종료,집계 자체는 효과를 발동하지 않음,score retrigger,T_Joker_chain_reactor_512,FBDB87,과부하,None
+wild,와일드,Wild slot,4,정지한 WILD 칸의 심볼을 고릅니다.,개조된 칸이 판독 위치에 오면 클릭하세요. 각 칸을 따로 바꿀 수 있고 원래 릴 배열은 보존됩니다.,WILD 칸이 선택 위치에 있음,정산 전,해당 칸,선택은 한 스핀,다음 스핀에 선택 해제,다시 고르면 마지막 선택 적용,convert slot clone,T_Joker_wild_amp_512,C3A9FF,WILD,None
+clone,복제,Duplication,4,다른 칸의 심볼이나 강화를 가져옵니다.,기계 제어의 임시 복제와 복제 공장의 영구 편집을 구분하세요. 공장에서는 WILD 개조를 복제하지 않습니다.,복제 대상 지정,제어 또는 시설 이용,대상 칸,임시 또는 런 동안,임시는 다음 스핀에 해제,같은 칸은 최종 상태로 판독,convert replica copy,T_Joker_symbol_copier_512,C3A9FF,심볼 복사,None
+convert,변환,Conversion,4,판독할 심볼을 다른 종류로 바꿉니다.,WILD 선택은 현재 스핀에 적용됩니다. 변환 실험실은 한 릴의 같은 종류를 모두 바꾸며 강화와 WILD를 남깁니다.,변환 대상 선택,정산 전 또는 이벤트,칸 또는 릴,효과별로 다름,일시 선택은 다음 스핀,최종 심볼로 족보 판정,wild clone event,T_Joker_conversion_dynamo_512,C3A9FF,,None
+slot,슬롯 강화,Slot enhancement,4,릴 한 칸에 추가 득점 효과를 붙입니다.,포일·멀트·유리·골드·폴리·홀로 중 하나를 적용합니다. WILD 개조와는 함께 쓸 수 있습니다.,강화된 칸 득점,심볼 판독,릴 한 칸,제거나 교체 전까지,새 런,칸마다 기본 강화 한 종류,foil glass wild,T_Joker_foil_collector_512,C3A9FF,강화 심볼 강화 칸,None
+foil,포일,Foil,4,득점할 때 칩 30을 더합니다.,심볼의 기본 칩과 별도로 더합니다.,포일 칸 득점,심볼 판독,칩,강화 유지 중,교체·제거,재발동에도 적용,slot chips,T_Joker_foil_smith_512,C3A9FF,,None
+multi,멀트,Mult,4,득점할 때 배수 4를 더합니다.,현재 배수에 4를 더하는 슬롯 강화입니다.,멀트 칸 득점,심볼 판독,배수,강화 유지 중,교체·제거,재발동에도 적용,slot mult,T_Joker_bell_chime_512,C3A9FF,,None
+glass,유리,Glass,4,배수를 두 배로 만들고 깨질 수 있습니다.,판독마다 25% 확률로 강화가 깨집니다. 깨져도 심볼은 남습니다.,유리 칸 득점,심볼 판독,배수,깨지기 전까지,파괴·교체·제거,깨진 뒤 재발동에는 적용 안 됨,slot factor,T_Joker_glass_alchemist_512,C3A9FF,,None
+gold,골드,Gold enhancement,4,득점할 때 골드 2를 받습니다.,골드 강화가 있는 칸을 득점에 포함하세요. 상점에서 쓰는 골드가 늘어납니다.,골드 칸 득점,심볼 판독,보유 골드,강화 유지 중,교체·제거,재발동에도 적용,slot money,T_Joker_midas_touch_512,C3A9FF,골드 강화,None
+poly,폴리,Polychrome,4,득점할 때 배수에 1.5를 곱합니다.,이미 쌓인 배수가 클수록 효과가 커집니다.,폴리 칸 득점,심볼 판독,배수,강화 유지 중,교체·제거,재발동에도 적용,slot factor,T_Joker_poly_conductor_512,C3A9FF,,None
+holo,홀로,Holographic,4,득점할 때 배수 8을 더합니다.,곱배율을 적용하기 전에 읽으면 더한 배수도 함께 곱해집니다.,홀로 칸 득점,심볼 판독,배수,강화 유지 중,교체·제거,재발동에도 적용,slot mult,T_Joker_enhance_copier_512,C3A9FF,,None
+upgrade,강화,Upgrade,5,카트리지 회로의 레벨을 올립니다.,같은 카트리지를 합성하거나 시설을 이용하세요. 스핀처럼 횟수 단위인 효과는 특정 레벨에서 증가합니다.,강화 가능 회로,구매·합성·시설 이용,회로 레벨,해당 런,새 런,Lv.10까지,fusion circuit slot,T_Joker_foil_overclock_512,93E7BD,합성,None
+fusion,융합,Fusion,5,여러 회로를 한 카트리지에 넣습니다.,대장간에서는 먼저 고른 카트리지 뒤에 두 번째 회로들이 붙습니다. 어느 한쪽이 저주라면 저주도 남습니다.,서로 다른 두 장,융합 확정,카트리지,해당 런,분해 또는 새 런,합계 최대 3회로,circuit upgrade curse,T_Joker_fusion_reactor_512,93E7BD,,None
+growth,영구 성장,Permanent growth,5,회로가 쌓은 효과를 다음 전투에도 유지합니다.,창고에 보관해도 성장 기록이 남습니다. 새 런의 다른 카트리지에는 이전되지 않습니다.,성장 조건 달성,회로별 발동 시점,해당 회로,현재 런,새 런,회로별 규칙으로 누적,run circuit,T_Joker_compound_wizard_512,93E7BD,성장 영구,None
+adjacent,인접 효과,Adjacency,5,바로 옆에 있는 대상에 반응합니다.,이웃한 릴은 번호가 한 칸 차이 납니다. 카트리지의 오른쪽은 빈 칸을 건너뛴 다음 장착 카드입니다.,이웃 대상 존재,대상 선택 시,릴 또는 장착 카드,배치가 유지되는 동안,배치 변경,각 이웃 관계를 따로 판정,copy clone,T_Joker_neighbor_match_512,93E7BD,이웃 인접,None
+copy,능력 복사,Ability copy,5,오른쪽 장착 카트리지의 회로를 따라 합니다.,빈 칸은 건너뜁니다. 오른쪽이 정지 상태이거나 없으면 복사하지 않습니다. 융합 회로도 순서대로 읽습니다.,오른쪽 장착 대상 유효,복사 대상의 발동 시점,오른쪽 카트리지,현재 배치,재배치 시 갱신,복사 경로는 오른쪽으로 최대 다섯 장,adjacent fusion,T_Joker_blueprint_512,93E7BD,복사,None
+circuit,회로,Circuit,5,카트리지 안의 개별 능력입니다.,한 장에 여러 회로가 있어도 각각 레벨과 누적 수치를 가집니다. 기계 제어와 점수 계산의 발동 시점은 다릅니다.,카트리지 장착,회로별 조건 충족,개별 효과,장착 중,제거 시 발동 중지,융합 순서대로 참조,fusion growth copy,T_Joker_record_circuit_512,93E7BD,,None
+round,라운드 한정,Round effect,5,현재 블라인드 안에서만 이어지는 효과입니다.,예를 들어 첫 너지와 직전 족보 기록은 새 전투에서 다시 시작합니다.,전투 진입,해당 라운드 중,전투 상태,블라인드 하나,새 전투,회로의 조건에 따름,blind run,T_Joker_last_stand_512,93E7BD,라운드,None
+run,런 한정,Run effect,5,현재 게임을 이어 하는 동안 유지됩니다.,보유 바우처와 영구 성장 수치도 새 게임을 시작하면 초기화됩니다. 이어하기는 같은 런입니다.,게임 시작,진행 중,이번 게임,현재 런,새 게임,저장 후에도 유지,round growth voucher,T_Joker_adaptive_memory_512,93E7BD,런,None
+curse,저주,Curse,5,장착하면 정산마다 골드 1을 잃습니다.,저주 카트리지는 판매할 수 없습니다. 암시장 정화나 분해를 고려하세요.,활성 저주 카드 장착,주 정산,보유 골드,저주가 남은 동안,정화 또는 제거,"카드 수만큼 차감, 최소 0",money fusion stash,T_Joker_curse_eater_512,93E7BD,,None
+stash,창고,Storage,5,사용하지 않는 카트리지를 보관합니다.,잡은 채 장착 칸 밖에서 잠시 기다리세요. 창고에서 꺼낼 때는 장착 탭 위에 머물면 됩니다.,배치 변경 가능,드롭을 확정할 때,선택한 칸,현재 런,새 런,가득 차도 맞교환 가능,circuit copy,T_Joker_stash_hoarder_512,93E7BD,보관,None
+ante,앤티,Ante,6,여섯 층으로 이루어진 진행 단위입니다.,하나의 시작 전투에서 분기한 뒤 6층 보스에서 합류합니다. 앤티 3을 통과하면 무한 모드를 선택할 수 있습니다.,맵 진입,보스 통과 시 갱신,경로와 목표,여섯 층,새 런,다음 앤티로 진행,blind boss event,T_Joker_boss_hunter_512,F7AFBE,ANTE,None
+blind,블라인드,Blind,6,정해진 스핀 안에 목표 점수를 넘는 전투입니다.,목표와 같아도 통과합니다. 정산 점수는 이번 블라인드에 누적되고 통과 시 골드를 받습니다.,전투 노드 진입,매 정산 후,누적 점수,전투 하나,다음 전투,정산 점수 합산,remaining overkill interest,T_Joker_piggy_bank_512,F7AFBE,,None
+remaining,잔여 스핀,Remaining spins,6,지금 더 돌릴 수 있는 스핀 수입니다.,통과 시 남은 스핀 하나당 골드 1을 더 받습니다. 회복으로 얻은 스핀에서는 다시 스핀을 회복할 수 없습니다.,스핀 보유,당길 때 차감,이번 블라인드,통과 또는 소진까지,다음 전투,회복한 횟수는 잔여량에 합산,spin overkill,T_Joker_spare_spin_512,F7AFBE,남은 스핀 마지막 스핀,spins
+overkill,오버킬,Overkill,6,스핀을 2회 이상 남기고 통과하면 골드 2를 더 받습니다.,목표에 도달했을 때 남은 스핀 수를 셉니다.,잔여 스핀 2회 이상,블라인드 통과,골드 보상,해당 전투,다음 전투,전투당 한 번,remaining interest,T_Joker_first_xmult_512,F7AFBE,,None
+interest,이자,Interest,6,통과 시 보유 골드 5마다 1을 받습니다.,이번 통과 보상을 더하기 전의 골드로 계산합니다. 골드 25부터 최대 이자 5를 받습니다.,골드 5 이상,블라인드 통과,골드 보상,해당 전투,다음 전투,최대 5,money blind,T_Joker_interest_coil_512,F7AFBE,,None
+event,이벤트 노드,Event node,6,경로의 물음표에서 시설과 보상을 고릅니다.,시설마다 비용과 이용 조건이 다릅니다. 확정하기 전까지 변경 대상과 결과를 확인하세요.,이벤트 방문,선택 확정 시,선택한 시설,해당 방문,맵 복귀,반복 가능 여부는 시설별로 다름,workshop fusion wild,T_Joker_streak_capacitor_512,F7AFBE,이벤트,None
+money,보유 골드,Money,6,상점과 작업장에서 사용하는 돈입니다.,"정산, 전투 보상, 판매 등으로 얻습니다. 보유량에 따라 이자와 일부 회로의 효과도 달라집니다.",수입 또는 지출,거래·정산,현재 잔액,해당 런,새 게임,같은 잔액에 더하거나 차감,interest shop gold,T_Joker_golden_touch_512,F7AFBE,골드,gold
+shop,상점,Shop,6,골드로 카트리지와 소모품을 삽니다.,"카트리지 다섯 칸 중 첫 칸은 앤티 1에서 고급 이상, 이후 희귀 이상입니다. 구매한 칸은 다시 살 수 없습니다.",상점 방문,구매 확정,선택한 상품,해당 방문,새 상점,재접속해도 진열 유지,money ticket voucher,T_Joker_rich_multiplier_512,F7AFBE,,None
+workshop,공방,Workshop,6,릴 배치와 기어 연결을 직접 바꿉니다.,심볼을 교체·추가·삭제하거나 강화할 수 있습니다. 보유한 기어의 위치 변경은 무료입니다.,작업장 진입,편집 확정,릴과 기어,해당 런,새 게임,한 릴에 5~20칸,slot reel link,T_Joker_left_anchor_512,F7AFBE,작업장 릴 구성,None
+ticket,티켓,Ticket,6,필요한 때 사용하면 사라지는 소모품입니다.,티켓에 따라 사용 가능한 시점이 다릅니다. 보유량을 참조하는 효과는 사용 후 달라집니다.,사용 조건 충족,사용 확정,선택한 티켓,사용 전까지,사용 또는 새 런,티켓 한 장씩 소비,shop voucher,T_Joker_ticket_broker_512,F7AFBE,,None
+voucher,바우처,Voucher,6,구매 후 런 내내 적용되는 혜택입니다.,스핀과 너지 추가 또는 상점 할인처럼 별도 사용 입력 없이 작동합니다.,구매 완료,적용 시점마다,런의 기본 규칙,해당 런,새 런,서로 다른 혜택은 함께 적용,run shop,T_Joker_voucher_chip_512,F7AFBE,,None
+boss,보스,Boss,6,앤티 마지막 전투에서 특별 규칙을 적용합니다.,맵 배너에서 미리 확인하세요. 통과하면 장착 칸이 하나 늘고 특수 규칙은 해제됩니다.,6층 진입,전투 중,현재 기계,이번 전투,보스전 종료,특수 규칙은 보스마다 다름,blind ante elite,T_Joker_elite_slayer_512,F7AFBE,,None
+elite,엘리트,Elite,6,높은 목표에 도전해 좋은 보상을 노리는 전투입니다.,통과하면 고급 이상 카트리지를 제시합니다. 무작위 티켓은 보관할 자리가 필요합니다.,엘리트 노드 진입,통과 시,전투 보상,현재 전투,보상 선택,카트리지 세 장 중 한 장 선택,boss ticket blind,T_Joker_triple_crown_512,F7AFBE,,None

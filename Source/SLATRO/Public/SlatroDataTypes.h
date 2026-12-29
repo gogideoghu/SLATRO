@@ -219,6 +219,39 @@ struct SLATRO_API FSlatroEventStationRow : public FTableRowBase
     UPROPERTY(EditAnywhere) FString TextureName;
 };
 
+// Row names are stable IDs. The links table uses cartridge IDs directly and
+// scoped IDs for other contexts (boss_*, event_*, gear_*, slot_*).
+USTRUCT()
+struct SLATRO_API FSlatroKeywordRow : public FTableRowBase
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere) FString Korean;
+    UPROPERTY(EditAnywhere) FString English;
+    UPROPERTY(EditAnywhere) int32 Category=0;
+    UPROPERTY(EditAnywhere) FString Summary;
+    UPROPERTY(EditAnywhere) FString Detail;
+    UPROPERTY(EditAnywhere) FString Condition;
+    UPROPERTY(EditAnywhere) FString Timing;
+    UPROPERTY(EditAnywhere) FString Target;
+    UPROPERTY(EditAnywhere) FString Duration;
+    UPROPERTY(EditAnywhere) FString Reset;
+    UPROPERTY(EditAnywhere) FString Stacking;
+    UPROPERTY(EditAnywhere) FString Related;
+    UPROPERTY(EditAnywhere) FName Icon;
+    UPROPERTY(EditAnywhere) FString Tint;
+    UPROPERTY(EditAnywhere) FString Aliases;
+    UPROPERTY(EditAnywhere) FName Metric;
+};
+
+USTRUCT()
+struct SLATRO_API FSlatroKeywordLinkRow : public FTableRowBase
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere) FString Terms;
+    UPROPERTY(EditAnywhere) FString Hook;
+    UPROPERTY(EditAnywhere) FName Preview;
+};
+
 USTRUCT()
 struct SLATRO_API FSlatroEventOddsRow : public FTableRowBase
 {

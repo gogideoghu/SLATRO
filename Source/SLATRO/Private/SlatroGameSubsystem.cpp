@@ -36,6 +36,8 @@ bool USlatroGameSubsystem::LoadCatalog()
     Blinds = CatalogItem<UDataTable>("Data","DT_Blinds");
     EventStations = CatalogItem<UDataTable>("Data","DT_EventStations");
     EventOdds=CatalogItem<UDataTable>("Data","DT_EventOdds");
+    Keywords=CatalogItem<UDataTable>("Data","DT_Keywords");
+    KeywordLinks=CatalogItem<UDataTable>("Data","DT_KeywordLinks");
     auto InvalidStation=[](const TCHAR* Why,FName Key=NAME_None)
     {
         UE_LOG(LogTemp,Error,TEXT("SLATRO station catalog: %s [%s]"),Why,*Key.ToString());
@@ -163,6 +165,7 @@ bool USlatroGameSubsystem::LoadCatalog()
     for (FName Id : Tickets->GetRowNames()) LoadIcon(Tickets->FindRow<FSlatroTicketRow>(Id,TEXT("Ticket"))->TextureName);
     LoadIcon("T_UI_chip");
     LoadIcon("T_UI_logo");
+    if (!ValidateKeywords()) return false;
     Backgrounds.Reset();
     for (const TCHAR* Theme : {TEXT("Normal"),TEXT("Boss"),TEXT("Endless")})
         Backgrounds.Add(CatalogItem<UTexture2D>(TEXT("Textures"),FString::Printf(TEXT("T_BG_Felt_%s_1080p"),Theme)));

@@ -272,6 +272,12 @@ namespace SlatroBake
 int32 USlatroBakeCommandlet::Main(const FString& Params)
 {
     using namespace SlatroBake;
+    if (FParse::Param(*Params,TEXT("Keywords")))
+    {
+        Table(TEXT("Keywords"),FSlatroKeywordRow::StaticStruct());
+        Table(TEXT("KeywordLinks"),FSlatroKeywordLinkRow::StaticStruct());
+        return 0;
+    }
     const bool Bosses=FParse::Param(*Params,TEXT("Bosses"));
     if (Bosses || FParse::Param(*Params,TEXT("Facilities")))
     {
@@ -340,6 +346,8 @@ int32 USlatroBakeCommandlet::Main(const FString& Params)
     {
         SoundEffects();
         Table(TEXT("Symbols"), FSlatroSymbolRow::StaticStruct());
+        Table(TEXT("Keywords"),FSlatroKeywordRow::StaticStruct());
+        Table(TEXT("KeywordLinks"),FSlatroKeywordLinkRow::StaticStruct());
         Table(TEXT("Enhancements"), FSlatroEnhancementRow::StaticStruct());
         Table(TEXT("Jokers"), FSlatroJokerRow::StaticStruct());
         Table(TEXT("Combos"), FSlatroComboRow::StaticStruct());

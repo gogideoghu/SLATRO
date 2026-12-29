@@ -1,4 +1,6 @@
 #include "SlatroHUDWidget.h"
+#include "Widgets/Input/SEditableText.h"
+#include "SlatroKeywords.h"
 #include "SlotDrumActor.h"
 #include "Components/SceneComponent.h"
 #include "SlatroRunSaveGame.h"
@@ -622,7 +624,7 @@ void USlatroHUDWidget::TestSession()
     };
     auto Finish=[&]()
     {
-        if (Campaign || SessionMode.ToString().StartsWith(TEXT("Station")) || SessionMode.ToString().StartsWith(TEXT("Energy")) || SessionMode.ToString().StartsWith(TEXT("Drive")) || SessionMode.ToString().StartsWith(TEXT("Gear")) || SessionMode.ToString().StartsWith(TEXT("Wild")) || SessionMode.ToString().StartsWith(TEXT("Map")) || SessionMode.ToString().StartsWith(TEXT("Circuit")))
+        if (Campaign || SessionMode.ToString().StartsWith(TEXT("Keywords")) || SessionMode.ToString().StartsWith(TEXT("Station")) || SessionMode.ToString().StartsWith(TEXT("Energy")) || SessionMode.ToString().StartsWith(TEXT("Drive")) || SessionMode.ToString().StartsWith(TEXT("Gear")) || SessionMode.ToString().StartsWith(TEXT("Wild")) || SessionMode.ToString().StartsWith(TEXT("Map")) || SessionMode.ToString().StartsWith(TEXT("Circuit")))
             Expect(!bLayoutWarning,TEXT("session text bounds and minimum size"));
         UE_LOG(LogTemp,Display,TEXT("SLATRO SESSION %s errors=%d"),*SessionMode.ToString(),SessionErrors);
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(SessionMode.ToString()+(SessionErrors?TEXT("Fail.png"):TEXT("Pass.png"))),true,false);
@@ -682,6 +684,11 @@ void USlatroHUDWidget::TestSession()
         const float Scale=CabinetScale(Size);
         const FVector2f Point=FVector2f(Geo.LocalToAbsolute((Size-FVector2f(1920,1080)*Scale)*.5f+Center*Scale));
         TSet<FKey> Buttons;
+        if (SessionMode=="KeywordsWrite" || SessionMode=="KeywordsRead")
+        {
+            if (HoverOnly) ProofHover=Center;
+            else ProofHover.Reset();
+        }
         if(HoverOnly)
         {
             NativeOnMouseMove(Geo,FPointerEvent(FSlateApplication::CursorPointerIndex,Point,Point,Buttons,EKeys::Invalid,0,FModifierKeysState()));
@@ -727,6 +734,174 @@ void USlatroHUDWidget::TestSession()
         }
         return false;
     };
+    if (SessionMode=="KeywordsWrite" || SessionMode=="KeywordsRead")
+    {
+        if (SessionErrors) { Finish(); return; }
+        auto Visible=[&](FName Context)
+        {
+            return Hint.Context==Context && Hint.bVisible && Hint.Bounds.Left>=28 && Hint.Bounds.Right<=1892 &&
+                Hint.Bounds.Top>=14 && Hint.Bounds.Bottom<=1048;
+        };
+        if (SessionMode=="KeywordsRead")
+        {
+            switch (SessionStep++)
+            {
+            case 0: Click("resume"); break;
+            case 1:
+                Expect(G.Phase==Phase::Ready && G.ActiveBag.Num()==4 && G.StorageStash.Num()==1 &&
+                    G.Energy.Power==18 && G.Energy.Heat==42 && G.ActiveBag[1].Abilities.Num()==2 &&
+                    G.CircuitPreview(G.ActiveBag[0].Abilities[0],0).Contains(TEXT("2회로")),TEXT("saved values, fused copy target"));
+                Click("card",0,true); break;
+            case 2: Expect(Visible("blueprint"),TEXT("copy hover after reload")); Shot(TEXT("CopyTip")); break;
+            case 3: Click("stash"); break;
+            case 4: Click("card",0,true); break;
+            case 5: Expect(bStash && Visible("reverse_amp"),TEXT("storage hover")); Shot(TEXT("StashTip")); break;
+            case 6: Click("bag"); break;
+            case 7: ClickAt({825,870},true); break;
+            case 8: Expect(Visible("gear_2"),TEXT("reverse gear")); Shot(TEXT("GearTip")); break;
+            case 9: Expect(Visit(ESlatroMapNodeType::Shop),TEXT("shop")); break;
+            case 10: Click("buy",4,true); break;
+            case 11: Expect(Visible(G.Offers[4]) && !G.Sold(4),TEXT("shop right edge with no purchase")); Shot(TEXT("ShopTip")); break;
+            case 12: Expect(Visit(ESlatroMapNodeType::Event),TEXT("event")); break;
+            case 13: ClickAt({880,715},true); break;
+            case 14:
+                Expect(Hint.bVisible && Hint.Context.ToString().StartsWith(TEXT("event_")),TEXT("facility concepts"));
+                Shot(TEXT("EventTip")); break;
+            case 15: Click("keywords");break;
+            case 16:
+                Expect(Modal=="keywords",TEXT("book from hub"));
+                // Context jumps can land on any page. Reset the list before testing Next.
+                Click("clearquery");break;
+            case 17: Expect(BookPage==0,TEXT("first page")); Click("bookpage",1); break;
+            case 18: Expect(BookPage==1,TEXT("page navigation")); Click("close");break;
+            case 19:
+                Expect(Modal.IsNone() && G.Phase==Phase::Event,TEXT("same screen after reading"));
+                Click("keywords");break;
+            default:
+            {
+                // Exercise the actual cabinet layout, once per entry and cartridge.
+                // Only the isolated QA profile is used and no fixture edits are saved.
+                const int32 I=SessionStep-21;
+                SessionNext=Clock;
+                if (Matches.IsValidIndex(I))
+                {
+                    BookEntry=Matches[I];
+                    BookPage=I/SlatroKeywords::PageSize;
+                    break;
+                }
+                const int32 Card=I-Matches.Num();
+                if (Card==0)
+                {
+                    CloseBook();
+                    Selected=G.ActiveBag[0].InstanceUid;
+                    Modal="card";
+                    Mouse=FVector2f(-100,-100);
+                }
+                const auto Items=G.Jokers->GetRowNames();
+                if (Items.IsValidIndex(Card))
+                {
+                    auto& A=G.ActiveBag[0].Abilities[0];
+                    A=G.CreateJokerInstance(Items[Card]).Abilities[0];
+                    A.Level=10;
+                    InspectedCard.Invalidate();
+                    break;
+                }
+                Expect(Card==146 && Matches.Num()==G.Keywords->GetRowMap().Num(),TEXT("all glossary and level 10 card panels"));
+                ResetSelection();
+                SessionNext=Clock+.36f;
+                Finish();
+                break;
+            }
+            }
+            return;
+        }
+        switch (SessionStep++)
+        {
+        case 0: if (G.bHasSlot) G.DeleteRun(); break;
+        case 1: Click("play");break;
+        case 2: ClickAt({1100,410},true);break;
+        case 3:
+            UE_LOG(LogTemp,Display,TEXT("SLATRO map pointer %s, context %s, hover %.3f"),*Mouse.ToString(),
+                *Hint.Context.ToString(),FPlatformTime::Seconds()-Hint.Started);
+            Expect(Hint.bVisible && Hint.Context.ToString().StartsWith(TEXT("boss_")),TEXT("map boss concepts"));
+            Shot(TEXT("BossTip"));break;
+        case 4: Click("node");break;
+        case 5:
+            for (FName Id:{"blueprint","heat_amp","power_chip","gear_master","reverse_amp"}) G.AddCard(Id);
+            G.ActiveBag[1].Abilities.Add(G.CreateJokerInstance("transmission").Abilities[0]);
+            G.Gears.Links[0].Kind=ESlatroGear::Reverse;
+            ++G.Gears.Earned[int32(ESlatroGear::Reverse)];
+            G.Energy.Heat=42;
+            G.Energy.Power=18;
+            G.SaveRun();
+            break;
+        case 6: Click("card",1,true); break;
+        case 7:
+            Expect(Visible("heat_amp") && !Drag.Active(),TEXT("delayed tooltip and bounds"));
+            Shot(TEXT("FusedTip")); break;
+        case 8: ClickAt(FVector2f(Hint.Bounds.GetCenter()),true); break;
+        case 9: Expect(Visible("heat_amp"),TEXT("mouse can reach the tooltip")); ClickAt({1820,1000},true); break;
+        case 10: Expect(!Hint.bVisible,TEXT("hover exit")); Click("card",1);break;
+        case 11: Expect(Modal=="card" && Inspected=="heat",TEXT("multi circuit detail")); Shot(TEXT("CardHeat")); break;
+        case 12: ClickAt({760,430},true); break;
+        case 13: Expect(Inspected=="factor",TEXT("term hover"));Click("keywords"); break;
+        case 14:
+            Expect(Modal=="keywords" && KeywordSearch && KeywordSearch->Field && BookEntry=="factor",TEXT("context jump"));
+            if (KeywordSearch && KeywordSearch->Field)
+            {
+                const auto& Geo=KeywordSearch->Field->GetCachedGeometry();
+                UE_LOG(LogTemp,Display,TEXT("SLATRO search region %s size %s"),*Geo.GetAbsolutePosition().ToString(),*Geo.GetAbsoluteSize().ToString());
+            }
+            Shot(TEXT("Book")); break;
+        case 15: ClickAt({296,219}); break;
+        case 16:
+            Expect(KeywordSearch->Field->HasKeyboardFocus(),TEXT("native search hit test"));
+            for (TCHAR Ch:FString(TEXT("HEAT"))) App.ProcessKeyCharEvent(FCharacterEvent(Ch,FModifierKeysState(),0,false));
+            break;
+        case 17:
+            Expect(Query.Equals(TEXT("heat"),ESearchCase::IgnoreCase) && BookEntry=="heat",TEXT("English input"));
+            Shot(TEXT("HeatSearch")); break;
+        case 18: Click("related",0); break;
+        case 19:
+            Expect(Query.IsEmpty() && BookEntry=="overheat",TEXT("related jump beyond filter"));
+            Click("filter",1);break;
+        case 20:
+            KeywordSearch->Field->SetText(FText::FromString(TEXT("역회전"))); break;
+        case 21:
+            Expect(Filter==1 && BookEntry=="reverse" && Matches.Num()==1,TEXT("Korean query and category"));
+            Shot(TEXT("ReverseSearch")); break;
+        case 22: Click("filter",2);break;
+        case 23: Expect(Matches.IsEmpty() && BookEntry.IsNone(),TEXT("empty result"));Click("clearquery");break;
+        case 24: Expect(!Filter && Matches.Num()==G.Keywords->GetRowMap().Num(),TEXT("clear query"));Click("entry",2);break;
+        case 25:
+            Expect(BookEntry==Matches[2],TEXT("index choice"));
+            ClickAt({1390,485},false,true); Expect(Modal=="keywords",TEXT("right click inert"));
+            Click("close"); break;
+        case 26:
+            Expect(Modal=="card" && Inspected=="factor" && G.RunSpins==0,TEXT("return to selection")); Click("close");break;
+        case 27: Click("card",2,true);break;
+        case 28:
+            Expect(Visible("power_chip") && G.CircuitPreview(G.ActiveBag[2].Abilities[0],2).Contains(TEXT("+270 ")),TEXT("preview after reading"));
+            Shot(TEXT("PowerTip"));break;
+        case 29: ClickAt({195,858},true);break;
+        case 30:
+            Expect(Visible("hud_power") && G.Energy.Heat==42 && G.Energy.Power==18 && G.RunSpins==0,
+                TEXT("read-only resources and gameplay"));
+            Shot(TEXT("EnergyTip")); break;
+        case 31: Click("keywords"); break;
+        case 32: Expect(BookEntry=="power",TEXT("HUD to guide")); ClickAt({296,219});break;
+        case 33:
+        {
+            FKeyEvent Escape(EKeys::Escape,FModifierKeysState(),0,false,0,0);
+            App.ProcessKeyDownEvent(Escape);
+            App.ProcessKeyUpEvent(Escape);
+            break;
+        }
+        case 34: Expect(Modal.IsNone() && G.RunSpins==0,TEXT("Escape releases focused search only"));break;
+        default: Finish();break;
+        }
+        return;
+    }
     if (SessionMode=="DragWrite" || SessionMode=="DragRead" || SessionMode=="StashWrite" || SessionMode=="StashRead")
     {
         if (SessionErrors) {Finish();return;}
@@ -878,7 +1053,7 @@ void USlatroHUDWidget::TestSession()
                 Send(Center(3)+FVector2f(-58,46),Input::Move);
                 Send(Center(3),Input::RightDown); Send(Center(3),Input::RightUp);
                 Expect(bStash && Drag.Target.Index==3 && Drag.Session==ProofDragSession && HasMouseCapture() &&
-                    Modal.IsNone(),TEXT("right-click keeps capture and target"));
+                    !Hint.bVisible && Modal.IsNone(),TEXT("right-click keeps capture and target without tooltips"));
                 Shot(TEXT("StashPreview"));break;
             case 7:
                 Send(Center(3),Input::Up);

@@ -1,0 +1,215 @@
+---,Terms,Hook,Preview
+classic,mult score,onEnd,None
+cherry_pop,mult face,onSymbol,None
+golden_bell,chips face,onSymbol,None
+lucky_seven,factor face,onSymbol,None
+diamond_cut,chips money face,onSymbol,None
+clover_luck,chips mult face,onSymbol,None
+nudge_master,nudge mult round,onEnd,None
+miser,nudge chips,onEnd,None
+last_stand,remaining factor,onEnd,None
+pair_boost,hand mult,onEnd,None
+triple_crown,hand factor,onEnd,None
+golden_touch,money chips,onEnd,None
+center_amp,retrigger reel,special,None
+rainbow,mult line,onEnd,None
+high_roller,factor score,onEnd,None
+spin_addict,score round mult,onEnd,None
+blueprint,copy adjacent circuit,isBlueprint,blueprint
+chain_reactor,retrigger face,special,None
+compound_wizard,growth factor score,onEnd,None
+neon_overdrive,factor circuit,onEnd,None
+midas_touch,gold factor,onSymbol,None
+all_in_jackpot,jackpot factor money,onEnd,None
+glass_alchemist,glass factor,onSymbol,None
+symmetry_mirror,line mult,onEnd,None
+stash_hoarder,stash chips mult,onEnd,None
+fusion_reactor,fusion factor,onEnd,None
+curse_eater,curse factor,onEnd,None
+debt_collector,money factor,onEnd,None
+crown_tax,chips money face,onSymbol,None
+lemon_battery,mult face,onSymbol,None
+flush_painter,hand factor,onEnd,None
+edge_sniper,reel chips,onEnd,None
+minimalist,circuit factor,onEnd,None
+first_strike,score chips mult,onEnd,None
+foil_smith,foil multi face,onSymbol,None
+vampire_reel,slot growth factor,onEnd,None
+cherry_chip,chips face,onSymbol,None
+lemon_zest,chips face,onSymbol,None
+bell_chime,mult face,onSymbol,None
+clover_coin,money chips face,onSymbol,None
+diamond_spark,mult face,onSymbol,None
+crown_glow,mult face,onSymbol,None
+seven_chip,chips face,onSymbol,None
+chip_starter,chips score,onEnd,None
+high_card_aid,hand chips mult,onEnd,None
+one_pair_chip,hand chips,onEnd,None
+two_pair_plus,hand chips mult,onEnd,None
+triple_chip,hand chips,onEnd,None
+flush_chip,hand chips mult,onEnd,None
+red_power,chips mult face,onSymbol,None
+yellow_power,chips mult face,onSymbol,None
+left_anchor,reel chips,onEnd,None
+mid_core,reel mult,onEnd,None
+piggy_bank,blind money,onBlindClear,None
+nudge_chip,nudge chips round,onEnd,None
+spare_spin,remaining chips mult,onEnd,None
+neighbor_match,adjacent mult line,onEnd,None
+odd_reels,scored chips mult,onEnd,None
+even_reels,scored chips mult,onEnd,None
+foil_collector,slot chips reel,onEnd,None
+cherry_jam,line chips mult,onEnd,None
+cool_circuit,chips mult face,onSymbol,None
+fullhouse_amp,hand chips mult,onEnd,None
+reel_trimmer,reel workshop chips mult,onEnd,None
+ticket_broker,ticket chips mult,onEnd,None
+voucher_chip,voucher chips mult,onEnd,None
+interest_coil,money blind interest,onBlindClear,None
+combo_scholar,hand chips mult,onEnd,None
+streak_capacitor,hand round chips mult,onEnd,None
+boss_hunter,elite boss chips mult,onEnd,None
+left_retrigger,retrigger reel,special,None
+right_retrigger,retrigger reel,special,None
+cherry_xmult,line factor,onEnd,None
+lemon_xmult,line factor,onEnd,None
+bell_resonance,factor face,onSymbol,None
+clover_xmult,factor face,onSymbol,None
+diamond_prism,factor face,onSymbol,None
+crown_monarch,factor face,onSymbol,None
+twopair_xmult,hand factor,onEnd,None
+fullhouse_xmult,hand factor,onEnd,None
+nudge_overdrive,nudge spin factor,onEnd,None
+no_nudge_zen,nudge spin factor,onEnd,None
+rich_multiplier,money factor,onEnd,None
+poly_conductor,poly holo factor,onSymbol,None
+foil_overclock,slot line factor,onEnd,None
+stash_reactor,stash factor,onEnd,None
+first_xmult,score round factor,onEnd,None
+symmetry_xmult,reel line factor,onEnd,None
+rainbow_xmult,line factor,onEnd,None
+elite_slayer,elite boss factor,onEnd,None
+dual_motor,spin round,BlindStarted,None
+turbo_motor,jackpot remaining,ScoreEnded,None
+fine_control,nudge round,BlindStarted,None
+solo_drive,reroll reel spin,control,None
+hold_control,hold spin reel,control,None
+auto_lube,nudge round,NudgeUsed,None
+inertia_motor,nudge chips,onEnd,inertia_motor
+backup_drive,remaining nudge,SpinEnded,None
+gear_master,link scored factor,onEnd,gear_master
+resonance_amp,resonance retrigger link,read,None
+transmission,link chips,onEnd,transmission
+gear_dynamo,link generation power,GearLinked,None
+fine_clutch,clutch link,control,None
+chain_drive,link jackpot nudge,ScoreEnded,None
+reverse_amp,reverse link mult,onEnd,reverse_amp
+island_circuit,scored link chips,onEnd,None
+reverse_cpu,direction backwards,onEnd,None
+parallel_cpu,aux line score,read,None
+upper_sensor,line score,onEnd,None
+lower_sensor,line score,onEnd,None
+variable_bus,line reel,onEnd,None
+center_focus,base reel,onSymbol,None
+dual_reader,base face retrigger,read,None
+forecast_sensor,luck spin,BeforeSpin,None
+memory_core,restore face,control,None
+symbol_copier,clone adjacent,control,None
+wild_amp,wild face factor,onSymbol,None
+conversion_dynamo,wild generation power,SymbolCommitted,None
+record_circuit,hand mult round,onEnd,None
+adaptive_memory,growth hand chips,onEnd,None
+enhance_copier,clone slot adjacent,control,None
+full_restore,restore line round,control,None
+micro_gen,power generation spin,SpinEnded,None
+reel_gen,scored power generation,ScoreStarted,None
+nudge_gen,nudge generation power,NudgeUsed,None
+jackpot_gen,jackpot power generation,ScoreStarted,None
+power_bank,bank power,BlindEnded,power_bank
+super_bank,bank power,onEnd,super_bank
+power_amp,power mult,onEnd,power_amp
+power_chip,power chips,onEnd,power_chip
+electric_motor,spend remaining power,ScoreStarted,None
+electric_control,spend nudge power,ScoreStarted,None
+discharge,discharge power factor,onEnd,discharge
+compound_plant,spend growth generation,SpinEnded,None
+heat_gen,heat score overheat,ScoreStarted,None
+friction_gear,link heat,GearLinked,None
+overvoltage,spend heat power,PowerConsumed,None
+heat_amp,heat factor,onEnd,heat_amp
+thermo_gen,heat generation power,ScoreStarted,None
+cooling_fan,cool heat chips,onEnd,None
+cooling_turbine,cool generation power,HeatConsumed,None
+overclock,overclock heat retrigger,read,None
+runaway,heat face factor,onSymbol,None
+heat_bank,heat_bank heat,BlindEnded,heat_bank
+immortal_engine,heat_spend growth factor,onEnd,None
+critical_mass,heat_spend heat factor,onEnd,None
+event_fusion_forge,fusion circuit,context,None
+event_upgrade_altar,upgrade circuit,context,None
+event_gambler_anvil,upgrade curse,context,None
+event_dismantle_bench,hand ticket,context,None
+event_black_market,curse money,context,None
+event_overclock_bench,slot wild,context,None
+event_scrap_salvage,ticket money,context,None
+event_gear_forge,link sync,context,None
+event_special_mod,slot wild,context,None
+event_power_plant,power upgrade,context,None
+event_hot_foundry,heat fusion,context,None
+event_copy_factory,clone slot,context,None
+event_circuit_lab,circuit,context,None
+event_reverse_lab,circuit fusion,context,None
+event_reel_expand,reel workshop,context,None
+event_reel_compress,reel workshop,context,None
+event_transmutation,convert reel,context,None
+event_machine_forge,fusion circuit,context,None
+event_tech_supply,circuit,context,None
+boss_heavy_lever,nudge,context,None
+boss_no_cherry,face,context,None
+boss_less_spin,remaining,context,None
+boss_tax_man,money score,context,None
+boss_edge_lock,scored,context,None
+boss_overheat,mult overheat,context,None
+boss_static_noise,scored,context,None
+boss_high_voltage,circuit copy,context,None
+boss_locked_reel,nudge link,context,None
+boss_magnet,link sync,context,None
+boss_mirror,backwards direction,context,None
+boss_generator,nudge power,context,None
+boss_furnace,heat mult,context,None
+boss_clock,reel hold,context,None
+boss_echo,restore face,context,None
+boss_mutator,convert wild,context,None
+boss_switch,line,context,None
+boss_clutch,clutch link,context,None
+boss_resonance,hand factor,context,None
+boss_chameleon,scored,context,None
+boss_overdrive,boss mult,context,None
+gear_0,link,context,None
+gear_1,sync link,context,None
+gear_2,reverse link,context,None
+gear_3,accelerate link,context,None
+gear_4,reduce link,context,None
+gear_5,clutch link,context,None
+gear_6,replica link,context,None
+gear_7,generator power,context,None
+gear_8,resonance retrigger,context,None
+slot_plain,slot,context,None
+slot_foil,foil,context,None
+slot_mult,multi,context,None
+slot_glass,glass,context,None
+slot_gold,gold,context,None
+slot_poly,poly,context,None
+slot_holo,holo,context,None
+hud_run,ante run,context,None
+hud_shop,shop money,context,None
+hud_route,event ante,context,None
+hud_goal,blind overkill interest,context,None
+hud_score,score rapid,context,None
+hud_power,power heat,context,None
+hud_hand,hand score,context,None
+hud_stash,stash circuit,context,None
+hud_wild,wild convert,context,None
+hud_combo,hand upgrade,context,None
+hud_nudge,nudge link,context,None
+hud_luck,luck spin,context,None

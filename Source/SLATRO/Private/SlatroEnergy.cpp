@@ -11,10 +11,6 @@ namespace SlatroEnergy
         return Amount>MAX_int64/Count?MAX_int64:Amount*Count;
     }
     int64 Sum(int64 A,int64 B) {return A>MAX_int64-B?MAX_int64:A+B;}
-    int64 Keep(int64 Amount,int32 Percent)
-    {
-        return (Amount/100)*Percent+(Amount%100)*Percent/100;
-    }
     struct FGroup
     {
         FSlatroTrigger First;
@@ -133,8 +129,8 @@ void USlatroGameSubsystem::RouteEnergy(const FSlatroMachineEvent& E)
             if (S.Id=="power_bank") Electric=FMath::Max(Electric,Fraction);
             if (S.Id=="heat_bank") Thermal=FMath::Max(Thermal,Fraction);
         }
-        Energy.Power=E.bWon?Keep(Energy.Power,Electric):0;
-        Energy.Heat=E.bWon?Keep(Energy.Heat,Thermal):0;
+        Energy.Power=E.bWon?FSlatroEnergy::Keep(Energy.Power,Electric):0;
+        Energy.Heat=E.bWon?FSlatroEnergy::Keep(Energy.Heat,Thermal):0;
         Energy.ResetFlow();
         return;
     }

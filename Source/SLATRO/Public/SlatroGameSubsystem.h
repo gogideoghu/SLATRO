@@ -100,6 +100,16 @@ public:
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> Blinds;
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UDataTable> EventStations;
     UPROPERTY() TObjectPtr<UDataTable> EventOdds;
+    UPROPERTY() TObjectPtr<UDataTable> Keywords;
+    UPROPERTY() TObjectPtr<UDataTable> KeywordLinks;
+    const FSlatroKeywordRow* Keyword(FName Id) const;
+    TArray<FName> TermsFor(FName Context) const;
+    TArray<FName> SearchTerms(const FString& Query,int32 Category=0) const;
+    bool ValidateKeywords() const;
+    FString KeywordValue(FName Metric) const;
+    FString CircuitPreview(const FJokerAbilityInstance& Ability,int32 Slot=INDEX_NONE) const;
+    double ResourceEffect(FName Id,int32 Level,int64 Amount) const;
+    bool ConnectedReel(int32 Reel) const;
     TArray<FSlatroStationStock> StationStock;
     bool bLegacyGear=false;
     bool Facility(FName Id) const;
