@@ -172,6 +172,7 @@ void USlatroHUDWidget::NativeConstruct()
     FX=GetGameInstance()->GetSubsystem<USlatroAudioFXSubsystem>();
     FX->LoadEffects();
     Game->OnScoringStepTriggered.AddUniqueDynamic(this,&USlatroHUDWidget::Scored);
+    Game->OnScorePaid.AddUniqueDynamic(this,&USlatroHUDWidget::Paid);
     Game->OnMachineOverload.AddUniqueDynamic(this,&USlatroHUDWidget::Overloaded);
     Game->OnLethalSpinFire.AddUniqueDynamic(this,&USlatroHUDWidget::Fire);
     Game->OnFusion.AddUniqueDynamic(this,&USlatroHUDWidget::Fused);
@@ -228,6 +229,7 @@ void USlatroHUDWidget::ResetSelection()
 
 void USlatroHUDWidget::PhaseChanged(EPlay Phase)
 {
+    ScorePops.Reset();
     ResetSelection();
     bStash=bEvents=false;
     WildPulseReel=INDEX_NONE;
@@ -250,6 +252,7 @@ void USlatroHUDWidget::PhaseChanged(EPlay Phase)
 
 void USlatroHUDWidget::Scored(FScoringStep Step)
 {
+    ScorePops.Step(*Game,Step,Clock,bReducedMotion);
 #if !UE_BUILD_SHIPPING
     if (Step.JokerIndex>=0) ++CheckJokerEvents;
 #endif
@@ -261,8 +264,13 @@ void USlatroHUDWidget::Scored(FScoringStep Step)
     Spark=1;
     StartParticles(0);
 }
+void USlatroHUDWidget::Paid()
+{
+    ScorePops.Finish(*Game,Clock,bReducedMotion);
+}
 void USlatroHUDWidget::Overloaded()
 {
+    ScorePops.Reset();
     OverloadStart=Clock;
     FX->TriggerCameraShake(4);
     FX->Play(Sfx::FusionForge,.33f);
@@ -305,6 +313,7 @@ void USlatroHUDWidget::NativeTick(const FGeometry& Geometry,float Delta)
     }
     const float Before=Clock;
     Clock+=Delta;
+    ScorePops.Expire(Clock);
     if (bFontProof)
     {
         // Same no-save visual check in the editor and the packaged game.

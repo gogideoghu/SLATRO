@@ -4,6 +4,7 @@
 #include "Blueprint/UserWidget.h"
 #include "GameFramework/GameModeBase.h"
 #include "SlatroGameSubsystem.h"
+#include "SlatroScorePops.h"
 #include "SlatroHUDWidget.generated.h"
 
 class USlatroHUDWidget;
@@ -194,6 +195,7 @@ public:
     float SeatPhase() const;
     void SeatCartridge(FGuid Id);
     float Clock=0, Shake=0, Flame=0, Fusion=0, Spark=0;
+    FSlatroScorePops ScorePops;
     int32 JokerSoundIndex=0;
     ESlatroGamePhase LastPhase=ESlatroGamePhase::Ready;
     static float CabinetScale(FVector2f S)
@@ -252,6 +254,7 @@ public:
     UFUNCTION() void Fire();
     UFUNCTION() void Fused();
     UFUNCTION() void Scored(FScoringStep Step);
+    UFUNCTION() void Paid();
 #if !UE_BUILD_SHIPPING
     void CheckPlay();
     void CheckMotion();

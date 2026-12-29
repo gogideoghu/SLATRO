@@ -642,6 +642,36 @@ void USlatroHUDWidget::TestSession()
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(Name+TEXT(".png")),true,false);
         UE_LOG(LogTemp,Display,TEXT("SLATRO SNAP %s | phase %d, gold %d, score %.17g, hits %d"),*Name,int(Game->Phase),Game->Gold,Game->RoundScore,Hits.Num());
     };
+    if (SessionMode=="PopProof" && G.Phase==Phase::Scoring)
+    {
+        SessionNext=Clock;
+        const auto& Live=ScorePops.Live;
+        using K=FSlatroScorePops::EKind;
+        const int32 Spin=G.RunSpins;
+        if (SessionStep==3 && Live.ContainsByPredicate([&](const auto& P)
+            {return P.Kind==K::Chips && P.Reel==0 && P.Amount==42. && Clock-P.Born>.05f;}))
+        {
+            Expect(Live.Last().bStill==(Spin==4),TEXT("motion setting applied"));
+            Shot(FString::Printf(TEXT("PopReel%d"),Spin));
+            SessionStep=Spin==1?4:5;
+        }
+        if (SessionStep==4 && Live.ContainsByPredicate([&](const auto& P)
+            {return P.Kind==K::Multiply && P.Card==3 && FMath::IsNearlyEqual(P.Amount,1.85) && Clock-P.Born>.06f;}))
+        {
+            Shot(TEXT("PopFactor"));
+            ++SessionStep;
+        }
+        if (G.bScoreCommitted && SessionStep==5)
+        {
+            const bool Large=Spin==5;
+            if (!Large && Live.Num()==1 && Clock-Live[0].Born<.06f) return;
+            Expect((Large?Live.IsEmpty():Live.Num()==1 && Live[0].Kind==K::Score && Live[0].Amount==G.LastGain)
+                && !G.Settle() && !Drag.Active(),TEXT("one final gain or silent large result"));
+            Shot(FString::Printf(TEXT("PopTotal%d"),Spin));
+            ++SessionStep;
+        }
+        return;
+    }
     if (Campaign && G.Phase==Phase::Scoring)
     {
         if (G.ShownJokers>0 && !G.bScoreCommitted)
@@ -658,7 +688,7 @@ void USlatroHUDWidget::TestSession()
         }
         if (SessionStep==8 && G.bOverloading && Clock-OverloadStart>.14f)
         {
-            Expect(G.ShownJokers==100 && JokerSoundIndex==100 && G.FastJokers==215 &&
+            Expect(G.ShownJokers==100 && JokerSoundIndex==100 && G.FastJokers==215 && ScorePops.Live.IsEmpty() &&
                 !G.RoundScore && !G.Settle(),TEXT("exact 101st transition and no tail requests"));
             Shot(TEXT("RapidOverload"));
             SessionStep=9;
@@ -734,6 +764,44 @@ void USlatroHUDWidget::TestSession()
         }
         return false;
     };
+    if (SessionMode=="PopProof")
+    {
+        switch (SessionStep++)
+        {
+        case 0:
+            G.BeginRun();
+            for (FName Id:{"lemon_battery","classic","first_strike","lemon_xmult"}) G.AddCard(Id);
+            G.EnterNode(0);
+            G.SpinsLeft=6;
+            G.TargetScore=1.e9;
+            for (int32 R=0;R<5;++R) for (auto& Cell:G.ReelStrips[R])
+            {
+                Cell.SymbolId="lemon";
+                if (R<3) Cell.EnhancementId=R==0?"foil":R==1?"holo":"poly";
+            }
+            G.OnStateChanged.Broadcast();
+            break;
+        case 1:
+            G.Speed=G.RunSpins==1?2.f:G.RunSpins==2 || G.RunSpins==4?4.f:1.f;
+            bReducedMotion=G.RunSpins==3;
+            if (G.RunSpins==4) G.ExtraChips=10000;
+            Click("lever"); break;
+        case 2:
+            Expect(G.Phase==Phase::Nudging && ScorePops.Live.IsEmpty(),TEXT("preview has no payouts"));
+            Click("settle");
+            SessionNext=Clock;
+            break;
+        case 6:
+            Expect(ScorePops.Live.IsEmpty() && G.RunSpins==G.ScoredSpinsThisRound &&
+                G.LastGain==(G.RunSpins==1?40077:G.RunSpins==5?1215968:31968),
+                TEXT("chip, +mult, factor, gain and expiry"));
+            if (G.RunSpins<5 && !SessionErrors) SessionStep=1;
+            else Finish();
+            break;
+        default: Expect(false,TEXT("missed score cue"));Finish();break;
+        }
+        return;
+    }
     if (SessionMode=="KeywordsWrite" || SessionMode=="KeywordsRead")
     {
         if (SessionErrors) { Finish(); return; }

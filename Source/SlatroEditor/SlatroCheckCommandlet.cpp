@@ -1,5 +1,6 @@
 #include "SlatroCheckCommandlet.h"
 #include "SlatroKeywords.h"
+#include "SlatroScorePops.h"
 #include "SlatroGameSubsystem.h"
 #include "SlatroRunSaveGame.h"
 #include "Kismet/GameplayStatics.h"
@@ -466,6 +467,91 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
     G.ContinueRun(); G.ContinueRun(); Test(G.Ante==4 && G.TargetScore==125000 && G.BlindReward==7,TEXT("endless entry"));
     G.StartNewRun(); G.EnterNode(0); G.SpinsLeft=0; G.FinishScore();
     Test(G.Phase==P::GameOver && G.Records.Attempts.FindRef(0)==2 && G.Records.Wins.FindRef(0)==1,TEXT("blind statistics"));
+    // Exercise the same read-only feed as the Slate HUD, including repeated
+    // delivery, without asking a viewport or a timer to synthesize a gain.
+    {
+        using Pops=FSlatroScorePops;
+        using K=Pops::EKind;
+        auto& Sim=*NewObject<USlatroGameSubsystem>(Instance);
+        Sim.bNoSave=true;
+        Sim.Phase=P::Scoring;
+        Sim.Queue.AddDefaulted(2);
+        Sim.Cursor=2;
+        auto& Hit=Sim.Queue[1];
+        Pops Feed;
+        auto Sample=[&](double Value,bool Still=false)
+        {
+            Feed.Reset();
+            Hit=FScoringStep{};
+            Hit.Chips=Value;
+            Feed.Step(Sim,Hit,0,Still);
+        };
+        for (double Value:{0.,-1.,999999.,1000000.,1000001.,1.e25})
+        {
+            const int32 Visible=Value==999999.?1:0;
+            Sample(Value);
+            Test(Feed.Live.Num()==Visible,TEXT("single chip delta threshold"));
+            Sim.LastGain=Value;
+            Feed.Finish(Sim,0,false);
+            Test(Feed.Live.Num()==Visible && Sim.LastGain==Value,TEXT("final gain threshold does not cap score"));
+            Feed.Expire(1.f);
+            Feed.Finish(Sim,1.f,false);
+            Test(Feed.Live.IsEmpty(),TEXT("no second payment effect"));
+        }
+        float Previous=0.f;
+        for (double Amount:{1.,12.,42.,500.,50000.})
+        {
+            Sample(Amount);
+            if (Feed.Live.Num()!=1) {Test(false,TEXT("missing positive amount"));continue;}
+            const auto Pose=Feed.Live[0].Pose(.17f*Pops::Lifetime);
+            Test(Pose.Scale>=Previous && Pose.Scale<=Pops::PeakScale && Pose.Alpha<=Pops::MaxOpacity &&
+                Pose.Lift>0.f && Pose.Lift<=Pops::Rise,TEXT("bounded nondecreasing emphasis"));
+            Previous=Pose.Scale;
+        }
+        for (float Rate:{1.f,2.f,4.f})
+        {
+            Sim.Speed=Rate;
+            Sample(25.,true);
+            if (!Feed.Live.Num()) {Test(false,TEXT("missing reduced motion number"));continue;}
+            const auto& Pop=Feed.Live[0];
+            const auto Pose=Pop.Pose(.1f);
+            Test(Pose.Scale==1.f && !Pose.Lift && FMath::IsNearlyEqual(Pop.Duration,Pops::Lifetime/FMath::Sqrt(Rate)) &&
+                Pop.Pose(Pop.Duration).Alpha==0.f,TEXT("speed and stationary reduced motion"));
+            Feed.Expire(Pop.Duration);
+            Feed.Step(Sim,Hit,2.f,false);
+            Test(Feed.Live.IsEmpty(),TEXT("expired cursor does not replay"));
+        }
+        Feed.Reset();
+        Sim.Cursor=1;
+        Feed.Step(Sim,Sim.Queue[0],0,false);
+        Test(Feed.Live.IsEmpty(),TEXT("hand preview suppressed"));
+        for (int32 I=0;I<5;++I)
+        {
+            FScoringStep Next;
+            Next.Reel=I;
+            Next.Chips=10.*(I+1);
+            if (I==0) Sim.Queue[1]=Next;
+            else Sim.Queue.Add(Next);
+            ++Sim.Cursor;
+            Feed.Step(Sim,Next,0,false);
+        }
+        Test(Feed.Live.Num()==Pops::Capacity && Feed.Live.Last().Reel==4,TEXT("bounded live set keeps newest reel"));
+        Feed.Reset();
+        FScoringStep Conversion;
+        Conversion.bRebase=true;
+        Conversion.Chips=301;
+        Conversion.Mult=3;
+        Sim.Cursor=Sim.Queue.Add(Conversion)+1;
+        Feed.Step(Sim,Conversion,0,false);
+        Test(Feed.Live.IsEmpty(),TEXT("line total is not an additive gain"));
+        Conversion.bRebase=false;
+        Conversion.Mult=5;
+        Conversion.AppliedFactor=1.65;
+        Sim.Cursor=Sim.Queue.Add(Conversion)+1;
+        Feed.Step(Sim,Conversion,0,false);
+        Test(Feed.Live.Num()==1 && Feed.Live[0].Kind==K::Multiply && Feed.Live[0].Amount==1.65,
+            TEXT("operator retained before rounding"));
+    }
     // Compare actual playback with a full replay of every precomputed step.
     auto CheckPlayback=[&](int32 CountExpected,int64 ScoreExpected)
     {
@@ -473,6 +559,8 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         const auto Reference=G.Queue;
         const auto& Final=Reference.Last();
         int32 Events=0,Flashes=0,Visible=0,Frames=0;
+        FSlatroScorePops Feed;
+        int32 PopEvents=0;
         int32 StopAt=Reference.Num();
         for(int32 I=0;I<Reference.Num();++I)
             if(Reference[I].JokerIndex>=0 && ++Events==101) StopAt=I;
@@ -486,6 +574,7 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
             G.AdvanceScore();
             if(G.bOverloading)
             {
+                Feed.Reset();
                 ++Flashes;
                 Test(!Fast && Index==StopAt && Index==G.Cursor && G.ShownJokers==100,TEXT("exact transition boundary"));
                 continue;
@@ -495,6 +584,15 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
             Test(G.Cursor==Index+1 && G.Display.Caption==Ref.Caption && G.Display.JokerIndex==Ref.JokerIndex &&
                  G.Display.Chips==Ref.Chips && G.Display.Mult==Ref.Mult && G.Gold==Ref.Money,TEXT("ordered replay prefix"));
             Visible+=Ref.JokerIndex>=0;
+            Feed.Step(G,G.Display,Frames*.01f,false);
+            if (Ref.JokerIndex>=0 && Feed.Live.Num() && Feed.Live.Last().Born==Frames*.01f)
+                ++PopEvents;
+        }
+        Feed.Finish(G,Frames*.01f,false);
+        if (CountExpected>=99)
+        {
+            Test(PopEvents==FMath::Min(CountExpected,G.JokerAnimationLimit),TEXT("numeric popup boundary"));
+            Test(Events>100?Feed.Live.IsEmpty():Feed.Live.Num()==1,TEXT("fast tail stays silent"));
         }
         Test(Events==CountExpected && FullScore==ScoreExpected,TEXT("independent score expectation"));
         Test(G.Cursor==Reference.Num() && G.RoundScore==Before+FullScore && G.LastGain==FullScore &&

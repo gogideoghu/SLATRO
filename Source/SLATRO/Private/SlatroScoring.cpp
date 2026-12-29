@@ -156,12 +156,20 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
     const double L=EffectiveLevel(A.Level);
     const double V=D.Value*L;
     auto Round=[](double X){return DecimalRound(X,100.);};
+    // Preserve the actual operator before rounding. Inferring it from successive
+    // totals would turn e.g. 3 × 1.65 → 5 into a misleading ×1.67.
+    auto Multiply=[&](double Factor)
+    {
+        S.AppliedFactor*=Factor;
+        S.Mult=Product(S.Mult,Factor);
+    };
     auto Amplify=[&](int32 Count=1)
     {
         if (Count<=0) return;
         // Multiply by whole percentage points before rounding to tenths.
         // 3 x 1.65 would otherwise round down because its product is just below 4.95.
         const double Percent=100.+FMath::RoundToDouble(V*Count*100.);
+        S.AppliedFactor=Percent/100.;
         S.Mult=S.Mult<4503599627370496./Percent
             ? FMath::RoundToDouble(S.Mult*Percent/10.)/10.
             : DecimalRound(Product(S.Mult,Percent/100.),10.);
@@ -170,17 +178,17 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
     {
         const FName Sym=Face->SymbolId;
         const FName Enh=Face->EnhancementId;
-        if (Id=="runaway" && Energy.Peak>=50) S.Mult=Product(S.Mult,Round(1.+V));
+        if (Id=="runaway" && Energy.Peak>=50) Multiply(Round(1.+V));
         else if (Id=="center_focus" && C.Reading==2) S.Chips+=Symbol(Sym).BaseChips*V;
         else if (Id=="wild_amp" && Face->bWild && !ReadRow(C.Reading) && WildSelections.Contains(WildKey(C.Reading)))
-            S.Mult=Product(S.Mult,Round(1.+V));
-        else if (Id=="midas_touch" && Enh=="gold") { S.Mult=Product(S.Mult,Round(1.0+V)); S.Money+=int32(D.Extra); }
-        else if (Id=="glass_alchemist" && Enh=="glass") S.Mult=Product(S.Mult,1.0+Round(V));
+            Multiply(Round(1.+V));
+        else if (Id=="midas_touch" && Enh=="gold") { Multiply(Round(1.0+V)); S.Money+=int32(D.Extra); }
+        else if (Id=="glass_alchemist" && Enh=="glass") Multiply(1.0+Round(V));
         else if (Id=="foil_smith" && (Enh=="foil" || Enh=="mult")) { S.Chips+=V; S.Mult+=D.Extra*L; }
         else if (Id=="poly_conductor" && (Enh=="poly" || Enh=="holo")) Amplify();
         else if (!MatchesSymbol(Id,Sym)) return;
         else if (Id=="bell_resonance" || Id=="clover_xmult" || Id=="diamond_prism" || Id=="crown_monarch") Amplify();
-        else if (Id=="lucky_seven") S.Mult=Product(S.Mult,Round(1.0+V));
+        else if (Id=="lucky_seven") Multiply(Round(1.0+V));
         else if (Id=="cherry_pop" || Id=="lemon_battery" || Id=="bell_chime" || Id=="diamond_spark" || Id=="crown_glow")
             S.Mult+=V;
         else if (Id=="golden_bell" || Id=="cherry_chip" || Id=="lemon_zest" || Id=="seven_chip")
@@ -208,17 +216,17 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
     else if (Id=="power_chip") S.Chips+=ResourceEffect(Id,A.Level,Energy.Input);
     else if (Id=="super_bank" && Energy.Input>0) S.Chips+=D.Value*(L-1.);
     else if (Id=="discharge" && Paid && ReadOverride==PrimaryRows)
-        S.Mult=Product(S.Mult,ResourceEffect(Id,A.Level,Paid));
-    else if (Id=="heat_amp") S.Mult=Product(S.Mult,ResourceEffect(Id,A.Level,Energy.Peak));
+        Multiply(ResourceEffect(Id,A.Level,Paid));
+    else if (Id=="heat_amp") Multiply(ResourceEffect(Id,A.Level,Energy.Peak));
     else if (Id=="cooling_fan" && Paid && ReadOverride==PrimaryRows) S.Chips+=V;
-    else if (Id=="immortal_engine") S.Mult=Product(S.Mult,A.StoredMult);
-    else if (Id=="critical_mass" && Paid && ReadOverride==PrimaryRows) S.Mult=Product(S.Mult,Round(1.+V));
+    else if (Id=="immortal_engine") Multiply(A.StoredMult);
+    else if (Id=="critical_mass" && Paid && ReadOverride==PrimaryRows) Multiply(Round(1.+V));
     else if (Id=="inertia_motor") S.Chips+=ResourceEffect(Id,A.Level,Drive.Streak);
     else if (Id=="transmission") S.Chips+=ResourceEffect(Id,A.Level,Drive.Linked);
     else if (Id=="reverse_amp") S.Mult+=ResourceEffect(Id,A.Level,Drive.Reversed);
     else if (Id=="gear_master")
     {
-        for (int32 I=0;I<C.Connected;++I) S.Mult=Product(S.Mult,Round(1.+V));
+        for (int32 I=0;I<C.Connected;++I) Multiply(Round(1.+V));
     }
     else if (Id=="island_circuit") S.Chips+=C.Independent*V;
     else if (Id=="record_circuit" && LastHandId==Hand) S.Mult+=V;
@@ -283,16 +291,16 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
     else if (Id=="elite_slayer" && BlindIndex%3!=0) Amplify();
     else if (Id=="nudge_master") S.Mult+=V*UsedNudges;
     else if (Id=="miser") S.Chips+=V*NudgesLeft;
-    else if (Id=="last_stand" && SpinsLeft==0) S.Mult=Product(S.Mult,Round(D.Extra+V));
+    else if (Id=="last_stand" && SpinsLeft==0) Multiply(Round(D.Extra+V));
     else if (Id=="pair_boost" && (Hand=="pair" || Hand=="twopair")) S.Mult+=V;
     else if (Id=="triple_crown")
     {
         const int32 Rank=ComboOrder.IndexOfByKey(Hand);
-        if (Rank!=INDEX_NONE && Rank<=ComboOrder.IndexOfByKey(FName("triple"))) S.Mult=Product(S.Mult,Round(1.0+V));
+        if (Rank!=INDEX_NONE && Rank<=ComboOrder.IndexOfByKey(FName("triple"))) Multiply(Round(1.0+V));
     }
     else if (Id=="golden_touch") S.Chips+=V*Gold;
     else if (Id=="rainbow" && C.Distinct>=D.Extra) S.Mult+=V;
-    else if (Id=="high_roller") S.Mult=Product(S.Mult,Round(1.0+V));
+    else if (Id=="high_roller") Multiply(Round(1.0+V));
     else if (Id=="spin_addict") S.Mult+=V*ScoredSpinsThisRound;
     else if (Id=="compound_wizard" || Id=="vampire_reel")
     {
@@ -302,12 +310,12 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
             A.StoredMult=Round(A.StoredMult+V*(Id=="vampire_reel"?C.Enhanced:1));
             C.Grown.Add(&A);
         }
-        S.Mult=Product(S.Mult,A.StoredMult);
+        Multiply(A.StoredMult);
     }
-    else if (Id=="neon_overdrive") S.Mult=Product(S.Mult,Round(FMath::Pow(1.0+V,double(ActiveBag.Num()-(DisabledCard(ActiveBag.Num()-1)?1:0)))));
+    else if (Id=="neon_overdrive") Multiply(Round(FMath::Pow(1.0+V,double(ActiveBag.Num()-(DisabledCard(ActiveBag.Num()-1)?1:0)))));
     else if (Id=="all_in_jackpot" && (Hand=="four" || Hand=="jackpot"))
     {
-        S.Mult=Product(S.Mult,2.0+V);
+        Multiply(2.0+V);
         S.Money+=int32(D.Extra);
     }
     else if (Id=="symmetry_mirror" && C.CenterLine[0].SymbolId==C.CenterLine[4].SymbolId) S.Mult+=V;
@@ -316,15 +324,15 @@ void USlatroGameSubsystem::ExecuteJokerAbility(FJokerAbilityInstance& A,const FS
         S.Chips+=V*StorageStash.Num();
         S.Mult+=D.Extra*L*StorageStash.Num();
     }
-    else if (Id=="fusion_reactor" && C.Fused>0) S.Mult=Product(S.Mult,Round(1.0+V*C.Fused));
-    else if (Id=="curse_eater" && C.Cursed>0) S.Mult=Product(S.Mult,Round(1.0+V*C.Cursed));
-    else if (Id=="debt_collector" && Gold<=D.Extra) S.Mult=Product(S.Mult,Round(1.0+V));
-    else if (Id=="flush_painter" && Hand=="flush") S.Mult=Product(S.Mult,Round(1.0+V));
+    else if (Id=="fusion_reactor" && C.Fused>0) Multiply(Round(1.0+V*C.Fused));
+    else if (Id=="curse_eater" && C.Cursed>0) Multiply(Round(1.0+V*C.Cursed));
+    else if (Id=="debt_collector" && Gold<=D.Extra) Multiply(Round(1.0+V));
+    else if (Id=="flush_painter" && Hand=="flush") Multiply(Round(1.0+V));
     else if (Id=="edge_sniper") S.Chips+=V;
     else if (Id=="minimalist")
     {
         const int32 Empty=FMath::Max(0,MaxBagSlots-ActiveBag.Num());
-        if (Empty>0) S.Mult=Product(S.Mult,Round(1.0+V*Empty));
+        if (Empty>0) Multiply(Round(1.0+V*Empty));
     }
     else if (Id=="first_strike" && ScoredSpinsThisRound==1)
     {
@@ -391,6 +399,8 @@ void USlatroGameSubsystem::BuildQueue()
         S.JokerIndex=Card;
         S.bBroken=Broken;
         Queue.Add(S);
+        S.AppliedFactor=1.;
+        S.bRebase=false;
     };
     auto Fire=[&](const FSlatroTrigger& T,const FSlatroMachineEvent& Event,const FReelCell* Face)
     {
@@ -418,6 +428,7 @@ void USlatroGameSubsystem::BuildQueue()
             }
             Push(Prefix+T.Row->DisplayName,Event.Reel,T.Source.Slot);
         }
+        else S.AppliedFactor=1.;
     };
 
     Circuit.PendingEcho=INDEX_NONE;
@@ -438,6 +449,7 @@ void USlatroGameSubsystem::BuildQueue()
             S.Money=Cash;
             const auto& Owner=ExtraLines[Pass-1].Source;
             Machine.RecordScore(*this,ESlatroHook::ScoreStarted,ScoreId,-1,Owner);
+            S.bRebase=true;
             Push(FString(Aux<0?TEXT("상단"):Aux>0?TEXT("하단"):TEXT("중앙"))+TEXT(" 추가 · ")+Combo(Hand).DisplayName,-1,Owner.Slot);
         }
         else Push(Combo(Hand).DisplayName+FString::Printf(TEXT("  Lv.%d"),ComboLevels[Hand]));
@@ -532,6 +544,7 @@ void USlatroGameSubsystem::BuildQueue()
                 const auto& Enh=Enhancement(Face.EnhancementId);
                 S.Chips+=Base.BaseChips+Enh.Chips;
                 S.Mult+=Enh.Mult;
+                S.AppliedFactor=Enh.Factor;
                 if(Enh.Factor!=1) S.Mult=DecimalRound(Product(S.Mult,Enh.Factor),10.);
                 S.Money+=Enh.Gold;
                 const bool Broken=Enh.BreakChance>0 && Dice.FRand()<Enh.BreakChance;
@@ -591,6 +604,7 @@ void USlatroGameSubsystem::BuildQueue()
             if (Boss==ESlatroBossGimmick::Overdrive) AddBonus(TEXT("오버드라이브"),2.*Circuit.Turn);
             if (Rule(ESlatroBossGimmick::Resonance) && Hand==LastHandId && !Hand.IsNone())
             {
+                S.AppliedFactor=1.6;
                 S.Mult=Product(S.Mult,1.6);
                 Push(TEXT("족보 공명 · 배수 ×1.6"));
             }
@@ -603,6 +617,8 @@ void USlatroGameSubsystem::BuildQueue()
         }
         if (Boost>1)
         {
+            S.bRebase=true;
+            S.AppliedFactor=Boost;
             S.Chips=double(Total(S.Chips,S.Mult)); S.Mult=Boost;
             Push(FString::Printf(TEXT("황금 레버 ×%d"),Boost));
         }
@@ -615,6 +631,7 @@ void USlatroGameSubsystem::BuildQueue()
     Hand=Primary;
     if (ExtraLines.Num())
     {
+        S.bRebase=true;
         S.Chips=Sum;
         S.Mult=1;
         Push(TEXT("페이라인 합계"));
@@ -711,6 +728,7 @@ void USlatroGameSubsystem::AdvanceScore()
     End.Detail=Hand;
     End.bWon=RoundScore>=TargetScore;
     Machine.Dispatch(*this,End);
+    OnScorePaid.Broadcast();
     if (LastGain>=TargetScore/2. || LastGain>=500) OnLethalSpinFire.Broadcast();
     UpdateRecords();
     OnStateChanged.Broadcast();

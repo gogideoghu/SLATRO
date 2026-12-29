@@ -552,6 +552,7 @@ struct FTable
     void Housing(float x,float y,float w,float h,ESlatroRarity Tier,bool Power,bool Fused=false,bool Cursed=false);
     void Card(const FJokerCardInstance& J,float x,float y,float w,int Idx,bool bFloating=false);
     void FloatingCards();
+    void ScoreNumbers();
     void Shade(float x,float y,float w,float h,float alpha,bool Invert=false)
     {
         TArray<FSlateGradientStop> Stops;
@@ -2689,6 +2690,97 @@ void FTable::Dialog()
     Btn(Id=="erase"?"eraseyes":Win?"next":Sell?"confirm":Exit?"exit":"restart",0,Id=="erase"?TEXT("진행 삭제"):Win?TEXT("무한 모드 계속"):Sell?TEXT("판매"):Exit?TEXT("종료"):TEXT("새 게임 시작"),922,638,453,78,Gold,Ink,23);
 }
 
+void FTable::ScoreNumbers()
+{
+    if (G.Phase!=Phase::Scoring || G.bOverloading || !U.Modal.IsNone() ||
+        U.bSettings || U.Drag.Active() || U.ScorePops.Live.IsEmpty()) return;
+
+    using K=FSlatroScorePops::EKind;
+    const FSlatroBayLayout Bay{G.MaxBagSlots};
+    const int32 VisiblePage=FMath::Min(U.Page,Bay.Pages()-1);
+    // Paint newest first. Two off-page cards can share a panel fallback.
+    TArray<FSlateRect,TInlineAllocator<FSlatroScorePops::Capacity>> Used;
+    for (int32 I=U.ScorePops.Live.Num()-1;I>=0;--I)
+    {
+        const auto& P=U.ScorePops.Live[I];
+        const auto Pose=P.Pose(U.Clock);
+        if (Pose.Alpha<=0.f) continue;
+        const bool Score=P.Kind==K::Score, Chips=P.Kind==K::Chips, Times=P.Kind==K::Multiply;
+        const uint32 Color=Score?Mint:Chips?0x85E2FF:Times?0xFFCE68:0xFF9586;
+        const FString Label=FString(Times?TEXT(""):TEXT("+"))+(Score?N(int64(P.Amount)):
+            FString::SanitizeFloat(FMath::RoundToDouble(P.Amount*10000.)/10000.,0));
+        auto Font=FontFor(ETypeFace::Bold,Score?38.f:31.f);
+        Font.OutlineSettings.OutlineSize=3;
+        Font.OutlineSettings.OutlineColor=RGB(Ink);
+        const FVector2f Size=Measure->Measure(Label,Font);
+        const float Sign=Times?29.f:0.f;
+        const float Span=Size.X+Sign;
+        const int32 Slot=P.Card>=0 && G.ActiveBag.IsValidIndex(P.Card)?G.BaySlot(P.Card):INDEX_NONE;
+        const bool OnCard=!U.bStash && Slot>=0 && Slot/FSlatroBayLayout::PerPage==VisiblePage;
+        // Use the same cabinet, physical socket and auxiliary row coordinates as
+        // the underlying artwork. Stay outside the score and target digits.
+        float X=Chips?83.f:466.f, Y=576.f, Width=106.f, Lift=.68f;
+        if (Score)
+        {
+            Width=338.f;
+            X=505.f+FMath::Min(Width,Span*FSlatroScorePops::PeakScale)*.5f;
+            Y=383.f; Lift=.84f;
+        }
+        else if (P.Reel>=0)
+        {
+            // Leave the upper-left enhancement tag and the printed chip price clear.
+            X=ReelCenter(P.Reel)+35.f;
+            Y=AxisY+P.Row*ReelHeight/3.f-39.f;
+            Width=Pitch-100.f; Lift=1.f;
+        }
+        else if (OnCard)
+        {
+            X=Bay.Socket(Slot).GetCenter().X;
+            Y=362.f; Width=Bay.Pitch()-6.f; Lift=.59f;
+        }
+        const float Scale=FMath::Min(Pose.Scale,Width/FMath::Max(1.f,Span));
+        Y-=Lift*Pose.Lift;
+        const FVector2f Half=FVector2f(Span,Size.Y)*(.5f*Scale);
+        const FSlateRect Rect(X-Half.X,Y-Half.Y,X+Half.X,Y+Half.Y);
+        if (Used.ContainsByPredicate([&](const FSlateRect& R){return FSlateRect::DoRectanglesIntersect(Rect,R);})) continue;
+        Used.Add(Rect);
+
+        // A render transform keeps the glyph atlas at two fixed sizes. No hits,
+        // extra widgets, camera shake, timers or random particles.
+        auto Draw=[&](float Offset,uint32 Tint,float Alpha)
+        {
+            const auto Geo=Canvas.ToPaintGeometry(Size,FSlateLayoutTransform(FVector2f(X+Sign*Scale*.5f,Y+Offset)-Size*.5f),
+                FSlateRenderTransform(FScale2f(Scale)),FVector2f(.5f,.5f));
+            FSlateDrawElement::MakeText(Out,Z++,Geo,Label,Font,ESlateDrawEffect::None,RGB(Tint,Alpha));
+        };
+        if (!P.bStill)
+        {
+            Draw(4.f+3.f*P.Strength,Color,Pose.Alpha*.22f);
+            const float Glint=Pose.Alpha*P.Strength;
+            if (Glint>.2f)
+            {
+                const float A=Rect.Right+4.f, B=Y-Half.Y*.44f;
+                Box(A-6,B-1.5f,12,3,Color,0,Glint);
+                Box(A-1.5f,B-7,3,14,Snow,0,Glint);
+            }
+        }
+        if (Times)
+        {
+            // The pixel font's multiplication glyph closes up at 720p.
+            const float Mid=Rect.Left+Sign*Scale*.5f;
+            for (float Pad:{3.f,0.f})
+            {
+                const float W=(22.f+2*Pad)*Scale, H=(5.f+2*Pad)*Scale;
+                for (float Angle:{-.25f,.25f})
+                    FSlateDrawElement::MakeRotatedBox(Out,Z++,Place(Mid-W*.5f,Y-H*.5f,W,H),White,
+                        ESlateDrawEffect::None,UE_PI*Angle,TOptional<FVector2f>(),FSlateDrawElement::RelativeToElement,
+                        RGB(Pad>0?Ink:Color,Pose.Alpha));
+            }
+        }
+        Draw(0,Color,Pose.Alpha);
+    }
+}
+
 void FTable::Effects()
 {
     if (!U.bReducedMotion && U.ParticleImage && U.ParticleType>=0)
@@ -2794,6 +2886,7 @@ int32 USlatroHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& Geo,
     if (Modal=="energy" || Modal=="keywords") D.Effects();
     D.Dialog();
     if (Modal!="energy" && Modal!="keywords") D.Effects();
+    D.ScoreNumbers();
     D.PartTip();
     D.BossGuide();
     D.ScoreDetails(false);

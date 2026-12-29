@@ -57,6 +57,9 @@ struct SLATRO_API FScoringStep
     UPROPERTY(BlueprintReadOnly) bool bBroken = false;
     int32 Row=0;
     bool bTemporary=false;
+    // Presentation only. Line starts and score conversions replace the running totals.
+    bool bRebase=false;
+    double AppliedFactor=1.;
     uint64 BreakCause=0; // Playback only. No pending score steps are saved.
 };
 
@@ -128,6 +131,7 @@ public:
     UPROPERTY(BlueprintAssignable) FSlatroSignal OnMachineOverload;
     UPROPERTY(BlueprintAssignable) FSlatroSignal OnFusion;
     UPROPERTY(BlueprintAssignable) FSlatroStepSignal OnScoringStepTriggered;
+    FSlatroSignal OnScorePaid;
     UPROPERTY(BlueprintAssignable) FSlatroNudgeSignal OnNudge;
 
     UPROPERTY(BlueprintReadOnly) ESlatroGamePhase Phase = ESlatroGamePhase::Ready;
