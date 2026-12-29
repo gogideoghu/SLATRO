@@ -506,6 +506,7 @@ struct FTable
     {
         if (!U.Modal.IsNone()) return;
         const bool Map=G.Phase==Phase::MapSelect;
+        if (Map && U.MapFocus!=INDEX_NONE) return;
         if (Map?!Hover(784,376,728,88):!Hover(840,314,691,49)) return;
         const auto Id=Map?G.UpcomingBoss():G.Boss;
         if (Id!=ESlatroBossGimmick::Overdrive) return;
@@ -532,6 +533,7 @@ struct FTable
     void Hub();
     void Board();
     void RouteStatus();
+    void RouteBrief(int32 Id,TConstArrayView<int32> Choices);
     void Rewards();
     void MainMenu();
     void SettingsModal();
@@ -1432,6 +1434,37 @@ namespace
 {
     const TCHAR* NodeName[]={TEXT("전투"),TEXT("엘리트"),TEXT("상점"),TEXT("작업장"),TEXT("? 이벤트"),TEXT("보스")};
     constexpr uint32 NodeColor[]={Blue,Gold,Mint,0x8CDDE5,Violet,Red};
+
+    // The banner already states the rule. Use this space for its consequences.
+    FString BossBrief(const USlatroGameSubsystem& G)
+    {
+        using B=ESlatroBossGimmick;
+        switch (G.UpcomingBoss())
+        {
+        case B::HeavyLever: return TEXT("너지가 줄어듭니다. 연결한 릴은 한 번에 조정할 수 있습니다.");
+        case B::NoCherry: return TEXT("체리 자체의 득점은 막혀도 족보 판정에는 포함됩니다.");
+        case B::LessSpin: return TEXT("스핀이 줄어듭니다. 정산 전에 너지로 족보를 맞춰 보세요.");
+        case B::TaxMan: return TEXT("정산할 때마다 골드가 나가지만 잔액은 0 아래로 내려가지 않습니다.");
+        case B::EdgeLock: return TEXT("첫 정산은 가운데 세 릴로 득점하세요. 다음부터 양 끝도 득점합니다.");
+        case B::Overheat: return TEXT("첫 정산은 배수 손실이 없습니다. 높은 배율을 초반에 노리세요.");
+        case B::StaticNoise: return TEXT("정지 후 간섭 위치를 확인하세요. 해당 릴은 족보에는 포함됩니다.");
+        case B::HighVoltage: return TEXT("핵심 카트리지를 오른쪽 끝에서 다른 자리로 옮겨 두세요.");
+        case B::LockedReel: return TEXT("3번 릴 양쪽의 기어도 막힙니다. 좌우를 따로 조정하세요.");
+        case B::Magnet: return TEXT("기어가 없어도 2번을 너지하면 4번도 따라 움직입니다.");
+        case B::Mirror: return TEXT("5번 릴부터 읽습니다. 역방향 프로세서로 다시 뒤집을 수 있습니다.");
+        case B::Generator: return TEXT("목표 보정은 반영됐습니다. 발전 장치 없이도 너지로 배수를 얻습니다.");
+        case B::Furnace: return TEXT("첫 정산 후 목표가 ")+TargetLabel(G.EncounterTarget(G.Ante,2,B::Furnace,2))+TEXT("점으로 오릅니다.");
+        case B::Clock: return TEXT("3번 릴을 고정하면 자동 이동을 막을 수 있습니다.");
+        case B::Echo: return TEXT("첫 득점 릴을 다음 스핀에 고정하면 심볼이 복원되지 않습니다.");
+        case B::Mutator: return TEXT("릴 배열은 그대로입니다. 와일드에서 직접 고른 심볼이 우선합니다.");
+        case B::Switch: return TEXT("두 번째 스핀은 위, 세 번째는 아래 행입니다. 이후 중앙부터 반복합니다.");
+        case B::Clutch: return TEXT("짝수 스핀에는 첫 연결이 막힙니다. 기어가 없으면 2–3번이 대상입니다.");
+        case B::Resonance: return TEXT("목표에 보정이 반영됐습니다. 주 페이라인에서 직전 족보를 다시 노려 보세요.");
+        case B::Chameleon: return TEXT("표적이 득점 릴에 있어야 합니다. 같은 표적을 여러 릴에서 맞춰 보세요.");
+        case B::Overdrive: return TEXT("2·4번 릴 연동으로 시작합니다. 다음 스핀에 3번 릴 자동 이동이 더해집니다.");
+        default: return G.BossRow(G.UpcomingBoss()).BossRule;
+        }
+    }
 }
 
 void FTable::RouteStatus()
@@ -1443,7 +1476,8 @@ void FTable::RouteStatus()
     Text(G.Phase==Phase::MapSelect?TEXT("다음 경로  ")+N(Floor+1)+TEXT("층"):TEXT("현재 위치  ")+N(Floor)+TEXT("층"),98,220,345,42,22,Pearl,ETypeFace::Body,-1);
     for (int i=0;i<6;i++) Box(83+65*i,293,57,10,i<Floor?Mint:Steel,2);
 
-    // Centre the two readouts beside the route. Only the warning needs extra space.
+    // The board draws the briefing once the node positions are known.
+    if (G.Phase==Phase::MapSelect) return;
     const float Height=G.PendingSpinPenalty?442.f:376.f;
     const float Y=686.f-Height*.5f;
     Panel(55,Y,439,Height);
@@ -1457,6 +1491,148 @@ void FTable::RouteStatus()
         Text(TEXT("다음 전투 스핀 -")+N(G.PendingSpinPenalty)+TEXT("회"),88,Y+364,370,58,21,Gold,ETypeFace::Bold);
 }
 
+void FTable::RouteBrief(int32 Id,TConstArrayView<int32> Choices)
+{
+    using Kind=ESlatroMapNodeType;
+    const auto& R=G.Route;
+    const auto Boss=G.UpcomingBoss();
+    const bool Compare=Id==INDEX_NONE && Choices.Num()>1;
+    if (Id==INDEX_NONE && Choices.Num()==1) Id=Choices[0];
+    const bool Active=R.CanEnter(Id);
+    const bool Past=R.Path.Contains(Id);
+    const bool Current=Past && R.Current==Id;
+    // Walk only the descendants of open exits. Saved nodes are ordered by floor.
+    TArray<bool,TInlineAllocator<16>> Live;
+    Live.Init(false,R.Nodes.Num());
+    for (int32 I:Choices) Live[I]=true;
+    for (int32 I=0;I<Id;++I)
+        if (Live[I]) for (int32 Next:R.Nodes[I].Next) Live[Next]=true;
+    const bool Reachable=Live.IsValidIndex(Id) && Live[Id];
+    const uint32 StateColor=Compare || Active?Mint:Past?Gold:Reachable?Blue:Muted;
+    const FString Status=Compare?N(Choices.Num())+TEXT("개 경로"):Active?TEXT("선택 가능"):
+        Current?TEXT("현재 위치"):Past?TEXT("통과 완료"):Reachable?TEXT("이후 경로"):TEXT("진입 불가");
+    Panel(55,354,439,664,Slate,Edge);
+    Text(Compare?TEXT("경로 비교"):TEXT("경로 브리핑"),86,372,229,68,25,Pearl,ETypeFace::Bold,-1);
+    Box(321,385,146,43,StateColor,6);
+    Text(Status,326,385,136,43,18,Ink,ETypeFace::Bold);
+    Box(80,448,389,2,Steel);
+
+    auto Blind=[](Kind Type){return Type==Kind::Boss?2:Type==Kind::Elite?1:Type==Kind::Battle?0:INDEX_NONE;};
+    auto Target=[&](int32 B)
+    {
+        const double Score=FMath::CeilToDouble(G.EncounterTarget(G.Ante,B,Boss));
+        return Score<1.e12?ExactScore(Score):TargetLabel(Score);
+    };
+    auto Reward=[&](int32 B){return TEXT("+")+Dollars(G.ComputeBlindReward(G.Ante,B));};
+    auto NextNames=[&](const FSlatroMapNode& Node)
+    {
+        FString Names;
+        for (int32 Next:Node.Next)
+        {
+            if (!Names.IsEmpty()) Names+=TEXT(" · ");
+            Names+=R.Nodes[Next].Type==Kind::Event?TEXT("이벤트"):NodeName[int32(R.Nodes[Next].Type)];
+        }
+        return Names;
+    };
+    if (Compare)
+    {
+        // Match the actual top-to-bottom ports, including like-typed branches.
+        const float PitchY=378.f/Choices.Num();
+        for (int32 I=0;I<Choices.Num();++I)
+        {
+            const auto& Node=R.Nodes[Choices[I]];
+            const int32 K=int32(Node.Type), B=Blind(Node.Type);
+            const float Y=467+PitchY*I, H=PitchY-11;
+            Inset(77,Y,395,H);
+            Box(85,Y+10,6,H-20,NodeColor[K],3);
+            Text(NodeName[K],105,Y+8,139,43,22,NodeColor[K],ETypeFace::Bold,-1);
+            const FString Value=B>=0?TEXT("목표 ")+Target(B):
+                Node.Type==Kind::Shop?TEXT("카트리지 구매"):Node.Type==Kind::Workshop?TEXT("릴 편집"):TEXT("시설 2곳");
+            Text(Value,248,Y+8,207,43,19,Pearl,ETypeFace::Bold,1);
+            const FString Benefit=B>=0?TEXT("기본 ")+Reward(B)+(B==1?TEXT("  ·  고급 이상 + 티켓"):TEXT("  ·  카트리지 3택 1")):
+                Node.Type==Kind::Shop?(G.Ante==1?TEXT("첫 칸 고급 이상 · 족보 강화"):TEXT("첫 칸 희귀 이상 · 족보 강화")):
+                Node.Type==Kind::Workshop?TEXT("심볼 강화 · 기어 재배치"):TEXT("입장 시 시설 확인");
+            Text(Benefit,105,Y+45,350,35,19,Pearl,ETypeFace::Body,-1);
+            if (Choices.Num()==2)
+            {
+                Box(105,Y+92,347,2,Steel);
+                Text(TEXT("다음 층"),105,Y+99,345,31,18,Muted,ETypeFace::Body,-1);
+            }
+            Text((Choices.Num()==2?FString():TEXT("다음 층  "))+NextNames(Node),
+                105,Y+H-38,350,33,18,Muted,ETypeFace::Body,-1);
+        }
+    }
+    else if (R.Nodes.IsValidIndex(Id))
+    {
+        const auto& Node=R.Nodes[Id];
+        const int32 K=int32(Node.Type), B=Blind(Node.Type);
+        const bool Final=Node.Type==Kind::Boss;
+        Inset(77,467,395,365);
+        Box(96,489,7,38,NodeColor[K],3);
+        Text(Final?G.BossRow(Boss).DisplayName:FString(NodeName[K]),117,478,250,56,24,NodeColor[K],ETypeFace::Bold,-1);
+        Text(N(Node.Floor)+TEXT("층"),373,480,77,51,19,Muted,ETypeFace::Bold,1);
+        auto Row=[&](float Y,const FString& Label,const FString& Value,uint32 C)
+        {
+            Text(Label,98,Y,140,52,20,Muted,ETypeFace::Body,-1);
+            Text(Value,238,Y,213,52,23,C,ETypeFace::Bold,1);
+        };
+        if (Past)
+        {
+            Row(561,TEXT("연결된 길"),N(Node.Next.Num())+TEXT("곳"),Pearl);
+            Text(TEXT("이동 기록"),97,632,357,37,19,Muted,ETypeFace::Body,-1);
+            const FString Prior=Node.Floor==1?FString(TEXT("시작")):FString(NodeName[int32(R.Nodes[R.Path[Node.Floor-2]].Type)]);
+            Text(Prior+TEXT("  →  ")+NodeName[K],97,675,356,53,23,Gold,ETypeFace::Bold,-1);
+        }
+        else if (B>=0)
+        {
+            Row(543,Final?TEXT("첫 목표"):TEXT("목표 점수"),Target(B),Pearl);
+            Row(599,TEXT("기본 보상"),Reward(B),Gold);
+            if (Final)
+            {
+                Text(TEXT("통과 시 장착 슬롯 +1"),98,653,352,46,20,Mint,ETypeFace::Bold,-1);
+                Box(98,706,353,2,Steel);
+                Paragraph(BossBrief(G),98,712,352,112,19,Pearl,3);
+            }
+            else
+            {
+                Text(B==1?TEXT("고급 이상 3택 1 + 티켓"):TEXT("카트리지 3장 중 1장 선택"),98,662,352,49,21,Pearl,ETypeFace::Bold,-1);
+                Text(TEXT("카트리지 건너뛰기  +$3"),98,709,352,41,19,Muted,ETypeFace::Body,-1);
+            }
+        }
+        else
+        {
+            const bool Shop=Node.Type==Kind::Shop, Edit=Node.Type==Kind::Workshop;
+            const FString Title=Shop?TEXT("카트리지 5장 · 티켓 2장"):Edit?TEXT("릴 편집 · 기어 작업대"):TEXT("이벤트 시설 2곳");
+            Text(Title,98,548,354,57,22,Pearl,ETypeFace::Bold,-1);
+            const FString Detail=Shop?TEXT("바우처를 구매하거나 족보를 강화할 수 있습니다."):
+                Edit?TEXT("심볼을 교체·추가·삭제하거나 강화할 수 있습니다."):
+                TEXT("입장하면 두 시설이 공개됩니다. 각각 따로 이용할 수 있습니다.");
+            Paragraph(Detail,98,607,350,104,20,Muted,3);
+            const FString Note=Shop?(G.Ante==1?TEXT("첫 칸 고급 이상 보장"):TEXT("첫 칸 희귀 이상 보장")):
+                Edit?TEXT("첫 교체 ")+Dollars(G.ReplacementPrice(0))+TEXT("  ·  기어 이동 무료"):TEXT("이용 조건은 시설마다 다릅니다");
+            Text(Note,98,709,352,43,19,Mint,ETypeFace::Bold,-1);
+        }
+        if (!Final)
+        {
+            Box(98,762,353,2,Steel);
+            const FString Path=!Reachable && !Past?TEXT("현재 경로에서 갈 수 없습니다"):
+                Past && !Current?TEXT("이후  ")+FString(NodeName[int32(R.Nodes[R.Path[Node.Floor]].Type)]):
+                TEXT("다음 층  ")+NextNames(Node);
+            Text(Path,98,772,353,46,19,Muted,ETypeFace::Body,-1);
+        }
+    }
+
+    const bool Warning=G.PendingSpinPenalty>0;
+    const float H=Warning?94.f:139.f;
+    Inset(77,853,395,H);
+    Box(281,868,2,H-30,Steel);
+    Text(TEXT("보유 골드"),84,858,190,H*.4f,19,Muted);
+    Text(TEXT("창고"),288,858,177,H*.4f,19,Muted);
+    Text(Dollars(G.Gold),86,853+H*.4f,185,H*.56f,30,Gold,ETypeFace::Bold);
+    Text(N(G.StorageStash.Num())+TEXT(" / ")+N(G.MaxStashSlots),290,853+H*.4f,174,H*.56f,27,Pearl,ETypeFace::Bold);
+    if (Warning) Text(TEXT("다음 전투 스핀 -")+N(G.PendingSpinPenalty)+TEXT("회"),85,951,379,51,20,Gold,ETypeFace::Bold);
+}
+
 void FTable::Board()
 {
     const auto& Route=G.Route;
@@ -1464,8 +1640,11 @@ void FTable::Board()
     Inset(563,376,1278,88);
     Text(TEXT("경로 선택"),588,380,318,78,29,Mint,ETypeFace::Bold,-1);
     const auto& Preview=G.BossRow(G.UpcomingBoss());
-    Area("hud_route",566,376,220,88);
-    Area(SlatroKeywords::Key(TEXT("boss"),*Preview.BossGimmickId),786,376,720,88);
+    if (U.MapFocus==INDEX_NONE)
+    {
+        Area("hud_route",566,376,220,88);
+        Area(SlatroKeywords::Key(TEXT("boss"),*Preview.BossGimmickId),786,376,720,88);
+    }
     const FName Emblem=G.BossIcon(G.UpcomingBoss());
     if (!Emblem.IsNone()) Icon(Emblem,789,382,75);
     Text(Preview.DisplayName,874,378,623,42,22,Red,ETypeFace::Bold);
@@ -1473,8 +1652,8 @@ void FTable::Board()
     Text(TEXT("목표  ")+TargetLabel(G.EncounterTarget(G.Ante,2,G.UpcomingBoss())),1488,380,330,78,21,Gold,ETypeFace::Body,1);
     const bool Start=Route.Path.IsEmpty() && Route.HasSingleStart();
     const int32 NextFloor=Route.Path.Num()+1;
-    int32 Exits=0;
-    for (int32 Id=0;Id<Route.Nodes.Num();++Id) Exits+=Route.CanEnter(Id);
+    TArray<int32,TInlineAllocator<3>> Choices;
+    for (int32 Id=0;Id<Route.Nodes.Num();++Id) if (Route.CanEnter(Id)) Choices.Add(Id);
     for (int32 x=580;x<1830;x+=32) for (int32 y=524;y<942;y+=32) Box(x,y,3,3,0x365158,1);
     TArray<FVector2f> Pos;
     for (int32 F=1;F<=6;++F)
@@ -1520,16 +1699,18 @@ void FTable::Board()
         }
     }
 
-    FString Hint=Start?TEXT("첫 전투 보상 후 2층에서 ")+N(Route.Nodes[0].Next.Num())+TEXT("개 경로 중 하나를 선택합니다"):
-        NextFloor==6?TEXT("위의 보스 효과와 목표 점수를 확인하고 전투를 시작하세요"):
-        TEXT("밝은 회로를 따라 선택하세요  ·  마우스를 올리면 세부 정보를 볼 수 있습니다");
+    const bool Inspectable=U.Modal.IsNone() && !U.bSettings && !U.bSwapping && !U.Drag.Active();
+    const bool Keyboard=Inspectable && Route.Nodes.IsValidIndex(U.MapFocus);
+    int32 Inspect=Keyboard?U.MapFocus:Inspectable && Hover(786,376,1055,88)?Route.Nodes.Num()-1:INDEX_NONE;
     for (int32 i=0;i<Route.Nodes.Num();++i)
     {
         const auto& Node=Route.Nodes[i];
         const int32 K=int32(Node.Type);
         const float X=Pos[i].X-82, Y=Pos[i].Y-56;
         const bool Active=Route.CanEnter(i), Past=Route.Path.Contains(i);
-        const bool Hot=Active && Hit("node",i,X,Y,164,112);
+        if (Active) Hit("node",i,X,Y,164,112);
+        if (Inspectable && !Keyboard && Hover(X,Y,164,112)) Inspect=i;
+        const bool Hot=Inspect==i;
         const uint32 Color=NodeColor[K];
         if (Active) Box(X-6,Y-6,176,124,Mint,14,Hot?.65f:.24f);
         Panel(X,Y,164,112,Active?0x24464B:Well,Hot?Pearl:Active?Mint:Past?Gold:Steel,9);
@@ -1549,22 +1730,26 @@ void FTable::Board()
             Combat?TargetLabel(G.EncounterTarget(G.Ante,Blind,G.UpcomingBoss())):FString(TEXT("대기"));
         Box(X+18,Y+62,128,36,Active?Mint:Deck,5);
         Text(Label,X+19,Y+61,126,37,17,Active?Ink:Past?Gold:Muted,ETypeFace::Bold);
-        if (!Hot) continue;
-        if (Combat)
-            Hint=FString(NodeName[K])+TEXT("  ·  목표 ")+TargetLabel(G.EncounterTarget(G.Ante,Blind,G.UpcomingBoss()))+
-                TEXT("  ·  기본 보상 +")+Dollars(G.ComputeBlindReward(G.Ante,Blind))+
-                (K==5?TEXT("  ·  장착 슬롯 +1"):K==1?TEXT("  ·  고급 이상 3택 1 + 티켓"):TEXT("  ·  카트리지 3택 1"));
-        else if (Node.Type==ESlatroMapNodeType::Shop)
+        if (Hot && Active && Node.Type==ESlatroMapNodeType::Shop && U.SessionMode=="MapStart") U.bProofHovered=true;
+    }
+    RouteBrief(Inspect,Choices);
+    FString Hint=TEXT("마우스 또는 방향키로 살펴보세요  ·  밝은 경로만 선택할 수 있습니다");
+    if (Inspect!=INDEX_NONE)
+    {
+        if (U.MapFocus==Inspect && Route.CanEnter(Inspect)) Hint=TEXT("방향키로 경로 확인  ·  ENTER로 선택한 곳에 입장");
+        else if (Route.Path.Contains(Inspect)) Hint=TEXT("지나온 경로는 다시 선택할 수 없습니다");
+        else if (Route.Nodes[Inspect].Type==ESlatroMapNodeType::Boss)
         {
-            Hint=TEXT("상점  ·  카트리지와 티켓 구매, 바우처 획득, 족보 강화");
-            if (U.SessionMode=="MapStart") U.bProofHovered=true;
+            if (G.UpcomingBoss()==ESlatroBossGimmick::Overdrive)
+                Hint=TEXT("위 보스 이름에 마우스를 올리면 작동 순서를 볼 수 있습니다");
+            else Hint=TEXT("보스를 통과할 때 티켓 칸이 비어 있으면 티켓도 받습니다.");
         }
-        else if (Node.Type==ESlatroMapNodeType::Workshop) Hint=TEXT("작업장  ·  릴의 칸을 직접 선택해 교체, 추가, 삭제하거나 강화합니다");
-        else Hint=TEXT("이벤트  ·  두 시설에서 카트리지와 릴을 개조할 기회를 찾습니다");
+        else if (!Route.CanEnter(Inspect)) Hint=TEXT("미리보기  ·  이번 층에서 진입할 수 있는 경로는 민트색으로 표시됩니다");
+        else if (Start) Hint=TEXT("첫 전투 보상 후 2층에서 ")+N(Route.Nodes[0].Next.Num())+TEXT("개 경로 중 하나를 선택합니다");
     }
     Box(568,935,1268,2,Steel);
     Box(572,950,211,42,Deck,6);
-    Text(Start?FString(TEXT("시작 전투")):N(Exits)+TEXT("곳 중 선택"),574,949,207,44,19,Mint,ETypeFace::Bold);
+    Text(Start?FString(TEXT("시작 전투")):N(Choices.Num())+TEXT("곳 중 선택"),574,949,207,44,19,Mint,ETypeFace::Bold);
     Text(Hint,800,938,1032,66,19,Pearl);
 }
 

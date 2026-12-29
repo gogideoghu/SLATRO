@@ -715,7 +715,7 @@ void USlatroHUDWidget::TestSession()
         const float Scale=CabinetScale(Size);
         const FVector2f Point=FVector2f(Geo.LocalToAbsolute((Size-FVector2f(1920,1080)*Scale)*.5f+Center*Scale));
         TSet<FKey> Buttons;
-        if (SessionMode=="KeywordsWrite" || SessionMode=="KeywordsRead")
+        if (SessionMode=="KeywordsWrite" || SessionMode=="KeywordsRead" || SessionMode=="MapBrief")
         {
             if (HoverOnly) ProofHover=Center;
             else ProofHover.Reset();
@@ -2596,6 +2596,154 @@ void USlatroHUDWidget::TestSession()
             }
             Expect(Visible.Num()==Count,TEXT("all and only active targets"));
         };
+        if (SessionMode=="MapBrief" || SessionMode=="MapOldWrite" || SessionMode=="MapOldRead")
+        {
+            auto Key=[&](FKey K)
+            {
+                FKeyEvent Event(K,FModifierKeysState(),0,false,0,0);
+                App.ProcessKeyDownEvent(Event);
+                App.ProcessKeyUpEvent(Event);
+            };
+            if (SessionErrors) {Finish();return;}
+            if (SessionMode=="MapOldRead")
+            {
+                switch (SessionStep++)
+                {
+                case 0:
+                    Expect(G.SavedRun && G.SavedRun->Version==5,TEXT("legacy QA slot on disk"));
+                    Click("resume");break;
+                case 1:
+                    CheckTargets(2);
+                    Expect(Snapshot() && !G.Route.HasSingleStart(),TEXT("keep both old starts"));
+                    Key(EKeys::Down);Key(EKeys::Down);break;
+                case 2:
+                    Expect(MapFocus==1 && Snapshot(),TEXT("second legacy start focused only"));
+                    Shot(TEXT("BriefOld"));break;
+                case 3: Key(EKeys::Enter);break;
+                case 4:
+                    Expect(G.Phase==Phase::Ready && G.Route.Current==1 && Snapshot() && MapFocus==INDEX_NONE,
+                        TEXT("enter original second start once"));break;
+                default: Finish();
+                }
+                return;
+            }
+            switch (SessionStep++)
+            {
+            case 0: if (G.bHasSlot) G.DeleteRun();break;
+            case 1: Click("play");break;
+            case 2:
+                if (SessionMode=="MapOldWrite")
+                {
+                    if (G.Writing()) {--SessionStep;break;}
+                    auto* Old=NewObject<USlatroRunSaveGame>();
+                    Old->Capture(G);
+                    Old->Version=5;
+                    Old->BossDeck.SetNum(9);
+                    for (int32 I=0;I<9;++I) Old->BossDeck[I]=ESlatroBossGimmick(I+1);
+                    for (auto& Node:Old->Route.Nodes) for (int32& To:Node.Next) ++To;
+                    const auto Extra=Old->Route.Nodes[0];
+                    Old->Route.Nodes.Insert(Extra,0);
+                    Expect(Old->CanRestore(G) && UGameplayStatics::SaveGameToSlot(Old,G.Slot(TEXT("ActiveRun")),0),
+                        TEXT("write isolated v5 multi-start map"));
+                    Finish();break;
+                }
+                for (int32 Seed=1;Seed<=10000;++Seed)
+                {
+                    G.Route.Generate(Seed);
+                    if (G.Route.Nodes[0].Next.Num()==3 && G.Route.Nodes[1].Type==Node::Battle &&
+                        G.Route.Nodes[2].Type==Node::Shop && G.Route.Nodes[3].Type==Node::Elite &&
+                        FindPath(G.Route).Num()==6) break;
+                }
+                Expect(FindPath(G.Route).Num()==6,TEXT("all six node types"));
+                G.Route.TraceTo(0);
+                G.Gold=85;
+                G.BossDeck.Swap(0,G.BossDeck.IndexOfByKey(ESlatroBossGimmick::Furnace));
+                G.SaveRun();
+                ClickAt({350,85},true);break;
+            case 3:
+                CheckTargets(3);
+                Expect(Snapshot() && MapFocus==INDEX_NONE,TEXT("compare only reachable exits"));
+                Shot(TEXT("BriefChoices"));break;
+            case 4: Click("node",1,true);break;
+            case 5: Shot(TEXT("BriefBattle"));break;
+            case 6: Enter(2,true);break;
+            case 7: Shot(TEXT("BriefShop"));break;
+            case 8: ClickAt({667,720},true);break;
+            case 9: Shot(TEXT("BriefCurrent"));break;
+            case 10: ClickAt({1732,720},true);break;
+            case 11:
+                Expect(Snapshot() && G.ActiveEventStations.IsEmpty() && G.Offers.IsEmpty(),TEXT("hover cannot draw rewards or stock"));
+                Shot(TEXT("BriefBoss"));break;
+            case 12:
+                ProofHover.Reset();
+                Key(EKeys::Down);Key(EKeys::Right);
+                Expect(MapFocus!=INDEX_NONE && G.Route.Nodes[MapFocus].Floor==3,TEXT("arrow key dispatch"));
+                break;
+            case 13:
+                Expect(MapFocus!=INDEX_NONE && G.Route.Nodes[MapFocus].Floor==3 && Snapshot(),TEXT("inspect future floor"));
+                Key(EKeys::Enter);break;
+            case 14:
+                Expect(G.Phase==Phase::MapSelect && Snapshot(),TEXT("locked focus cannot enter"));
+                Shot(TEXT("BriefFuture"));break;
+            case 15: Key(EKeys::Left);Key(EKeys::Down);Key(EKeys::Down);break;
+            case 16:
+                Expect(MapFocus==3 && Snapshot(),TEXT("cycle second floor without committing"));
+                Shot(TEXT("BriefKeyboard"));break;
+            case 17: Key(EKeys::Left);Key(EKeys::Enter);
+                Expect(MapFocus==0 && Snapshot(),TEXT("past node cannot be revisited"));
+                Key(EKeys::Right);Key(EKeys::Down);break;
+            case 18:
+                Expect(G.Route.CanEnter(MapFocus),TEXT("explicit exit focus"));
+                Key(EKeys::Enter);break;
+            case 19:
+                Expect(G.Route.Path.Num()==2 && G.Route.Current==2 && MapFocus==INDEX_NONE &&
+                    G.Phase==Phase::Shop && Snapshot(),TEXT("keyboard follows same route entry"));
+                Click("next");break;
+            case 20:
+                Expect(Snapshot() && G.Route.Path.Num()==2,TEXT("return after keyboard entry"));
+                ClickAt({667,720},true);break;
+            case 21: Shot(TEXT("BriefPast"));break;
+            case 22: ClickAt({880,577},true);break;
+            case 23: Shot(TEXT("BriefBlocked"));break;
+            case 24:
+            case 26:
+            {
+                const int32 F=SessionStep==25?4:5;
+                const int32 Id=FindPath(G.Route)[F-1];
+                const int32 First=G.Route.Nodes.IndexOfByPredicate([F](const auto& N){return N.Floor==F;});
+                const int32 Last=G.Route.Nodes.IndexOfByPredicate([F](const auto& N){return N.Floor==F+1;})-1;
+                ClickAt({667.f+(F-1)*213.f,720.f+(Id-(First+Last)*.5f)*143.f},true);
+                break;
+            }
+            case 25: Shot(TEXT("BriefWorkshop"));break;
+            case 27:
+                Expect(Snapshot() && G.ActiveEventStations.IsEmpty() && G.Offers.IsEmpty(),TEXT("no hidden stock generated"));
+                Shot(TEXT("BriefEvent"));break;
+            case 28:
+                G.PendingSpinPenalty=1;
+                ClickAt({1732,720},true);break;
+            case 29: Shot(TEXT("BriefPenalty"));break;
+            default:
+            {
+                // Exercise every public rule at the same node. Keep the real deck on disk.
+                const int32 Index=SessionStep-31;
+                if (Index<G.BossDeck.Num())
+                {
+                    G.BossDeck=G.SavedRun->BossDeck;
+                    G.BossDeck.Swap(0,Index);
+                }
+                else
+                {
+                    G.BossDeck=G.SavedRun->BossDeck;
+                    G.PendingSpinPenalty=0;
+                    Expect(Snapshot(),TEXT("all boss previews preserve map and RNG"));
+                    Finish();
+                }
+                break;
+            }
+            }
+            return;
+        }
         if (SessionMode=="MapForkWrite" || SessionMode=="MapForkRead")
         {
             const bool Read=SessionMode=="MapForkRead";

@@ -184,6 +184,7 @@ public:
     FName DrivePick;
     float WildPulseAt=-1.f;
     int32 Page=0, ReelPick=0, ComboPick=6, KeyboardReel=2;
+    int32 MapFocus=INDEX_NONE;
     FName EditType, EditSymbol;
     int32 EditIndex=-1, StatsPage=0;
     bool bStash=false, bEvents=false, bSwapping=false;

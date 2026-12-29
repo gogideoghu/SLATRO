@@ -223,6 +223,7 @@ void USlatroHUDWidget::ResetSelection()
     Glide={};
     Selected.Invalidate(); Second.Invalidate(); bSwapping=false;
     Modal=StationId=NAME_None; Page=0; StationPlan={};
+    MapFocus=INDEX_NONE;
     WildReel=GearSwapFrom=INDEX_NONE;
     DrivePick=NAME_None; DriveOption=0;
 }
@@ -423,7 +424,7 @@ void USlatroHUDWidget::NativeTick(const FGeometry& Geometry,float Delta)
             NativeOnMouseMove(Geometry,FPointerEvent(FSlateApplication::CursorPointerIndex,At,At,TSet<FKey>(),EKeys::Invalid,0,FModifierKeysState()));
         }
     }
-    if (ProofHover.IsSet() && (SessionMode=="KeywordsWrite" || SessionMode=="KeywordsRead"))
+    if (ProofHover.IsSet() && (SessionMode=="KeywordsWrite" || SessionMode=="KeywordsRead" || SessionMode=="MapBrief"))
     {
         // Hold a synthetic pointer for the whole dwell, including scaled offscreen frames.
         const FVector2f Size=Geometry.GetLocalSize();
@@ -877,6 +878,8 @@ void USlatroHUDWidget::MoveMouse(const FGeometry& Geo,const FPointerEvent& Event
 {
     const FVector2f Size=Geo.GetLocalSize();
     const float Scale=CabinetScale(Size);
+    // Slate also refreshes stationary pointers when the layout changes.
+    if (!Event.GetCursorDelta().IsNearlyZero() || Event.GetEffectingButton()==EKeys::LeftMouseButton) MapFocus=INDEX_NONE;
     Mouse=(FVector2f(Geo.AbsoluteToLocal(Event.GetScreenSpacePosition()))-(Size-FVector2f(1920,1080)*Scale)*.5f)/FMath::Max(Scale,.001f);
 }
 void USlatroHUDWidget::NativeOnMouseLeave(const FPointerEvent& Event)
@@ -963,6 +966,35 @@ FReply USlatroHUDWidget::NativeOnKeyDown(const FGeometry& Geo,const FKeyEvent& E
     }
     // Only the focused lever's own OnKeyDown can turn Space into a pull.
     else if(K==EKeys::SpaceBar) return FReply::Handled();
+    else if (Game->Phase==EPlay::MapSelect && (K==EKeys::Up || K==EKeys::Down || K==EKeys::Left || K==EKeys::Right))
+    {
+        const auto& R=Game->Route;
+        if (!R.Nodes.IsValidIndex(MapFocus))
+        {
+            // Begin at an open port, including on old maps with multiple starts.
+            for (int32 I=0;I<R.Nodes.Num();++I)
+                if (R.CanEnter(I)) {MapFocus=I;break;}
+        }
+        else
+        {
+            const int32 Step=K==EKeys::Left?-1:K==EKeys::Right?1:0;
+            const int32 Floor=R.Nodes[MapFocus].Floor+Step;
+            TArray<int32,TInlineAllocator<3>> Column;
+            for (int32 I=0;I<R.Nodes.Num();++I)
+                if (R.Nodes[I].Floor==Floor) Column.Add(I);
+            if (Step==0)
+            {
+                const int32 Delta=K==EKeys::Up?-1:1;
+                MapFocus=Column[(Column.Find(MapFocus)+Delta+Column.Num())%Column.Num()];
+            }
+            else if (!Column.IsEmpty())
+            {
+                MapFocus=Column[0];
+                for (int32 I:Column)
+                    if (R.CanEnter(I) || R.Path.Contains(I)) {MapFocus=I;break;}
+            }
+        }
+    }
     else if (K==EKeys::K) Act("keywords");
     else if (K==EKeys::P) Act("energy");
     else if (K==EKeys::C) Act("controls");
@@ -973,7 +1005,8 @@ FReply USlatroHUDWidget::NativeOnKeyDown(const FGeometry& Geo,const FKeyEvent& E
     else if (K==EKeys::I && Game->Phase!=EPlay::GameOver && Game->Phase!=EPlay::VictoryEndlessPrompt) Act("details");
     else if (K==EKeys::Enter)
     {
-        if (Game->Phase==EPlay::GameOver) Act("restart");
+        if (Game->Phase==EPlay::MapSelect && Game->Route.CanEnter(MapFocus)) Act("node",MapFocus);
+        else if (Game->Phase==EPlay::GameOver) Act("restart");
         else if (Game->Phase==EPlay::Nudging) Act("settle");
         else if(Game->IsService() || Game->Phase==EPlay::VictoryEndlessPrompt) Act("next");
     }
