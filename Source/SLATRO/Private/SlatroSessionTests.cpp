@@ -1651,7 +1651,8 @@ void USlatroHUDWidget::TestSession()
                 if (Id=="reel_expand") StationPlan.Reel=2;
                 break;
             case 2:
-                Expect(Modal=="facility" && G.PreviewStation(Id,StationPlan).Allowed(),*Id.ToString());
+                if (Id=="gear_forge") Expect(Modal=="gears" && !G.Gears.bClaimed && G.Gears.Offers.Num()==3,TEXT("forge panel"));
+                else Expect(Modal=="facility" && G.PreviewStation(Id,StationPlan).Allowed(),*Id.ToString());
                 Shot(TEXT("Panel_")+Id.ToString()+(StationPlan.bModify?TEXT("_alt"):TEXT(""))); break;
             case 3: Click("close"); break;
             }
@@ -1827,29 +1828,89 @@ void USlatroHUDWidget::TestSession()
         }
         return;
     }
-    if (SessionMode=="GearForge" || SessionMode=="GearWrite" || SessionMode=="GearRead")
+    if (SessionMode=="GearForge" || SessionMode=="GearLegacy" || SessionMode=="GearWrite" || SessionMode=="GearRead")
     {
         using K=ESlatroGear;
         using Node=ESlatroMapNodeType;
-        if (SessionMode=="GearForge")
+        const bool Legacy=SessionMode=="GearLegacy";
+        if (SessionMode=="GearForge" || Legacy)
         {
+            const int32 Target=Legacy?3:2;
+            auto Open=[&](){Click(Legacy?"gears":"station",0);};
+            auto Targets=[&](FName Id){return Hits.FilterByPredicate([&](const auto& H){return H.Action==Id;}).Num();};
+            auto Press=[&](FKey Key)
+            {
+                const FKeyEvent Event(Key,FModifierKeysState(),0,false,0,0);
+                App.ProcessKeyDownEvent(Event);
+                App.ProcessKeyUpEvent(Event);
+            };
+            if (SessionErrors) {Finish();return;}
             switch (SessionStep++)
             {
             case 0: if (G.bHasSlot) G.DeleteRun();break;
             case 1: Click("play");break;
             case 2:
                 Expect(Visit(Node::Event),TEXT("visit gear site"));
-                G.ActiveEventStations={"gear_forge","fusion_forge"};
-                G.StockStations(G.Dice.GetCurrentSeed());
-                Expect(G.Gears.Offers.Num()==3,TEXT("three forge options"));break;
-            case 3: Click("station",0);break;
-            case 4: Click("gearlink",2);break;
-            case 5: Shot(TEXT("GearOffers"));break;
-            case 6: Click("claimgear",0);break;
-            case 7: Click("commitstation");break;
+                G.ActiveEventStations={Legacy?FName("upgrade_altar"):FName("gear_forge"),"fusion_forge"};
+                G.StockStations(42);
+                if (Legacy) {G.bLegacyGear=true;G.Gears.Draw(42);}
+                Expect(G.Gears.Offers.Num()==3,TEXT("three forge options"));
+                if (SessionErrors) break;
+                // A paid-out connection from an earlier visit. No other spares.
+                G.Gears.Links[2].Kind=G.Gears.Offers[1];
+                ++G.Gears.Earned[int32(G.Gears.Offers[1])];
+                G.SaveRun();
+                break;
+            case 3: Open();break;
+            case 4:
+                Expect(Modal=="gears" && StationPlan.Offer==INDEX_NONE && Targets("pickgear")==3 &&
+                    !Targets("gearlink") && !Targets("commitstation"),TEXT("offer first, no default purchase"));
+                Shot(TEXT("GearOffers"));break;
+            case 5:
+                Click("pickgear",1);
+                Expect(!G.Writing() && !G.Gears.bClaimed && StationPlan.Offer==1,TEXT("choice does not save"));
+                break;
+            case 6:
+                Expect(Targets("gearlink")==3 && !Hits.ContainsByPredicate([](const auto& H)
+                    {return H.Action=="gearlink" && H.Index==2;}),TEXT("same kind disabled only on occupied link"));
+                Act("gearlink",2); Act("gearlink",4);
+                Expect(!G.Writing() && !G.Gears.bClaimed,TEXT("invalid link cannot redeem"));
+                break;
+            case 7: Press(EKeys::Escape);break;
             case 8:
-                Expect(G.Gears.bClaimed && G.SavedRun && G.SavedRun->Gears.bClaimed &&
-                    !G.ClaimGear(1,0) && G.Gold==6,TEXT("one free connection saved"));break;
+                Expect(Modal.IsNone() && !G.Gears.bClaimed && !G.Writing(),TEXT("escape cancels choice"));
+                Press(EKeys::G);break;
+            case 9: Expect(Modal=="gears" && !Targets("gearlink"),TEXT("G reopens without selection"));Click("pickgear",2);break;
+            case 10: Click("close");break;
+            case 11:
+                Expect(Modal.IsNone() && !G.Gears.bClaimed && G.SavedRun && !G.SavedRun->Gears.bClaimed &&
+                    G.Gears.Earned==G.SavedRun->Gears.Earned && G.Gears.Offers==G.SavedRun->Gears.Offers &&
+                    G.Dice.GetCurrentSeed()==G.SavedRun->Seed && !G.Writing(),TEXT("close preserves stock and save"));
+                Open();break;
+            case 12: Click("pickgear",1);break;
+            case 13: Click("pickgear",0);break;
+            case 14:
+                Expect(Targets("gearlink")==4 && StationPlan.Offer==0 && !G.Gears.bClaimed,TEXT("reselect before fitting"));
+                Shot(TEXT("GearSelected"));break;
+            case 15:
+                Click("gearlink",Target);
+                ClickAt(FVector2f(228+371*Target+173,735));
+                Expect(Modal=="gears" && G.Gears.bClaimed && G.Gears.Links[Target].Kind==G.Gears.Offers[0],
+                    TEXT("link click equips immediately"));
+                break;
+            case 16:
+                Expect(!Targets("pickgear") && !Targets("gearlink") && G.SavedRun && G.SavedRun->Gears.bClaimed &&
+                    G.Gears.Earned==G.SavedRun->Gears.Earned && G.Gears.Earned[int32(G.Gears.Offers[0])]==1 &&
+                    G.Gears.Available(G.Gears.Offers[1])==(Legacy?0:1) && !G.ClaimGear(1,0) && G.Gold==6 &&
+                    G.ResolvedChoices.Contains("gear_forge")==!Legacy,TEXT("single reward and former gear recovered"));
+                Shot(TEXT("GearInstalled"));break;
+            case 17: Click("close");break;
+            case 18: Shot(TEXT("GearComplete"));break;
+            case 19: Open();break;
+            case 20:
+                Expect(Modal=="gears" && !Targets("pickgear") && !Targets("gearlink") &&
+                    G.Gears.Links[Target].Kind==G.Gears.Offers[0] && !G.ClaimGear(2,1),TEXT("read-only completed forge"));
+                Shot(TEXT("GearReopened"));break;
             default: Finish();
             }
             return;
@@ -1893,7 +1954,14 @@ void USlatroHUDWidget::TestSession()
         case 1:
             Expect(G.Phase==Phase::Event && G.Gears.bClaimed && G.Gears.Offers.Num()==3 &&
                 G.Gears.Links[2].Kind==G.Gears.Offers[0] && !G.ClaimGear(1,0),TEXT("restore forge without reroll"));
-            Click("next"); break;
+            Click("station",0); SessionStep=40; break;
+        case 40:
+            Expect(Modal=="gears" && !Hits.ContainsByPredicate([](const auto& H)
+                {return H.Action=="gearlink" || H.Action=="pickgear";}) && G.Gears.Available(G.Gears.Offers[1])==1,
+                TEXT("recovered gear and completed forge on disk"));
+            Shot(TEXT("GearReloaded"));break;
+        case 41: Click("close");break;
+        case 42: Click("next"); SessionStep=2;break;
         case 2: Expect(Visit(Node::Workshop),TEXT("workshop entry"));break;
         case 3: Click("gears");break;
         case 4: Click("gearlink",2);break;

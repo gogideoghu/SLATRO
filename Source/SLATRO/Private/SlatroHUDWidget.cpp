@@ -477,8 +477,7 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
                 FX->Play(Sfx::Buy);
             }
         }
-        else if (Action=="gearlink") P.Link=Index;
-        else if (Action=="claimgear" || Action=="grant") P.Offer=Index;
+        else if (Action=="grant") P.Offer=Index;
         else if (Action=="process") P.bModify=Index!=0;
         else if (Action=="sourcecard" || Action=="targetcard")
         {
@@ -574,9 +573,9 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
         if (G.Phase==EPlay::Event && !G.bLegacyGear)
         {
             Act("station",G.ActiveEventStations.IndexOfByKey("gear_forge"));
-            StationPlan.Link=Index;
             return;
         }
+        StationPlan.Link=INDEX_NONE;
         Modal="gears"; GearLink=Index;
         Hits.Reset();
         FX->Play(Sfx::UIClick,.18f);
@@ -590,18 +589,30 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
     if (Modal=="gears" && Action!="close")
     {
         bool Changed=false;
-        if (Action=="gearlink" && G.Gears.Links.IsValidIndex(Index))
+        if (G.Phase==EPlay::Event)
+        {
+            // Only a link click commits. The pending offer belongs to this modal,
+            // including when an older run still has a separate forge.
+            if (G.Gears.bClaimed) return;
+            if (Action=="pickgear" && G.Gears.Offers.IsValidIndex(Index))
+                StationPlan.Offer=Index;
+            else if (Action=="gearlink" && G.Gears.Offers.IsValidIndex(StationPlan.Offer) &&
+                G.Gears.Links.IsValidIndex(Index))
+            {
+                auto Pick=StationPlan;
+                Pick.Link=Index;
+                Changed=G.bLegacyGear?G.ClaimGear(Pick.Offer,Index):G.ApplyStation("gear_forge",Pick);
+                if (Changed) StationPlan=Pick;
+            }
+            else return;
+        }
+        else if (Action=="gearlink" && G.Gears.Links.IsValidIndex(Index))
         {
             if (GearSwapFrom!=INDEX_NONE) Changed=G.SwapGears(GearSwapFrom,Index);
             GearSwapFrom=INDEX_NONE;
             GearLink=Index;
         }
         else if (Action=="swapgear") GearSwapFrom=GearSwapFrom==INDEX_NONE?GearLink:INDEX_NONE;
-        else if (Action=="claimgear")
-        {
-            Changed=G.ClaimGear(Index,GearLink);
-            if (Changed) ResetSelection();
-        }
         else if (Action=="fitgear" && Index>=0 && Index<=FSlatroGearTrain::Count)
             Changed=G.FitGear(GearLink,ESlatroGear(Index));
         Hits.Reset();
@@ -780,6 +791,13 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
     {
         ResetSelection();
         if (!G.AtService(EPlay::Event) || !G.ActiveEventStations.IsValidIndex(Index)) return;
+        if (G.Phase==EPlay::Event && G.ActiveEventStations[Index]=="gear_forge")
+        {
+            StationPlan.Link=INDEX_NONE;
+            Modal="gears";
+            Hits.Reset();
+            return;
+        }
         if (G.ResolvedChoices.Contains(G.ActiveEventStations[Index])) return;
         StationId=G.ActiveEventStations[Index];
         Modal=G.Facility(StationId)?"facility":"station";

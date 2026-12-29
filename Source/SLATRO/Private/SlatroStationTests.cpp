@@ -144,7 +144,10 @@ bool USlatroGameSubsystem::CheckStations()
     if (!Visit("upgrade_altar")) return false;
     Gears.Draw(53);
     const auto OldStock=Gears.Offers;
-    Test(Reload(10) && bLegacyGear && Gears.Offers==OldStock && ClaimGear(0,0) && Reload() && !ClaimGear(0,0),TEXT("v10 separate forge"));
+    Gears.Links[0].Kind=OldStock[1];
+    ++Gears.Earned[int32(OldStock[1])];
+    Test(Reload(10) && bLegacyGear && Gears.Offers==OldStock && !ClaimGear(1,0) && !Gears.bClaimed &&
+        ClaimGear(0,0) && Reload() && Gears.Available(OldStock[1])==1 && !ClaimGear(0,0),TEXT("v10 separate forge"));
     // Same source strips, stops and one conversion opportunity. No nudge,
     // luck selection, random breakage or further offers in this comparison.
     for (int32 Battery=0;Battery<2;++Battery)

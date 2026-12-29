@@ -219,6 +219,39 @@ bool USlatroGameSubsystem::CheckGears()
         FitGear(0,K::None) && !FitGear(1,Offered[0]) && FitGear(3,Offered[1]) &&
         !FitGear(0,Offered[1]) && Reload() && Gears.Links[3].Kind==Offered[1] && Gold==6,
         TEXT("move, remove, remount, no fabrication, workshop reload"));
+    // Cover every offer and mount, including full trains and same-kind refusals.
+    for (int32 Offer=0;Offer<3;++Offer)
+    for (int32 Link=0;Link<4;++Link)
+    {
+        BeginRun();
+        if (!Visit(ESlatroMapNodeType::Event)) return false;
+        ActiveEventStations={"gear_forge","fusion_forge"};
+        StockStations(41+Link);
+        if (Gears.Offers.Num()!=3) return false;
+        const auto Kind=Gears.Offers[Offer], Old=Gears.Offers[(Offer+1)%3];
+        const int32 Seed=Dice.GetCurrentSeed();
+        const int32 Same=(Link+1)%4;
+        Gears.Links[Same].Kind=Kind;
+        ++Gears.Earned[int32(Kind)];
+        if (Offer!=0)
+            for (int32 I=0;I<4;++I)
+                if (I!=Same) {Gears.Links[I].Kind=Old;++Gears.Earned[int32(Old)];}
+        const auto Stock=Gears.Earned;
+        FSlatroStationPlan Pick;
+        Pick.Offer=Offer;
+        Pick.Link=Same;
+        Check(!ApplyStation("gear_forge",Pick) && !ClaimGear(Offer,Same) && !ClaimGear(-1,Link) &&
+            !ClaimGear(3,Link) && !ClaimGear(Offer,-1) && !ClaimGear(Offer,4) &&
+            Gears.Earned==Stock && !Gears.bClaimed && ResolvedChoices.IsEmpty(),TEXT("forge rejects invalid or redundant input"));
+        Pick.Link=Link;
+        Check(ApplyStation("gear_forge",Pick) && !ApplyStation("gear_forge",Pick) &&
+            !ClaimGear((Offer+1)%3,Same) && Reload() && !ClaimGear(Offer,0) &&
+            Gears.Links[Link].Kind==Kind && Gears.Links[Same].Kind==Kind &&
+            Gears.Earned[int32(Kind)]==2 && !Gears.Available(Kind) &&
+            Gears.Earned[int32(Old)]==Stock[int32(Old)] && Gears.Available(Old)==(Offer?1:0) &&
+            ResolvedChoices.Contains("gear_forge") && Dice.GetCurrentSeed()==Seed && Gold==6,
+            TEXT("one free installation at chosen link and recovery across save"));
+    }
     SavedRun->Gears.Links.Pop();
     Check(!SavedRun->CanRestore(*this),TEXT("reject missing link"));
     UE_LOG(LogTemp,Display,TEXT("SLATRO GEARS checks=%d failed=%d"),Checks,Errors);

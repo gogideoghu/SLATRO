@@ -84,18 +84,22 @@ bool USlatroGameSubsystem::ClaimGear(int32 Offer,int32 Link)
     if (bAtMenu || Busy() || Machine.IsDispatching() || Phase!=ESlatroGamePhase::Event || Gears.bClaimed ||
         !Gears.Offers.IsValidIndex(Offer) || !Gears.Links.IsValidIndex(Link)) return false;
     const GearKind Kind=Gears.Offers[Offer];
-    if (Kind==GearKind::None || Gears.Earned[int32(Kind)]>=4) return false;
+    auto& Target=Gears.Links[Link];
+    if (Kind==GearKind::None || !Gears.Earned.IsValidIndex(int32(Kind)) ||
+        Gears.Earned[int32(Kind)]>=4 || Target.Kind==Kind) return false;
     if (!bLegacyGear)
     {
-        if (!ActiveEventStations.Contains("gear_forge") || ResolvedChoices.Contains("gear_forge") ||
-            Gears.Links[Link].Kind==Kind) return false;
+        if (!ActiveEventStations.Contains("gear_forge") || ResolvedChoices.Contains("gear_forge")) return false;
         ResolvedChoices.Add("gear_forge");
     }
     ++Gears.Earned[int32(Kind)];
     Gears.bClaimed=true;
-    auto& Target=Gears.Links[Link];
-    if (Target.Kind!=Kind) { Target=FSlatroCoupling{}; Target.Kind=Kind; }
-    return Tell(FString::Printf(TEXT("%d–%d번 릴  ·  %s 장착"),Link+1,Link+2,FSlatroGearTrain::Spec(Kind).Name),true);
+    const GearKind Old=Target.Kind;
+    Target=FSlatroCoupling{};
+    Target.Kind=Kind;
+    FString Result=FString::Printf(TEXT("%d–%d번 릴  ·  %s 장착"),Link+1,Link+2,FSlatroGearTrain::Spec(Kind).Name);
+    if (Old!=GearKind::None) Result+=FString::Printf(TEXT("  ·  %s 회수"),FSlatroGearTrain::Spec(Old).Name);
+    return Tell(Result,true);
 }
 
 bool USlatroGameSubsystem::FitGear(int32 Link,GearKind Kind)

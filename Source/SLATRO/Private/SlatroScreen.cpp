@@ -467,6 +467,7 @@ struct FTable
     void Lever(bool Ready);
     void NudgeKey(int r,bool Up,bool Enabled);
     void WildPicker();
+    void GearForge();
     void GearPanel();
     void FacilityPanel();
     void DrivePanel();
@@ -1652,7 +1653,9 @@ void FTable::Hub()
             Text(Event.DisplayName,x+20,671,577,49,27,Color);
             Paragraph(Event.Description,x+24,719,569,62,19,Pearl,2,0);
             FString Label=G.Facility(Id)?FString(TEXT("무료 1회  ·  선택하기")):Choice?FString(TEXT("선택지 보기")):Id=="dismantle_bench"?FString(TEXT("분해하기")):TEXT("이용하기  ")+Dollars(G.StationCost(Id));
-            if (G.ResolvedChoices.Contains(Id) || (Id=="dismantle_bench" && G.bDismantled)) Btn(NAME_None,0,TEXT("이용 완료"),x+85,787,447,56,Slate,Muted);
+            if (Id=="gear_forge" && G.Gears.bClaimed)
+                Btn("station",i,TEXT("이용 완료  ·  연결 보기"),x+85,787,447,56,Steel,Pearl,20);
+            else if (G.ResolvedChoices.Contains(Id) || (Id=="dismantle_bench" && G.bDismantled)) Btn(NAME_None,0,TEXT("이용 완료"),x+85,787,447,56,Slate,Muted);
             else Btn("station",i,Label,x+85,787,447,56,Color,Ink,20);
         }
     }
@@ -1907,22 +1910,7 @@ void FTable::FacilityPanel()
         Pick("process",0,TEXT("카트리지 획득"),184,206,760,!P.bModify);
         Pick("process",1,Id=="power_plant"?TEXT("전력 회로 강화"):TEXT("열 발생기 부여"),976,206,760,P.bModify);
     }
-    if (Id=="gear_forge")
-    {
-        for (int32 I=0;I<4;++I)
-            Pick("gearlink",I,N(I+1)+TEXT(" – ")+N(I+2)+TEXT("    ")+FSlatroGearTrain::Spec(G.Gears.Links[I].Kind).Name,184+I*392,208,375,P.Link==I);
-        for (int32 I=0;I<G.Gears.Offers.Num();++I)
-        {
-            const auto& Spec=FSlatroGearTrain::Spec(G.Gears.Offers[I]);
-            const float X=184+I*524;
-            Inset(X,292,504,389);
-            Cog(X+252,382,111,P.Offer==I?Mint:Gold);
-            Text(Spec.Name,X+16,453,472,53,27,Pearl);
-            Paragraph(Spec.Rule,X+23,509,458,85,20,Muted,2,0);
-            Pick("claimgear",I,P.Offer==I?TEXT("선택됨"):TEXT("이 기어 선택"),X+22,606,460,P.Offer==I);
-        }
-    }
-    else if (!Offers.IsEmpty() && !P.bModify)
+    if (!Offers.IsEmpty() && !P.bModify)
     {
         if (!Mode) Text(TEXT("세 제안 중 한 장을 선택하세요"),184,204,1552,62,24,Gold);
         for (int32 I=0;I<Offers.Num();++I)
@@ -2127,9 +2115,86 @@ void FTable::DrivePanel()
     Btn(U.DrivePick.IsNone()?NAME_None:FName("applydrive"),0,TEXT("적용"),1343,862,322,61,Mint,Ink,24);
 }
 
+void FTable::GearForge()
+{
+    const auto& Train=G.Gears;
+    const auto& Pick=U.StationPlan;
+    const bool Done=Train.bClaimed;
+    const bool Selected=Train.Offers.IsValidIndex(Pick.Offer);
+    const auto Chosen=Selected?Train.Offers[Pick.Offer]:ESlatroGear::None;
+    const TCHAR* Tier[]={TEXT("일반"),TEXT("고급"),TEXT("희귀"),TEXT("전설")};
+
+    Panel(172,107,1576,858,Slate,Edge,21);
+    Box(190,122,1540,101,Deck,13);
+    Icon("T_Event_gear_forge_512",216,126,90);
+    Area("event_gear_forge",216,126,90,90);
+    Text(TEXT("기어 제작소"),320,133,386,73,32,Mint,ETypeFace::Bold,-1);
+    Text(Done?TEXT("무료 장착 완료"):Selected?TEXT("무료 1회   ·   연결점을 누르면 즉시 장착"):TEXT("무료 1회   ·   장착할 기어를 고르세요"),
+        716,136,720,70,22,Done?Mint:Gold,ETypeFace::Bold,1);
+    Btn("close",0,Done?TEXT("닫기"):TEXT("취소   ESC"),1485,140,207,56);
+
+    for (int32 I=0;I<Train.Offers.Num();++I)
+    {
+        const auto Kind=Train.Offers[I];
+        const auto& Spec=FSlatroGearTrain::Spec(Kind);
+        const float X=228+I*495;
+        const bool On=I==Pick.Offer;
+        const bool Hot=!Done && Hit("pickgear",I,X,252,471,283);
+        const uint32 Color=GearColor(Kind);
+        Panel(X,252,471,283,On?0x163836:Deck,On?Mint:Hot?Pearl:Steel,14);
+        Cog(X+62,317,66,Color);
+        Area(SlatroKeywords::Gear(int32(Kind)),X+24,279,76,76);
+        Text(Tier[Spec.Tier],X+116,267,330,36,18,Color,ETypeFace::Body,-1);
+        Text(Spec.Name,X+116,301,330,54,27,Pearl,ETypeFace::Bold,-1);
+        Paragraph(Spec.Rule,X+23,358,425,96,20,Muted,3,0);
+        if (!Done || On)
+        {
+            Box(X+21,464,429,50,On?Mint:Hot?Pearl:Steel,8);
+            Text(Done?TEXT("장착 완료"):On?TEXT("선택 중"):TEXT("이 기어 선택"),X+25,464,421,50,20,
+                On || Hot?Ink:Pearl,ETypeFace::Bold);
+        }
+    }
+
+    FString Prompt=TEXT("현재 릴 연결 상태");
+    if (Done && Selected)
+        Prompt=FString::Printf(TEXT("%d–%d번 릴에 %s 장착 완료"),Pick.Link+1,Pick.Link+2,FSlatroGearTrain::Spec(Chosen).Name);
+    else if (!Done && Selected)
+        Prompt=FString(FSlatroGearTrain::Spec(Chosen).Name)+TEXT("   ·   어느 릴 사이에 장착?");
+    Text(Prompt,226,553,1468,72,25,Selected?Mint:Pearl,ETypeFace::Bold);
+    Box(272,739,1368,10,Ink,5);
+    for (int32 I=0;I<Train.Links.Num();++I)
+    {
+        const float X=228+I*371;
+        const auto Old=Train.Links[I].Kind;
+        const bool Empty=Old==ESlatroGear::None;
+        const bool Installed=Done && Selected && I==Pick.Link;
+        const bool Ready=Selected && !Done && Old!=Chosen;
+        const bool Hot=Ready && Hit("gearlink",I,X,636,347,204);
+        const uint32 Color=Empty?Mint:Gold;
+        Panel(X,636,347,204,Hot?Slate:Well,Hot?Pearl:Installed?Mint:Ready?Color:Steel,12);
+        Text(N(I+1)+TEXT("  –  ")+N(I+2)+TEXT("번 릴"),X+12,652,323,51,24,Pearl,ETypeFace::Bold);
+        if (Empty && !Ready)
+        {
+            Cog(X+174,732,43,Steel);
+            Text(TEXT("빈 연결점"),X+22,773,303,46,19,Muted,ETypeFace::Bold);
+            continue;
+        }
+        Cog(X+60,732,43,Empty?Steel:GearColor(Old));
+        Text(Empty?TEXT("비어 있음"):FSlatroGearTrain::Spec(Old).Name,X+94,705,236,52,21,Muted,ETypeFace::Body,-1);
+        if (Ready) Box(X+20,773,307,46,Hot?Pearl:Color,8);
+        const TCHAR* Label=Ready?(Empty?TEXT("여기에 장착"):TEXT("교체 · 기존 기어 회수")):
+            Installed?TEXT("장착 완료"):Selected && !Done?TEXT("같은 기어 장착 중"):TEXT("장착 중");
+        Text(Label,X+22,773,303,46,19,Ready?Ink:Installed?Mint:Muted,ETypeFace::Bold);
+    }
+    Text(Done?TEXT("기어 작업대에서 무료로 옮기거나 해제할 수 있습니다."):
+        Selected?TEXT("교체하면 기존 기어를 회수합니다. 기어 작업대에서 다시 쓸 수 있습니다."):
+        TEXT("기어를 고른 뒤 원하는 연결점을 누르면 즉시 장착됩니다."),
+        225,861,1470,68,20,Muted);
+}
+
 void FTable::GearPanel()
 {
-    const bool Forge=G.Phase==Phase::Event;
+    if (G.Phase==Phase::Event) { GearForge(); return; }
     const bool Workshop=G.AtService(Phase::Workshop);
     const bool Swapping=U.GearSwapFrom!=INDEX_NONE;
     const auto& Train=G.Gears;
@@ -2137,8 +2202,8 @@ void FTable::GearPanel()
     Panel(172,107,1576,858,Slate,Edge,21);
     Box(190,122,1540,101,Deck,13);
     Cog(250,172,60,Gold);
-    Text(Forge?TEXT("기어 제작소"):Workshop?TEXT("기어 작업대"):TEXT("릴 연결 상태"),306,129,480,79,33,Gold,ETypeFace::Bold,-1);
-    Text(Forge?TEXT("한 곳에 한 개 장착  ·  방문당 1회"):Workshop?TEXT("장착과 이동은 무료입니다"):TEXT("한 번에 너지 1회 소모"),775,136,667,70,21,Muted,ETypeFace::Body,1);
+    Text(Workshop?TEXT("기어 작업대"):TEXT("릴 연결 상태"),306,129,480,79,33,Gold,ETypeFace::Bold,-1);
+    Text(Workshop?TEXT("장착 · 이동 · 해제 무료"):TEXT("한 번에 너지 1회 소모"),775,136,667,70,21,Muted,ETypeFace::Body,1);
     Btn("close",0,TEXT("닫기"),1485,140,207,56);
     Box(277,350,1348,10,Ink,5);
     for (int32 I=0;I<4;++I)
@@ -2154,38 +2219,17 @@ void FTable::GearPanel()
         Cog(X+53,356,56,GearColor(L.Kind));
         Text(FSlatroGearTrain::Spec(L.Kind).Name,X+92,317,241,58,22,Pearl,ETypeFace::Bold);
         const TCHAR* Status=L.Kind==ESlatroGear::None?TEXT("비어 있음"):
-            !Forge && !Workshop && G.BlockedLink(I)?TEXT("중앙 잠금"):
+            !Workshop && G.BlockedLink(I)?TEXT("중앙 잠금"):
             L.Kind==ESlatroGear::Clutch?(L.bEngaged?TEXT("연결"):TEXT("해제")):
             L.Kind==ESlatroGear::Reduce?(L.bHalf?TEXT("1 / 2"):TEXT("0 / 2")):TEXT("장착 중");
         Text(Status,X+95,375,232,38,18,Accent);
-    }
-    if (Forge)
-    {
-        Text(Train.bClaimed?TEXT("이번 제작소에서 이미 장착했습니다"):TEXT("위에서 연결 지점을 고른 뒤 아래 기어 하나를 선택하세요"),225,442,1470,60,23,Pearl,ETypeFace::Bold);
-        for (int32 I=0;I<Train.Offers.Num();++I)
-        {
-            const float X=228+I*495;
-            const auto Kind=Train.Offers[I];
-            const auto& Info=FSlatroGearTrain::Spec(Kind);
-            const uint32 Color=GearColor(Kind);
-            const TCHAR* Tier[]={TEXT("일반"),TEXT("고급"),TEXT("희귀"),TEXT("전설")};
-            Area(SlatroKeywords::Gear(int32(Kind)),X,517,471,217);
-            Panel(X,517,471,319,Deck,Color,14);
-            Cog(X+59,579,63,Color);
-            Text(Tier[Info.Tier],X+105,534,330,36,18,Color,ETypeFace::Body,-1);
-            Text(Info.Name,X+105,570,330,53,26,Pearl,ETypeFace::Bold,-1);
-            Paragraph(Info.Rule,X+23,628,425,106,20,Pearl,3,0);
-            Btn(Train.bClaimed?NAME_None:FName("claimgear"),I,Train.bClaimed?TEXT("이용 완료"):TEXT("획득 · 장착"),X+24,750,423,58,Color,Ink);
-        }
-        Text(TEXT("이전 기어는 작업장에서 다시 장착할 수 있습니다"),223,859,1474,60,21,Muted);
-        return;
     }
     const auto& Info=FSlatroGearTrain::Spec(Link.Kind);
     Inset(228,460,1460,88);
     Text(Info.Rule,254,470,1410,68,22,Pearl);
     if (Workshop)
     {
-        Text(Swapping?TEXT("위에서 옮겨 갈 연결 지점을 선택하세요"):TEXT("남은 수량  ·  사용할 기어를 누르면 현재 위치에 장착됩니다"),252,557,1416,63,21,Mint);
+        Text(Swapping?TEXT("위에서 옮겨 갈 연결 지점을 선택하세요"):TEXT("연결점 선택 → 기어를 눌러 장착   ·   숫자는 장착하지 않은 보유 수량입니다"),252,557,1416,63,21,Mint);
         for (int32 I=0;I<8;++I)
         {
             const auto Kind=ESlatroGear(I+1);
