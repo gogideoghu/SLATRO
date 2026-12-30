@@ -4,14 +4,14 @@ namespace
 {
     using B13=ESlatroBossGimmick;
     // Each new spin adds a rule. After all eleven, the per-spin bonus keeps growing.
-    constexpr B13 Sequence[]={B13::Magnet,B13::Clock,B13::Mirror,B13::Chameleon,B13::Switch,
+    constexpr B13 OverdriveRuleSequence[]={B13::Magnet,B13::Clock,B13::Mirror,B13::Chameleon,B13::Switch,
         B13::Mutator,B13::Echo,B13::Clutch,B13::Generator,B13::Furnace,B13::Resonance};
-    const TCHAR* const Labels[]={TEXT("자석"),TEXT("시계"),TEXT("역순"),TEXT("표적"),TEXT("행 전환"),
+    const TCHAR* const OverdriveRuleLabels[]={TEXT("자석"),TEXT("시계"),TEXT("역순"),TEXT("표적"),TEXT("행 전환"),
         TEXT("변이"),TEXT("메아리"),TEXT("클러치"),TEXT("발전"),TEXT("용광로"),TEXT("공명")};
-    static_assert(UE_ARRAY_COUNT(Sequence)==UE_ARRAY_COUNT(Labels));
+    static_assert(UE_ARRAY_COUNT(OverdriveRuleSequence)==UE_ARRAY_COUNT(OverdriveRuleLabels));
     int32 Unlock(B13 Kind)
     {
-        for (int32 I=0;I<int32(UE_ARRAY_COUNT(Sequence));++I) if (Sequence[I]==Kind) return I+1;
+        for (int32 I=0;I<int32(UE_ARRAY_COUNT(OverdriveRuleSequence));++I) if (OverdriveRuleSequence[I]==Kind) return I+1;
         return MAX_int32;
     }
 }
@@ -96,9 +96,9 @@ FString USlatroGameSubsystem::RuleHint() const
     const int32 SpinNumber=Circuit.Turn+int32(Next);
     if (Boss==B13::Overdrive)
     {
-        const int32 N=FMath::Min(SpinNumber,int32(UE_ARRAY_COUNT(Sequence)));
+        const int32 N=FMath::Min(SpinNumber,int32(UE_ARRAY_COUNT(OverdriveRuleSequence)));
         return FString::Printf(TEXT("%s%d개 누적 · %s · 주 배수 +%lld"),Next?TEXT("다음 "):TEXT(""),N,
-            Labels[N-1],int64(SpinNumber)*2);
+            OverdriveRuleLabels[N-1],int64(SpinNumber)*2);
     }
     if (Boss==B13::Switch && Next)
     {

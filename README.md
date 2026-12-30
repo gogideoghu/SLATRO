@@ -61,8 +61,7 @@
 ## 실행
 
 - **Windows**에서 `Builds/Windows/SLATRO.exe`를 실행하세요. 배포할 때는 Windows 폴더 전체를 함께 옮기세요.
-- **Unreal Engine 5.9**에서 작업하려면 `OpenEditor.cmd`를 실행한 뒤 `Arcade` 맵에서 Play를 누르세요. 에디터에서 바로 열 때는 `SLATRO.uproject`를 선택합니다.
-- 기본 엔진 경로는 `C:\Program Files\Epic Games\UE_5.9`입니다. 설치 위치가 다르면 UE_ROOT에 엔진 설치 폴더를 지정하세요.
+- **Unreal Engine 5.9**에서 작업하려면 `OpenEditor.cmd`를 실행한 뒤 `Arcade` 맵에서 Play를 누르세요. 실행할 때마다 C++ 코드 변경을 확인하고 필요한 모듈을 빌드합니다.
 - 스핀 최고점, 최고 앤티, 한 판에서 가장 많이 깬 블라인드 수를 `SLATRO_HighScore` 슬롯에 저장합니다. 상단 메뉴를 누르면 SLATRO_ActiveRun에 저장한 뒤 메인 메뉴로 돌아갑니다. 게임 오버 시 진행만 삭제됩니다.
 
 ## 조작
@@ -214,7 +213,14 @@
 
 ## 재빌드와 테스트
 
-이 PC에서 UE 5.9가 기본 MSVC 14.51을 차단해 프로젝트 전용 `.SDK` 아래에 MSVC 14.50.35739를 준비했습니다. 실행 스크립트는 해당 폴더가 있으면 현재 프로세스의 UE_SDKS_ROOT에만 적용합니다. 다른 PC에서 소스를 빌드하려면 지원되는 MSVC와 Windows SDK가 필요합니다. 패키징된 게임은 이 폴더를 사용하지 않습니다.
+### 다른 Windows PC에서 이어서 작업하기
+
+1. 새 PC에서는 GitHub Desktop으로 이 저장소를 복제하고 `main` 브랜치를 선택하세요. 기존 복제본에서는 에디터를 닫고 로컬 변경을 먼저 커밋한 뒤 **Fetch origin → Pull origin**을 누르세요. 터미널에서는 `main`에서 `git pull --ff-only origin main`으로 받을 수 있습니다. 브랜치가 갈라졌다는 메시지가 나오면 양쪽 커밋을 확인한 후 병합하세요.
+2. PC마다 Unreal Engine 5.9와 C++ 도구를 설치하세요. Visual Studio Installer에서 **Build Tools 2022 17.14**에 [VS2022.vsconfig](Build/Windows/VS2022.vsconfig)를 가져오면 MSVC v143, Windows SDK 10.0.26100, .NET Framework 4.8 SDK와 타기팅 팩을 선택할 수 있습니다. UE 5.9는 MSVC 14.51을 차단합니다. 기존 `.SDK\HostWin64\Win64\VS2026`이 있으면 실행 스크립트에서만 계속 사용합니다.
+3. `OpenEditor.cmd`를 실행하세요. 엔진은 `UE_ROOT`, Epic Games Launcher의 5.9 설치 경로, `C:\Program Files\Epic Games\UE_5.9` 순으로 찾습니다. 설치 위치를 직접 지정하려면 해당 PC의 사용자 환경 변수 `UE_ROOT`에 `Engine` 폴더의 상위 폴더를 넣고 새 터미널을 여세요. Git for Windows가 PATH에 있으면 빌드 스크립트가 이 저장소에 `SecurityToken` 제외 필터를 설정합니다.
+4. 다른 PC로 옮기기 전에 에디터에서 저장하고 닫으세요. GitHub Desktop에서 변경된 소스와 에셋을 확인하고 **Commit to main → Push origin**으로 올리세요. 다음 PC에서 1번의 Pull을 마친 뒤 `OpenEditor.cmd`를 실행하세요. 같은 `.uasset`이나 `.umap`을 두 PC에서 동시에 편집하면 병합하기 어렵습니다.
+
+개인 세이브, `.SDK`, `Binaries`, `Intermediate`, `Saved`와 패키징 결과물은 Git으로 옮기지 않습니다. 빌드 결과물은 각 복제본에서 생성합니다.
 
 에디터를 닫고 프로젝트 루트에서 해당 명령을 실행하세요.
 
