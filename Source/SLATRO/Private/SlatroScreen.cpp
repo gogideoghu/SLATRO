@@ -249,17 +249,23 @@ struct FTable
         FString Prefix,Amount;
         if (Id=="solo_drive" && S.Split(TEXT(" · "),&Prefix,&Amount))
             Lines={TEXT("스핀 후"),TEXT("릴 하나 재회전"),Amount};
+        else if (Id=="all_in_jackpot" && S.Split(TEXT(" ×"),&Prefix,&Amount))
+            Lines={TEXT("포 오브 어 카인드"),TEXT("또는 잭팟"),TEXT("×")+Amount};
+        else if (Id=="resonance_amp" && S.Split(TEXT("오른쪽 릴 "),&Prefix,&Amount))
+            Lines={TEXT("연결된 두 릴이"),TEXT("같은 심볼로 득점"),TEXT("오른쪽 ")+Amount};
+        else if (Id=="dual_reader" && S.Split(TEXT("심볼 "),&Prefix,&Amount,ESearchCase::CaseSensitive,ESearchDir::FromEnd))
+            Lines={TEXT("득점 심볼 중"),TEXT("기본 칩 최고"),Amount};
         else if (Id=="memory_core" && S.Split(TEXT(" · "),&Prefix,&Amount))
             Lines={TEXT("직전 정산"),TEXT("심볼 하나 복원"),Amount};
         else if (Id=="symbol_copier" && S.Split(TEXT(" · "),&Prefix,&Amount))
             Lines={TEXT("이웃 릴에"),TEXT("심볼 복사"),Amount};
         else if (Id=="enhance_copier" && S.Split(TEXT(" · "),&Prefix,&Amount))
-            Lines={TEXT("득점 강화 복제"),TEXT("옆 칸에 임시"),Amount};
+            Lines={TEXT("득점 칸의 강화"),TEXT("옆 릴에 임시 복제"),Amount};
         else if (Id=="full_restore" && S.Split(TEXT(" · "),&Prefix,&Amount))
             Lines={TEXT("직전 정산"),TEXT("한 줄 복원"),Amount};
         else if ((Id=="gear_dynamo" || Id=="conversion_dynamo") && S.Split(TEXT(" +"),&Prefix,&Amount))
         {
-            Lines={Id=="gear_dynamo"?TEXT("연동 이동당"):TEXT("WILD 변경당"),TEXT("전력 +")+Amount};
+            Lines={Id=="gear_dynamo"?TEXT("릴 연동마다"):TEXT("WILD 변경당"),TEXT("전력 +")+Amount};
         }
         else if ((Id=="heat_gen" || Id=="friction_gear" || Id=="overvoltage") && S.Split(TEXT(" 열 +"),&Prefix,&Amount))
             Lines={Prefix,TEXT("열 +")+Amount};
@@ -282,7 +288,7 @@ struct FTable
         else if (Id=="runaway" && S.Split(TEXT(" ×"),&Prefix,&Amount))
             Lines={TEXT("열 50 이상"),TEXT("득점 심볼마다"),TEXT("×")+Amount};
         else if (Id=="overclock" && S.Split(TEXT(" 릴 "),&Prefix,&Amount))
-            Lines={TEXT("열 20 소비"),TEXT("주 득점 릴"),Amount};
+            Lines={TEXT("열 20 소비"),TEXT("주 정산 득점 릴"),Amount};
         else if (Id=="discharge" && S.Split(TEXT(" ×"),&Prefix,&Amount))
             Lines={TEXT("전력 전부 소비"),TEXT("전력당"),TEXT("×")+Amount};
         else if (Id=="interest_coil" && S.Split(TEXT(" +"),&Prefix,&Amount))
@@ -292,11 +298,11 @@ struct FTable
             // Keep the factor together and avoid wrapping a Korean suffix onto its own line.
             const FString Factor=TEXT("배수 ×")+Amount;
             if (Id=="symmetry_xmult") Lines={TEXT("1·5번과 2·4번"),TEXT("모두 대칭"),Factor};
-            else if (Id=="foil_overclock") Lines={TEXT("중앙 줄 강화"),TEXT("2개 이상"),Factor};
+            else if (Id=="foil_overclock") Lines={TEXT("페이라인 강화"),TEXT("2개 이상"),Factor};
             else if (Id=="nudge_overdrive") Lines={TEXT("이번 스핀 너지"),TEXT("2회 이상"),Factor};
             else if (Id=="no_nudge_zen") Lines={TEXT("이번 스핀"),TEXT("너지 미사용"),Factor};
             else if (Id=="poly_conductor") Lines={TEXT("폴리·홀로"),TEXT("심볼마다"),Factor};
-            else if (Id=="rainbow_xmult") Lines={TEXT("중앙 줄 심볼"),TEXT("5종 모두 다름"),Factor};
+            else if (Id=="rainbow_xmult") Lines={TEXT("페이라인 심볼"),TEXT("5종 모두 다름"),Factor};
             else
             {
                 Prefix.RemoveFromEnd(TEXT(" 시"));
@@ -331,7 +337,7 @@ struct FTable
             {
                 FString Condition=Prefix.Left(Plus);
                 if (Id=="reel_trimmer") Condition=TEXT("줄인 릴 칸당");
-                else if (Id=="streak_capacitor") Condition=TEXT("같은 족보 연속");
+                else if (Id=="streak_capacitor") Condition=TEXT("직전 족보 반복");
                 else if (Id=="boss_hunter") Condition=TEXT("엘리트·보스전");
                 else if (Id=="combo_scholar") Condition=TEXT("족보 레벨당");
                 Lines={Condition,Prefix.Mid(Plus+1),Amount};
@@ -511,11 +517,11 @@ struct FTable
         const auto Id=Map?G.UpcomingBoss():G.Boss;
         if (Id!=ESlatroBossGimmick::Overdrive) return;
         const TCHAR* Effects[]={
-            TEXT("자석 · 너지 시 2·4번 같은 방향"),TEXT("시계 · 3번 릴 정지 후 한 칸 이동"),
-            TEXT("역순 · 오른쪽부터 정산"),TEXT("표적 · 지정 심볼 득점 릴당 배수 +6"),
-            TEXT("행 전환 · 상단부터 하단과 중앙 순환"),TEXT("변이 · 체리를 세븐으로 판독"),
-            TEXT("메아리 · 직전 첫 득점 심볼 복원"),TEXT("클러치 · 첫 연결 차단과 연결 교대"),
-            TEXT("발전 · 너지당 전력 +3 및 배수 +4"),TEXT("용광로 · 열 +10 및 배수 +3 / 다음 목표 +10%p"),
+            TEXT("자석 · 2·4번 릴이 같은 방향으로 이동"),TEXT("시계 · 3번 릴 정지 후 한 칸 이동"),
+            TEXT("역순 · 오른쪽부터 정산"),TEXT("표적 · 표적 심볼로 득점한 릴마다 배수 +6"),
+            TEXT("행 전환 · 상단 → 하단 → 중앙 순환"),TEXT("변이 · 체리를 세븐으로 판독"),
+            TEXT("메아리 · 직전 정산의 첫 득점 심볼 복원"),TEXT("클러치 · 첫 기어를 번갈아 차단·연결"),
+            TEXT("발전 · 너지당 전력 +3 및 배수 +4"),TEXT("용광로 · 열 +10 · 배수 +3 · 다음 목표에 기본값의 10% 추가"),
             TEXT("공명 · 직전 족보 반복 시 주 배수 ×1.6")};
         const float Y=Map?465:367;
         Panel(708,Y,952,536,Deck,Edge,12);
@@ -897,7 +903,7 @@ void FTable::Card(const FJokerCardInstance& J,float x,float y,float w,int Idx,bo
     {
         Box(x+4,y+4,w-8,133,Ink,7,.62f);
         Box(x+9,y+41,w-18,46,Ink,6);
-        Text(TEXT("전력 차단"),x+10,y+42,w-20,44,18,Red,ETypeFace::Bold);
+        Text(TEXT("작동 정지"),x+10,y+42,w-20,44,18,Red,ETypeFace::Bold);
         Rim(x+4,y+4,w-8,134,Red,3);
     }
     for(int Pin=0;Pin<6;Pin++)
@@ -1066,7 +1072,7 @@ void FTable::Tray(bool Service)
             const int Step=FMath::Max(0,G.ScoredSpinsThisRound-int(G.Phase==Phase::Scoring));
             Hint=FString::Printf(TEXT("과열 회로   ·   이번 정산 배수 %d%%   ·   최소 1"),FMath::Max(0,100-14*Step));
         }
-        if (G.Boss==ESlatroBossGimmick::HighVoltage && G.ActiveBag.Num()<2) Hint=TEXT("카트리지 1개 이하 · 전력 차단 없음");
+        if (G.Boss==ESlatroBossGimmick::HighVoltage && G.ActiveBag.Num()<2) Hint=TEXT("카트리지 1개 이하 · 정지한 카트리지 없음");
         Box(840,314,691,49,Ink,9);
         Box(843,317,685,43,Brass,7);
         Box(846,320,679,37,Well,6);
@@ -1444,22 +1450,22 @@ namespace
         case B::HeavyLever: return TEXT("너지가 줄어듭니다. 연결한 릴은 한 번에 조정할 수 있습니다.");
         case B::NoCherry: return TEXT("체리 자체의 득점은 막혀도 족보 판정에는 포함됩니다.");
         case B::LessSpin: return TEXT("스핀이 줄어듭니다. 정산 전에 너지로 족보를 맞춰 보세요.");
-        case B::TaxMan: return TEXT("정산할 때마다 골드가 나가지만 잔액은 0 아래로 내려가지 않습니다.");
-        case B::EdgeLock: return TEXT("첫 정산은 가운데 세 릴로 득점하세요. 다음부터 양 끝도 득점합니다.");
+        case B::TaxMan: return TEXT("정산마다 골드를 잃습니다. 골드가 부족하면 남은 만큼만 잃습니다.");
+        case B::EdgeLock: return TEXT("첫 정산은 가운데 세 릴로 득점하세요. 이후에는 양 끝 릴로도 득점할 수 있습니다.");
         case B::Overheat: return TEXT("첫 정산은 배수 손실이 없습니다. 높은 배율을 초반에 노리세요.");
-        case B::StaticNoise: return TEXT("정지 후 간섭 위치를 확인하세요. 해당 릴은 족보에는 포함됩니다.");
+        case B::StaticNoise: return TEXT("멈춘 뒤 노이즈가 낀 릴을 확인하세요. 득점은 못 해도 족보 판정에는 포함됩니다.");
         case B::HighVoltage: return TEXT("핵심 카트리지를 오른쪽 끝에서 다른 자리로 옮겨 두세요.");
         case B::LockedReel: return TEXT("3번 릴 양쪽의 기어도 막힙니다. 좌우를 따로 조정하세요.");
-        case B::Magnet: return TEXT("기어가 없어도 2번을 너지하면 4번도 따라 움직입니다.");
+        case B::Magnet: return TEXT("기어가 없어도 2·4번 릴 중 하나를 밀면 다른 릴도 따라 움직입니다.");
         case B::Mirror: return TEXT("5번 릴부터 읽습니다. 역방향 프로세서로 다시 뒤집을 수 있습니다.");
-        case B::Generator: return TEXT("목표 보정은 반영됐습니다. 발전 장치 없이도 너지로 배수를 얻습니다.");
-        case B::Furnace: return TEXT("첫 정산 후 목표가 ")+TargetLabel(G.EncounterTarget(G.Ante,2,B::Furnace,2))+TEXT("점으로 오릅니다.");
+        case B::Generator: return TEXT("목표 점수에 증가분이 이미 반영됐습니다. 발전기 없이도 너지로 배수를 얻습니다.");
+        case B::Furnace: return TEXT("두 번째 스핀에는 목표가 ")+TargetLabel(G.EncounterTarget(G.Ante,2,B::Furnace,2))+TEXT("점으로 오릅니다.");
         case B::Clock: return TEXT("3번 릴을 고정하면 자동 이동을 막을 수 있습니다.");
         case B::Echo: return TEXT("첫 득점 릴을 다음 스핀에 고정하면 심볼이 복원되지 않습니다.");
         case B::Mutator: return TEXT("릴 배열은 그대로입니다. 와일드에서 직접 고른 심볼이 우선합니다.");
-        case B::Switch: return TEXT("두 번째 스핀은 위, 세 번째는 아래 행입니다. 이후 중앙부터 반복합니다.");
-        case B::Clutch: return TEXT("짝수 스핀에는 첫 연결이 막힙니다. 기어가 없으면 2–3번이 대상입니다.");
-        case B::Resonance: return TEXT("목표에 보정이 반영됐습니다. 주 페이라인에서 직전 족보를 다시 노려 보세요.");
+        case B::Switch: return TEXT("두 번째 스핀은 상단, 세 번째는 하단을 정산합니다. 이후 중앙부터 반복합니다.");
+        case B::Clutch: return TEXT("짝수 번째 스핀에는 첫 기어가 멈춥니다. 기어가 없으면 2·3번 릴에 적용됩니다.");
+        case B::Resonance: return TEXT("목표 점수에 증가분이 이미 반영됐습니다. 주 페이라인에서 직전 족보를 노리세요.");
         case B::Chameleon: return TEXT("표적이 득점 릴에 있어야 합니다. 같은 표적을 여러 릴에서 맞춰 보세요.");
         case B::Overdrive: return TEXT("2·4번 릴 연동으로 시작합니다. 다음 스핀에 3번 릴 자동 이동이 더해집니다.");
         default: return G.BossRow(G.UpcomingBoss()).BossRule;
@@ -1596,7 +1602,7 @@ void FTable::RouteBrief(int32 Id,TConstArrayView<int32> Choices)
             else
             {
                 Text(B==1?TEXT("고급 이상 3택 1 + 티켓"):TEXT("카트리지 3장 중 1장 선택"),98,662,352,49,21,Pearl,ETypeFace::Bold,-1);
-                Text(TEXT("카트리지 건너뛰기  +$3"),98,709,352,41,19,Muted,ETypeFace::Body,-1);
+                Text(TEXT("카트리지 대신 골드  +$3"),98,709,352,41,19,Muted,ETypeFace::Body,-1);
             }
         }
         else
@@ -1749,7 +1755,7 @@ void FTable::Board()
     }
     Box(568,935,1268,2,Steel);
     Box(572,950,211,42,Deck,6);
-    Text(Start?FString(TEXT("시작 전투")):N(Choices.Num())+TEXT("곳 중 선택"),574,949,207,44,19,Mint,ETypeFace::Bold);
+    Text(Start?FString(TEXT("시작 전투")):N(Choices.Num())+TEXT("개 경로"),574,949,207,44,19,Mint,ETypeFace::Bold);
     Text(Hint,800,938,1032,66,19,Pearl);
 }
 
@@ -1794,7 +1800,7 @@ void FTable::Hub()
         Btn("shop",0,TEXT("상점"),564,374,181,56,ShowEvent?Steel:Gold,ShowEvent?Pearl:Ink,21);
         Btn("events",0,TEXT("이벤트 스테이션"),763,374,280,56,ShowEvent?Violet:Steel,ShowEvent?Ink:Pearl,20);
         Btn("reels",0,TEXT("릴 커스텀"),1064,374,220,56,Mint,Ink,19);
-        Text(TEXT("이전 진행 복원"),1324,374,478,56,20,Muted,ETypeFace::Body,1);
+        Text(TEXT("이전 진행 상태 복원"),1324,374,478,56,20,Muted,ETypeFace::Body,1);
     }
     else
     {
@@ -1852,7 +1858,7 @@ void FTable::Hub()
             const auto Id=G.Offers[i];
             const bool Sold=G.Sold(i) || Id.IsNone();
             const bool Can=!Sold && G.Gold>=G.OfferPrice(i);
-            const FString Price=Sold?FString(TEXT("판매 완료")):(Can?FString(TEXT("구매 ")):FString(TEXT("부족 ")))+Dollars(G.OfferPrice(i));
+            const FString Price=Sold?FString(TEXT("판매 완료")):(Can?FString(TEXT("구매 ")):FString(TEXT("가격 ")))+Dollars(G.OfferPrice(i));
             if (i>=5)
             {
                 const float X=1486, Y=455+(i-5)*96;
@@ -1889,7 +1895,7 @@ void FTable::Hub()
             Btn(Sold?NAME_None:FName("buy"),i,Price,x+12,y+222,150,44,Can?Gold:Steel,Can?Ink:Pearl,19);
         }
         Area("hud_shop",566,743,1275,42);
-        Text(Detail.IsEmpty()?TEXT("구매하면 빈 카트리지 슬롯에 바로 장착됩니다. 슬롯이 가득 차면 창고에 보관합니다."):Detail,566,743,1275,42,19,Detail.IsEmpty()?Muted:Mint);
+        Text(Detail.IsEmpty()?TEXT("새 카트리지는 빈 슬롯에 바로 장착됩니다. 슬롯이 가득 차면 창고로 보냅니다."):Detail,566,743,1275,42,19,Detail.IsEmpty()?Muted:Mint);
         for(int i=0;i<2;++i)
         {
             const FName H=G.ComboOffers[i];
@@ -1996,7 +2002,7 @@ void FTable::SettingsModal()
     const bool Save=!G.bAtMenu && G.Phase!=Phase::GameOver;
     const bool Erase=Save || G.bHasSlot;
     Btn(Save?FName("manual"):NAME_None,0,TEXT("수동 저장"),374,837,576,90,Save?Gold:Steel,Save?Ink:Muted,23);
-    Btn(Erase?FName("erase"):NAME_None,0,TEXT("진행 세이브 삭제"),971,837,576,90,Erase?0x743D48:Steel,Erase?Pearl:Muted,22);
+    Btn(Erase?FName("erase"):NAME_None,0,TEXT("진행 데이터 삭제"),971,837,576,90,Erase?0x743D48:Steel,Erase?Pearl:Muted,22);
 }
 
 void FTable::Scanlines()
@@ -2097,7 +2103,7 @@ void FTable::FacilityPanel()
     }
     if (!Offers.IsEmpty() && !P.bModify)
     {
-        if (!Mode) Text(TEXT("세 제안 중 한 장을 선택하세요"),184,204,1552,62,24,Gold);
+        if (!Mode) Text(TEXT("카트리지 세 장 중 한 장을 고르세요"),184,204,1552,62,24,Gold);
         for (int32 I=0;I<Offers.Num();++I)
         {
             const auto& J=G.Joker(Offers[I]);
@@ -2113,7 +2119,7 @@ void FTable::FacilityPanel()
     else if (Mode || Id=="reverse_lab" || Id=="machine_forge")
     {
         const int32 Count=G.ActiveBag.Num()+G.StorageStash.Num();
-        if (!Mode) Text(Id=="machine_forge"?TEXT("옮길 기계형 카트리지와 받을 대상을 선택하세요"):TEXT("추출할 회로와 받을 대상을 선택하세요"),184,206,1552,56,24,Gold);
+        if (!Mode) Text(Id=="machine_forge"?TEXT("기계형 카트리지와 융합할 상대를 차례로 고르세요"):TEXT("회로를 고른 뒤 그 회로를 받을 카트리지를 선택하세요"),184,206,1552,56,24,Gold);
         if (!Count) Text(TEXT("보유 카트리지가 없습니다. 취소 후 다른 시설을 이용할 수 있습니다"),188,324,1544,137,25,Pearl);
         for (int32 Row=0;Count && Row<(Mode?1:2);++Row)
         {
@@ -2144,7 +2150,7 @@ void FTable::FacilityPanel()
             Btn(Act,At<0?Count-1:At-1,TEXT("<  이전"),364,Y+47,157,60);
             Btn(Act,At+1,TEXT("다음  >"),1528,Y+47,176,60);
         }
-        if (Count && Mode) Text(Id=="power_plant"?TEXT("레벨을 올릴 전력 회로 하나를 선택하세요"):TEXT("열 발생기는 빈 회로에만 연결할 수 있습니다"),184,547,1552,84,23,Pearl);
+        if (Count && Mode) Text(Id=="power_plant"?TEXT("레벨을 올릴 전력 회로 하나를 선택하세요"):TEXT("열 발생기를 추가하려면 빈 회로 칸이 필요합니다"),184,547,1552,84,23,Pearl);
     }
     else
     {
@@ -2188,7 +2194,7 @@ void FTable::FacilityPanel()
                     Enh?G.Enhancement(Item).Label:G.Symbol(Item).DisplayName,184+I*Step,595,Step-17,
                     (Enh?P.Enhancement:P.Symbol)==Item);
             }
-            if (Add) Btn(P.Inserts.IsEmpty()?NAME_None:FName("undoadd"),0,TEXT("하나 취소"),1563,595,173,56);
+            if (Add) Btn(P.Inserts.IsEmpty()?NAME_None:FName("undoadd"),0,TEXT("마지막 칸 취소"),1563,595,173,56);
         }
     }
     Inset(178,716,1560,166);
@@ -2344,7 +2350,7 @@ void FTable::GearForge()
     if (Done && Selected)
         Prompt=FString::Printf(TEXT("%d–%d번 릴에 %s 장착 완료"),Pick.Link+1,Pick.Link+2,FSlatroGearTrain::Spec(Chosen).Name);
     else if (!Done && Selected)
-        Prompt=FString(FSlatroGearTrain::Spec(Chosen).Name)+TEXT("   ·   어느 릴 사이에 장착?");
+        Prompt=FString(FSlatroGearTrain::Spec(Chosen).Name)+TEXT("   ·   어느 릴 사이에 장착할까요?");
     Text(Prompt,226,553,1468,72,25,Selected?Mint:Pearl,ETypeFace::Bold);
     Box(272,739,1368,10,Ink,5);
     for (int32 I=0;I<Train.Links.Num();++I)
@@ -2404,7 +2410,7 @@ void FTable::GearPanel()
         Cog(X+53,356,56,GearColor(L.Kind));
         Text(FSlatroGearTrain::Spec(L.Kind).Name,X+92,317,241,58,22,Pearl,ETypeFace::Bold);
         const TCHAR* Status=L.Kind==ESlatroGear::None?TEXT("비어 있음"):
-            !Workshop && G.BlockedLink(I)?TEXT("중앙 잠금"):
+            !Workshop && G.BlockedLink(I)?TEXT("연동 차단"):
             L.Kind==ESlatroGear::Clutch?(L.bEngaged?TEXT("연결"):TEXT("해제")):
             L.Kind==ESlatroGear::Reduce?(L.bHalf?TEXT("1 / 2"):TEXT("0 / 2")):TEXT("장착 중");
         Text(Status,X+95,375,232,38,18,Accent);
@@ -2414,7 +2420,7 @@ void FTable::GearPanel()
     Text(Info.Rule,254,470,1410,68,22,Pearl);
     if (Workshop)
     {
-        Text(Swapping?TEXT("위에서 옮겨 갈 연결 지점을 선택하세요"):TEXT("연결점 선택 → 기어를 눌러 장착   ·   숫자는 장착하지 않은 보유 수량입니다"),252,557,1416,63,21,Mint);
+        Text(Swapping?TEXT("기어를 옮길 연결점을 위에서 고르세요"):TEXT("연결점을 고른 뒤 기어를 눌러 장착하세요   ·   숫자는 남은 기어 수입니다"),252,557,1416,63,21,Mint);
         for (int32 I=0;I<8;++I)
         {
             const auto Kind=ESlatroGear(I+1);
@@ -2431,7 +2437,7 @@ void FTable::GearPanel()
     {
         const bool Switch=G.Phase==Phase::Nudging && !G.BlockedLink(U.GearLink) && Link.Kind==ESlatroGear::Clutch;
         Text(TEXT("가속은 다음 릴에만 적용됩니다. 감속은 양방향의 이동을 함께 셉니다."),245,581,1430,61,22,Pearl);
-        Text(TEXT("잠긴 중앙 릴을 지나갈 수 없습니다. 아래쪽 기어를 눌러 클러치를 연결하거나 해제하세요."),245,651,1430,61,21,Muted);
+        Text(TEXT("잠긴 중앙 릴을 지나갈 수 없습니다. 클러치 기어를 선택한 뒤 아래 버튼으로 연결하거나 해제하세요."),245,651,1430,61,21,Muted);
         Btn(Switch?FName("clutch"):NAME_None,U.GearLink,Link.bEngaged?TEXT("클러치 해제"):TEXT("클러치 연결"),710,785,500,78,Gold,Ink);
     }
 }
@@ -2470,12 +2476,12 @@ void FTable::WildPicker()
         const bool Null=Blocked || (G.Boss==ESlatroBossGimmick::NoCherry && Ids[i]=="cherry");
         Text(Null?FString(TEXT("심볼 무효")):TEXT("+")+N(S.BaseChips)+TEXT(" 칩"),x+6,y+193,176,38,18,Null?Red:Blue);
         Box(x+9,y+238,170,39,Current?Mint:Hot?Gold:Deck,6);
-        Text(Current?FString(TEXT("현재 심볼")):G.ReadRow(R)!=0?FString(TEXT("중앙행만")):G.Combo(G.EvaluateWith(R,Ids[i])).DisplayName,
+        Text(Current?FString(TEXT("현재 심볼")):G.ReadRow(R)!=0?FString(TEXT("중앙 줄만")):G.Combo(G.EvaluateWith(R,Ids[i])).DisplayName,
              x+12,y+238,164,39,17,Current||Hot?Ink:Pearl,ETypeFace::Bold);
     }
     Inset(257,716,1012,70);
     FString Note=Face.EnhancementId.IsNone()?FString():G.Enhancement(Face.EnhancementId).Label+TEXT(" 유지  ·  ");
-    Note+=G.ReadRow(R)!=0?TEXT("중앙 칸이 바뀝니다. 현재 주 정산 행은 다른 칸입니다."):
+    Note+=G.ReadRow(R)!=0?TEXT("중앙 칸만 바뀝니다. 이 릴의 주 페이라인에는 다른 칸이 선택돼 있습니다."):
         TEXT("이번 스핀에만 적용됩니다. 정산 전까지 다시 고를 수 있습니다.");
     Text(Note,277,723,974,56,19,Muted);
     const bool Changed=G.WildSelections.Contains(G.WildKey(R));
@@ -2533,7 +2539,7 @@ void FTable::Dialog()
             }
         }
         Inset(344,762,1232,154);
-        Text(TEXT("정산마다 켜진 효과만 자동 소비합니다. 같은 효과의 복사본도 함께 바뀝니다."),372,775,1176,54,22,Mint);
+        Text(TEXT("정산할 때 켜 둔 효과만 자원을 씁니다. 같은 효과의 복사본도 함께 켜지거나 꺼집니다."),372,775,1176,54,22,Mint);
         Text(TEXT("전력은 장착 순서대로 소비합니다. 열은 임계점이 우선이며 터빈이 만든 전력은 다음 정산에 씁니다."),368,839,1184,52,20,Pearl);
         return;
     }
@@ -2685,7 +2691,7 @@ void FTable::Dialog()
                     {
                         Desc+=Add?TEXT(" 뒤에 "):TEXT("   →   ");
                         Desc+=Enh?G.Enhancement(U.EditSymbol).Label:G.Symbol(U.EditSymbol).DisplayName;
-                        if(Add && Strip.Num()>=20) { Desc=TEXT("한 릴에는 최대 20칸까지 추가할 수 있습니다"); Ready=false; }
+                        if(Add && Strip.Num()>=20) { Desc=TEXT("릴 한 개의 최대 길이는 20칸입니다"); Ready=false; }
                         else if(Add) Desc+=TEXT(" 추가");
                         else if((Enh?Face.EnhancementId:Face.SymbolId)==U.EditSymbol) {Desc+=TEXT("   ·   변경 없음"); Ready=false;}
                         else if(!Enh) Desc+=(Face.EnhancementId.IsNone()?TEXT(""):TEXT("   ·   강화 유지"));
@@ -2754,13 +2760,13 @@ void FTable::Dialog()
         {
             const TCHAR* Keys[] = {TEXT("오른쪽 레버"),TEXT("방향키"),TEXT("ENTER"),TEXT("카트리지"),TEXT("티켓 · WILD"),TEXT("상점"),TEXT("단축키")};
             const TCHAR* Lines[]={
-                TEXT("오른쪽 레버 클릭 또는 L 선택 후 Space로 회전합니다. C 기계 제어 · G 기어 · P 전력과 열"),
+                TEXT("클릭 또는 L → Space로 스핀   /   C 기계 제어 · G 기어 · P 자원 제어"),
                 TEXT("좌우로 릴을 고르고 위아래로 한 칸씩 밉니다. 너지는 라운드 내내 나눠 씁니다."),
-                TEXT("릴이 멈춘 뒤 Enter 또는 점수 정산 버튼으로 확정하세요. I로 전체 점수를 봅니다."),
+                TEXT("릴이 멈추면 Enter나 점수 정산 버튼을 누르세요. I로 상세 점수를 확인하세요."),
                 TEXT("장착해야 발동합니다. 같은 카트리지는 합성하고 대장간에서 회로를 융합하세요. 등급 표시등은 일반 1칸, 고급 2칸, 희귀 3칸, 전설 4칸입니다."),
                 TEXT("스핀 후 정산 전에 티켓을 쓸 수 있습니다. 중앙의 WILD 칸은 클릭하거나 좌우로 고른 뒤 W로 여세요. 1~7로 심볼을 선택합니다."),
-                TEXT("경로에서 상점을 선택해 구매하세요. 작업장에서는 릴을 편집하고 ?에서는 이벤트를 이용합니다."),
-                TEXT("TAB 속도 변경   /   M 소리   /   H 도움말   /   ESC 닫기 또는 게임 종료")
+                TEXT("상점에서 카트리지를 사고 작업장에서 릴을 편집하세요. 물음표는 이벤트입니다."),
+                TEXT("TAB 속도  /  M 소리  /  H 조작법  /  ESC 닫기 또는 종료 확인")
             };
             for (int i=0;i<7;i++)
             {
@@ -2825,7 +2831,7 @@ void FTable::Dialog()
                 const FString Deal=Market?(Space?TEXT("저주 1개  ·  희귀 또는 전설 1개 획득"):TEXT("장착 또는 창고 한 칸 필요")):
                     (Card && !Upgradeable?TEXT("모든 회로가 최고 레벨입니다"):TEXT("회로 +2 Lv  ·  다음 블라인드 스핀 -1"));
                 Option(0,Deal,556,Gold,Market?Space && (!Card || !Card->bIsCursed):Upgradeable);
-                const FString Upgrade=Free<2?FString(TEXT("기본 심볼 두 칸 필요")):
+                const FString Upgrade=Free<2?FString(TEXT("강화되지 않은 칸 2개 필요")):
                     FString::Printf(TEXT("무작위 2칸 강화  ·  칸마다 WILD %d%%"),FMath::RoundToInt(Service.WildChance*100));
                 Option(1,Market?FString(TEXT("선택한 카트리지 정화   $6")):Upgrade,663,Mint,
                     Market?(Card && Card->bIsCursed && G.Gold>=6):Free>=2);
@@ -2874,7 +2880,7 @@ void FTable::Dialog()
             {
                 FString Effect;
                 if (Pair)
-                    Effect=FString(TEXT("원본 두 장 → "))+N(A->Abilities.Num()+B->Abilities.Num())+TEXT("회로 한 장")+
+                    Effect=FString(TEXT("두 장을 한 장으로 융합  ·  회로 "))+N(A->Abilities.Num()+B->Abilities.Num())+TEXT("개")+
                         (A->bIsCursed || B->bIsCursed?TEXT("  ·  저주 유지"):TEXT(""));
                 else
                 {
@@ -2905,7 +2911,7 @@ void FTable::Dialog()
         Btn("move",0,U.bStash?TEXT("카트리지 장착"):TEXT("창고 보관"),598,738,213,64,Mint,Ink);
         Btn("swap",0,TEXT("교환"),831,738,160,64,Steel);
         bool Merge=G.Match(*J).IsValid();
-        Btn(Merge?FName("merge"):NAME_None,0,TEXT("동일 합성"),1011,738,207,64,Merge?Violet:Well,Merge?Ink:Muted);
+        Btn(Merge?FName("merge"):NAME_None,0,TEXT("같은 종류 합성"),1011,738,207,64,Merge?Violet:Well,Merge?Ink:Muted);
         Btn(J->bIsCursed?NAME_None:FName("sell"),0,J->bIsCursed?FString(TEXT("판매 불가")):TEXT("판매  ")+Dollars(G.SellPrice(*J)),1238,738,272,64,J->bIsCursed?Steel:Red,Ink,20);
         return;
     }
@@ -2914,7 +2920,7 @@ void FTable::Dialog()
         Icon(Over?FName(*G.Joker("last_stand").TextureName):FName(Win?"T_Sym_crown":"T_UI_chip"),892,315,136);
     FString Title=Over?TEXT("스핀을 모두 사용했습니다"):Win?TEXT("모든 블라인드 클리어!"):Sell?TEXT("카트리지를 판매할까요?"):Exit?TEXT("게임을 종료할까요?"):TEXT("새 게임을 시작할까요?");
     if(Id=="new") Title=TEXT("기존 저장 데이터를 덮어쓰고 새 게임을 시작할까요?");
-    if(Id=="erase") Title=TEXT("진행 세이브를 삭제할까요?");
+    if(Id=="erase") Title=TEXT("저장된 진행 데이터를 삭제할까요?");
     Text(Title,536,463,847,67,30,Win?Gold:Pearl);
     FString Desc=(Over||Win)?FString(TEXT("앤티 "))+N(G.Ante)+TEXT("   /   클리어 ")+N(G.Cleared)+TEXT("   /   라운드 점수 ")+ShortScore(G.RoundScore):
         Sell?TEXT("판매한 카트리지는 되돌릴 수 없습니다."):TEXT("최고 기록은 유지되며 진행 중인 게임은 종료됩니다.");
@@ -3135,7 +3141,7 @@ int32 USlatroHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& Geo,
         D.Text(Sample,334,381,1252,80,33,Gold,FTable::ETypeFace::Bold);
         D.Text(TEXT("가나다라마바사   ㄱㄴㄷ   ᄀᄂᄃ   한글   +25 칩   ×1.5 배수   $10   100%"),334,480,1252,68,24,Mint);
         D.Inset(344,576,1232,198);
-        D.Paragraph(TEXT("경로에서 상점을 선택해 구매하세요. 작업장에서는 릴을 편집하고 ?에서는 이벤트를 이용합니다."),381,597,764,145,24,Pearl,3);
+        D.Paragraph(TEXT("상점에서 카트리지를 사고 작업장에서 릴을 편집하세요. 물음표는 이벤트입니다."),381,597,764,145,24,Pearl,3);
         D.Paragraph(Sample,1193,597,338,145,19,Muted,4);
     }
     return D.Z;

@@ -13,19 +13,19 @@ no_cherry,0,보스: 체리 금지령,0,0,no_cherry,체리의 칩과 심볼 효�
 less_spin,0,보스: 급박한 승부,0,0,less_spin,이번 블라인드 스핀 -1회
 tax_man,0,보스: 징수관,0,0,tax_man,정산마다 골드 -$2
 edge_lock,0,보스: 가장자리 봉쇄,0,0,edge_lock,첫 정산에 1·5번 릴 무효
-overheat,0,보스: 과열 회로,0,0,overheat,두 번째 정산부터 배수 14%씩 감소 · 최소 1
+overheat,0,보스: 과열 회로,0,0,overheat,두 번째 정산부터 배수 적용률 14%p씩 감소 · 최소 배수 1
 static_noise,0,보스: 노이즈 간섭,0,0,static_noise,스핀마다 무작위 릴 1개의 칩과 심볼 효과 무효
 high_voltage,0,보스: 고전압 슬롯,0,0,high_voltage,2개 이상 장착 시 맨 오른쪽 카트리지 정지
 locked_reel,0,보스: 고정 드럼,0,0,locked_reel,3번 릴 너지 잠금
-magnet,0,THE MAGNET,0,0,magnet,너지로 2·4번 릴을 함께 한 방향으로 이동
+magnet,0,THE MAGNET,0,0,magnet,2·4번 릴 중 하나를 밀면 다른 릴도 같은 방향으로 이동
 mirror,0,THE MIRROR,0,0,mirror,오른쪽부터 정산 · 덧셈과 곱셈 순서 활용
-generator,0,THE GENERATOR,0,0,generator,목표 +15% · 너지마다 전력 +3 및 이번 배수 +4
-furnace,0,THE FURNACE,0,0,furnace,정산마다 열 +10 · 배수 +3 · 다음 목표 +10%p
-clock,0,THE CLOCK,0,0,clock,스핀 정지 시 3번 릴 한 칸 이동 · 고정으로 방어
-echo,0,THE ECHO,0,0,echo,직전 첫 득점 심볼을 같은 릴에 복원 · 너지로 이동
+generator,0,THE GENERATOR,0,0,generator,목표 +15% · 너지마다 전력 +3 · 이번 스핀 배수 +4
+furnace,0,THE FURNACE,0,0,furnace,정산마다 열 +10 · 배수 +3 · 다음 목표에 기본값의 10% 추가
+clock,0,THE CLOCK,0,0,clock,스핀 후 3번 릴 한 칸 이동 · 고정 시 이동 없음
+echo,0,THE ECHO,0,0,echo,직전 정산에서 처음 득점한 심볼을 같은 릴에 복원
 mutator,0,THE MUTATOR,0,0,mutator,체리를 세븐으로 판독 · WILD 선택 우선
 switch,0,THE SWITCH,0,0,switch,중앙 → 상단 → 하단 순환 · 센서로 변경 가능
-clutch,0,THE CLUTCH,0,0,clutch,첫 기어 연결과 차단 교대 · 없으면 2·3번 동기화
+clutch,0,THE CLUTCH,0,0,clutch,첫 기어를 번갈아 연결·차단 · 없으면 2·3번 릴에 적용
 resonance,0,THE RESONANCE,0,0,resonance,목표 +20% · 직전과 같은 족보면 주 배수 ×1.6
-chameleon,0,THE CHAMELEON,0,0,chameleon,매 스핀 바뀌는 표적 득점 릴당 배수 +6
-overdrive,0,THE OVERDRIVE,0,0,overdrive,자석부터 규칙 누적 · 스핀마다 주 배수 +2 누적
+chameleon,0,THE CHAMELEON,0,0,chameleon,스핀마다 표적 변경 · 표적 심볼로 득점한 릴마다 배수 +6
+overdrive,0,THE OVERDRIVE,0,0,overdrive,자석부터 규칙 추가 · 스핀마다 주 배수 +2 누적

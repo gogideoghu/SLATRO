@@ -478,7 +478,7 @@ void USlatroGameSubsystem::PumpRun()
             if(Phase!=ERunPhase::GameOver || bReturnPending) bAtMenu=true;
             Notice.Reset();
         }
-        else Tell(TEXT("진행 저장을 삭제하지 못했습니다. 다시 시도하세요."));
+        else Tell(TEXT("진행 데이터를 삭제하지 못했습니다. 다시 시도하세요."));
         bReturnPending=false;
         OnStateChanged.Broadcast();
         return;

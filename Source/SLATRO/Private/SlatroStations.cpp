@@ -213,11 +213,11 @@ FSlatroStationPreview USlatroGameSubsystem::PreviewStation(FName Id,const FSlatr
     }
     else if (Id=="power_plant" || Id=="hot_foundry" || Id=="reverse_lab" || Id=="machine_forge")
     {
-        if (!A) return Block(TEXT("장착 또는 창고에서 카트리지를 선택하세요"));
+        if (!A) return Block(TEXT("장착 슬롯이나 창고에서 카트리지를 고르세요"));
         V.Before=Name(A->Abilities[0])+FString::Printf(TEXT("  ·  %d회로"),A->Abilities.Num());
         if (Id=="hot_foundry")
         {
-            if (A->Abilities.Num()>=3) return Block(TEXT("빈 회로가 필요합니다. 한 장에 최대 3회로입니다"));
+            if (A->Abilities.Num()>=3) return Block(TEXT("빈 회로 칸이 필요합니다. 한 장에 회로를 3개까지 넣을 수 있습니다"));
             for (const auto& Ability:A->Abilities) if (Ability.JokerId=="heat_gen") return Block(TEXT("이미 열 발생기가 있습니다"));
             V.After=FString::Printf(TEXT("%d회로  ·  열 발생기 Lv.1 추가"),A->Abilities.Num()+1);
             V.Note=Describe("heat_gen",1)+TEXT("  ·  융합 칸 한 곳을 사용합니다");
@@ -236,9 +236,9 @@ FSlatroStationPreview USlatroGameSubsystem::PreviewStation(FName Id,const FSlatr
         }
         if (!B || A==B) return Block(TEXT("다른 카트리지를 융합 대상으로 선택하세요"));
         const bool Extract=Id=="reverse_lab";
-        if (B->Abilities.Num()+(Extract?1:A->Abilities.Num())>3) return Block(TEXT("융합 후 최대 3회로를 초과합니다"));
+        if (B->Abilities.Num()+(Extract?1:A->Abilities.Num())>3) return Block(TEXT("융합하면 회로가 3개를 넘습니다"));
         if (!Extract && !A->Abilities.ContainsByPredicate([&](const auto& X){return IsDriveId(X.JokerId);}))
-            return Block(TEXT("첫 카트리지에 기계형 회로가 필요합니다"));
+            return Block(TEXT("먼저 기계형 회로가 있는 카트리지를 고르세요"));
         V.Before=(Extract?Name(A->Abilities[P.Ability]):V.Before)+TEXT("  →  ")+Name(B->Abilities[0]);
         V.After=FString::Printf(TEXT("대상 %d회로  ·  "),B->Abilities.Num()+(Extract?1:A->Abilities.Num()))+
             (Extract && A->Abilities.Num()>1?TEXT("원본에 나머지 회로 유지"):TEXT("원본 카트리지 소모"));
@@ -290,7 +290,7 @@ FSlatroStationPreview USlatroGameSubsystem::PreviewStation(FName Id,const FSlatr
         }
         else if (Id=="reel_expand")
         {
-            if (Strip.Num()>=20 || Strip.Num()+P.Inserts.Num()>20) return Block(TEXT("한 릴에 최대 20칸까지 가능합니다"));
+            if (Strip.Num()>=20 || Strip.Num()+P.Inserts.Num()>20) return Block(TEXT("릴 한 개의 최대 길이는 20칸입니다"));
             if (P.Inserts.IsEmpty() || P.Inserts.Num()>3) return Block(TEXT("추가할 심볼을 순서대로 1~3개 선택하세요"));
             TArray<FString> Names;
             for (FName S:P.Inserts)

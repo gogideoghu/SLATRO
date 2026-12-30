@@ -179,7 +179,7 @@ FString USlatroGameSubsystem::CircuitPreview(const FJokerAbilityInstance& A,int3
     if (Id=="gear_master") return KeywordValue("links")+TEXT(" · 득점한 릴만 적용");
     if (Id=="blueprint")
     {
-        if (Slot<0) return TEXT("장착할 곳의 오른쪽 회로를 참조");
+        if (Slot<0) return TEXT("장착하면 오른쪽 카트리지의 능력을 복사");
         if (!ActiveBag.IsValidIndex(Slot+1) || DisabledCard(Slot+1)) return TEXT("오른쪽 복사 대상 없음");
         const auto& Target=ActiveBag[Slot+1].Abilities;
         return TEXT("복사 대상 · ")+Joker(Target[0].JokerId).DisplayName+FString::Printf(TEXT(" (%d회로)"),Target.Num());
@@ -193,7 +193,7 @@ FString USlatroGameSubsystem::CircuitPreview(const FJokerAbilityInstance& A,int3
     FString Prefix=Thermal?TEXT("열 "):TEXT("전력 ");
     if (Id=="discharge")
     {
-        if (Scoring) return TEXT("실제 소비는 앞선 회로 적용 후 결정");
+        if (Scoring) return TEXT("실제 소비량은 앞선 회로가 작동한 뒤 결정");
         Prefix=TEXT("전력 전부 사용 시 ");
     }
     if (Id=="transmission") {Value=Drive.Linked; Prefix=TEXT("연동 "); }

@@ -5,10 +5,10 @@ golden_bell,황금 종소리,일반,5,onSymbol,벨·레몬마다 +22 칩,벨·�
 lucky_seven,럭키 세븐,전설,10,onSymbol,세븐마다 배수 ×1.4,세븐마다 배수 ×1.94,세븐마다 배수 ×2.42,T_Joker_lucky_seven_512,0.4,0,-1,False,False,0,세븐마다 배수 ×{x}
 diamond_cut,다이아 세공사,고급,6,onSymbol,다이아마다 +32 칩 · +$1,다이아마다 +75.2 칩 · +$1,다이아마다 +113.6 칩 · +$1,T_Joker_diamond_cut_512,32,1,-1,False,False,0,다이아마다 +{v} 칩 · +$1
 clover_luck,네잎의 기적,일반,5,onSymbol,클로버마다 +20 칩 · +3 배수,클로버마다 +47 칩 · +7.05 배수,클로버마다 +71 칩 · +10.65 배수,T_Joker_clover_luck_512,20,3,-1,False,False,0,클로버마다 +{v} 칩 · +{e} 배수
-nudge_master,너지 장인,일반,5,onEnd,이번 라운드 사용 너지당 +3 배수,이번 라운드 사용 너지당 +7.05 배수,이번 라운드 사용 너지당 +10.65 배수,T_Joker_nudge_master_512,3,0,-1,False,False,0,이번 라운드 사용 너지당 +{v} 배수
+nudge_master,너지 장인,일반,5,onEnd,이번 라운드에 쓴 너지마다 +3 배수,이번 라운드에 쓴 너지마다 +7.05 배수,이번 라운드에 쓴 너지마다 +10.65 배수,T_Joker_nudge_master_512,3,0,-1,False,False,0,이번 라운드에 쓴 너지마다 +{v} 배수
 miser,절약가,일반,5,onEnd,남은 너지당 +25 칩,남은 너지당 +58.75 칩,남은 너지당 +88.75 칩,T_Joker_miser_512,25,0,-1,False,False,0,남은 너지당 +{v} 칩
 last_stand,마지막 승부,전설,9,onEnd,마지막 스핀 배수 ×1.9,마지막 스핀 배수 ×2.71,마지막 스핀 배수 ×3.43,T_Joker_last_stand_512,0.6,1.3,-1,False,False,0,마지막 스핀 배수 ×{x}
-pair_boost,페어 부스터,일반,5,onEnd,원페어·투페어 +8 배수,원페어·투페어 +18.8 배수,원페어·투페어 +28.4 배수,T_Joker_pair_boost_512,8,0,-1,False,False,0,원페어·투페어 +{v} 배수
+pair_boost,페어 부스터,일반,5,onEnd,원 페어·투 페어 +8 배수,원 페어·투 페어 +18.8 배수,원 페어·투 페어 +28.4 배수,T_Joker_pair_boost_512,8,0,-1,False,False,0,원 페어·투 페어 +{v} 배수
 triple_crown,트리플 크라운,전설,10,onEnd,트리플 이상 배수 ×1.65,트리플 이상 배수 ×2.53,트리플 이상 배수 ×3.31,T_Joker_triple_crown_512,0.65,0,-1,False,False,0,트리플 이상 배수 ×{x}
 golden_touch,황금 손길,일반,6,onEnd,보유 $1마다 +3 칩,보유 $1마다 +7.05 칩,보유 $1마다 +10.65 칩,T_Joker_golden_touch_512,3,0,-1,False,False,0,보유 $1마다 +{v} 칩
 center_amp,중앙 증폭기,희귀,7,special,중앙 릴 1회 재발동,중앙 릴 2회 재발동,중앙 릴 3회 재발동,T_Joker_center_amp_512,1,0,2,False,False,0,중앙 릴 {v}회 재발동
@@ -20,14 +20,14 @@ chain_reactor,연쇄 폭탄,전설,12,special,모든 심볼 1회 재발동,모�
 compound_wizard,복리 마법사,전설,11,onEnd,×1.2 시작 · 정산마다 +0.15 성장,×1.2 시작 · 정산마다 +0.35 성장,×1.2 시작 · 정산마다 +0.53 성장,T_Joker_compound_wizard_512,0.15,0,-1,False,False,1.2,×1.2 시작 · 정산마다 +{v} 성장
 neon_overdrive,네온 오버드라이브,전설,11,onEnd,장착 카트리지당 배수 ×1.18,장착 카트리지당 배수 ×1.42,장착 카트리지당 배수 ×1.64,T_Joker_neon_overdrive_512,0.18,0,-1,False,False,0,장착 카트리지당 배수 ×{x}
 midas_touch,미다스의 손,전설,10,onSymbol,골드 강화마다 ×1.4 · +$1,골드 강화마다 ×1.94 · +$1,골드 강화마다 ×2.42 · +$1,T_Joker_midas_touch_512,0.4,1,-1,False,False,0,골드 강화마다 ×{x} · +$1
-all_in_jackpot,올인 잭팟,전설,10,onEnd,포카드·잭팟 ×3 · +$6,포카드·잭팟 ×4.35 · +$6,포카드·잭팟 ×5.55 · +$6,T_Joker_all_in_jackpot_512,1,6,-1,False,False,0,포카드·잭팟 ×{x} · +$6
+all_in_jackpot,올인 잭팟,전설,10,onEnd,포 오브 어 카인드·잭팟 ×3 · +$6,포 오브 어 카인드·잭팟 ×4.35 · +$6,포 오브 어 카인드·잭팟 ×5.55 · +$6,T_Joker_all_in_jackpot_512,1,6,-1,False,False,0,포 오브 어 카인드·잭팟 ×{x} · +$6
 glass_alchemist,유리 연금술사,전설,10,onSymbol,유리 강화마다 배수 ×1.5,유리 강화마다 배수 ×2.18,유리 강화마다 배수 ×2.78,T_Joker_glass_alchemist_512,0.5,0,-1,False,False,0,유리 강화마다 배수 ×{x}
 symmetry_mirror,대칭 거울,일반,5,onEnd,양 끝 심볼이 같으면 +9 배수,양 끝 심볼이 같으면 +21.15 배수,양 끝 심볼이 같으면 +31.95 배수,T_Joker_symmetry_mirror_512,9,0,-1,False,False,0,양 끝 심볼이 같으면 +{v} 배수
 stash_hoarder,창고 지기,일반,5,onEnd,창고 카트리지당 +25 칩 · +3 배수,창고 카트리지당 +58.75 칩 · +7.05 배수,창고 카트리지당 +88.75 칩 · +10.65 배수,T_Joker_stash_hoarder_512,25,3,-1,False,False,0,창고 카트리지당 +{v} 칩 · +{e} 배수
 fusion_reactor,융합 코어,고급,6,onEnd,장착한 융합 카트리지당 배율 +0.35 (기본 ×1),장착한 융합 카트리지당 배율 +0.82 (기본 ×1),장착한 융합 카트리지당 배율 +1.24 (기본 ×1),T_Joker_fusion_reactor_512,0.35,0,-1,False,False,0,장착한 융합 카트리지당 배율 +{v} (기본 ×1)
 curse_eater,저주 포식자,희귀,8,onEnd,장착한 저주 카트리지당 배율 +0.65 (기본 ×1),장착한 저주 카트리지당 배율 +1.53 (기본 ×1),장착한 저주 카트리지당 배율 +2.31 (기본 ×1),T_Joker_curse_eater_512,0.65,0,-1,False,False,0,장착한 저주 카트리지당 배율 +{v} (기본 ×1)
 debt_collector,고리대금업자,희귀,7,onEnd,$5 이하일 때 배수 ×1.45,$5 이하일 때 배수 ×2.06,$5 이하일 때 배수 ×2.6,T_Joker_debt_collector_512,0.45,5,-1,False,False,0,$5 이하일 때 배수 ×{x}
-crown_tax,왕관의 위엄,고급,6,onSymbol,왕관마다 +28 칩 · +$1,왕관마다 +65.8 칩 · +$1,왕관마다 +99.4 칩 · +$1,T_Joker_crown_tax_512,28,1,-1,False,False,0,왕관마다 +{v} 칩 · +$1
+crown_tax,왕관의 위엄,고급,6,onSymbol,크라운마다 +28 칩 · +$1,크라운마다 +65.8 칩 · +$1,크라운마다 +99.4 칩 · +$1,T_Joker_crown_tax_512,28,1,-1,False,False,0,크라운마다 +{v} 칩 · +$1
 lemon_battery,레몬 전지,일반,4,onSymbol,레몬마다 +5 배수,레몬마다 +11.75 배수,레몬마다 +17.75 배수,T_Joker_lemon_battery_512,5,0,-1,False,False,0,레몬마다 +{v} 배수
 flush_painter,색채 화가,희귀,8,onEnd,플러시 배수 ×1.75,플러시 배수 ×2.76,플러시 배수 ×3.66,T_Joker_flush_painter_512,0.75,0,-1,False,False,0,플러시 배수 ×{x}
 edge_sniper,양날 스나이퍼,일반,5,onEnd,양 끝 보너스 총 +60 칩,양 끝 보너스 총 +141 칩,양 끝 보너스 총 +213 칩,T_Joker_edge_sniper_512,60,0,-1,False,False,0,양 끝 보너스 총 +{v} 칩
@@ -40,16 +40,16 @@ lemon_zest,레몬 즙,일반,3,onSymbol,레몬마다 +20 칩,레몬마다 +47 �
 bell_chime,종소리 배수,일반,4,onSymbol,벨마다 +4 배수,벨마다 +9.4 배수,벨마다 +14.2 배수,T_Joker_bell_chime_512,4,0,-1,False,False,0,벨마다 +{v} 배수
 clover_coin,클로버 동전,일반,4,onSymbol,클로버마다 +$1,클로버마다 +$1 · +28.2 칩,클로버마다 +$1 · +42.6 칩,T_Joker_clover_coin_512,12,1,-1,False,False,0,클로버마다 +$1 · +{v} 칩
 diamond_spark,다이아 불꽃,일반,4,onSymbol,다이아마다 +5 배수,다이아마다 +11.75 배수,다이아마다 +17.75 배수,T_Joker_diamond_spark_512,5,0,-1,False,False,0,다이아마다 +{v} 배수
-crown_glow,왕관 광채,일반,4,onSymbol,왕관마다 +4 배수,왕관마다 +9.4 배수,왕관마다 +14.2 배수,T_Joker_crown_glow_512,4,0,-1,False,False,0,왕관마다 +{v} 배수
+crown_glow,왕관 광채,일반,4,onSymbol,크라운마다 +4 배수,크라운마다 +9.4 배수,크라운마다 +14.2 배수,T_Joker_crown_glow_512,4,0,-1,False,False,0,크라운마다 +{v} 배수
 seven_chip,세븐 카운터,일반,4,onSymbol,세븐마다 +35 칩,세븐마다 +82.25 칩,세븐마다 +124.25 칩,T_Joker_seven_chip_512,35,0,-1,False,False,0,세븐마다 +{v} 칩
 chip_starter,칩 스타터,일반,3,onEnd,무조건 +35 칩,무조건 +82.25 칩,무조건 +124.25 칩,T_Joker_chip_starter_512,35,0,-1,False,False,0,무조건 +{v} 칩
-high_card_aid,노페어 구제,일반,3,onEnd,하이카드 시 +45 칩 · +5 배수,하이카드 시 +105.75 칩 · +11.75 배수,하이카드 시 +159.75 칩 · +17.75 배수,T_Joker_high_card_aid_512,45,5,-1,False,False,0,하이카드 시 +{v} 칩 · +{e} 배수
-one_pair_chip,페어 칩팩,일반,3,onEnd,원페어 시 +55 칩,원페어 시 +129.25 칩,원페어 시 +195.25 칩,T_Joker_one_pair_chip_512,55,0,-1,False,False,0,원페어 시 +{v} 칩
-two_pair_plus,투페어 콤보,일반,4,onEnd,투페어 시 +60 칩 · +6 배수,투페어 시 +141 칩 · +14.1 배수,투페어 시 +213 칩 · +21.3 배수,T_Joker_two_pair_plus_512,60,6,-1,False,False,0,투페어 시 +{v} 칩 · +{e} 배수
+high_card_aid,노페어 구제,일반,3,onEnd,하이 심볼 시 +45 칩 · +5 배수,하이 심볼 시 +105.75 칩 · +11.75 배수,하이 심볼 시 +159.75 칩 · +17.75 배수,T_Joker_high_card_aid_512,45,5,-1,False,False,0,하이 심볼 시 +{v} 칩 · +{e} 배수
+one_pair_chip,페어 칩팩,일반,3,onEnd,원 페어 시 +55 칩,원 페어 시 +129.25 칩,원 페어 시 +195.25 칩,T_Joker_one_pair_chip_512,55,0,-1,False,False,0,원 페어 시 +{v} 칩
+two_pair_plus,투페어 콤보,일반,4,onEnd,투 페어 시 +60 칩 · +6 배수,투 페어 시 +141 칩 · +14.1 배수,투 페어 시 +213 칩 · +21.3 배수,T_Joker_two_pair_plus_512,60,6,-1,False,False,0,투 페어 시 +{v} 칩 · +{e} 배수
 triple_chip,트리플 칩팩,일반,4,onEnd,트리플 시 +90 칩,트리플 시 +211.5 칩,트리플 시 +319.5 칩,T_Joker_triple_chip_512,90,0,-1,False,False,0,트리플 시 +{v} 칩
 flush_chip,색깔 맞춤,일반,4,onEnd,플러시 시 +110 칩 · +6 배수,플러시 시 +258.5 칩 · +14.1 배수,플러시 시 +390.5 칩 · +21.3 배수,T_Joker_flush_chip_512,110,6,-1,False,False,0,플러시 시 +{v} 칩 · +{e} 배수
 red_power,레드 부스트,일반,4,onSymbol,체리·세븐마다 +18 칩 · +2 배수,체리·세븐마다 +42.3 칩 · +4.7 배수,체리·세븐마다 +63.9 칩 · +7.1 배수,T_Joker_red_power_512,18,2,-1,False,False,0,체리·세븐마다 +{v} 칩 · +{e} 배수
-yellow_power,골드 컬러칩,일반,4,onSymbol,레몬·벨·왕관마다 +16 칩 · +2 배수,레몬·벨·왕관마다 +37.6 칩 · +4.7 배수,레몬·벨·왕관마다 +56.8 칩 · +7.1 배수,T_Joker_yellow_power_512,16,2,-1,False,False,0,레몬·벨·왕관마다 +{v} 칩 · +{e} 배수
+yellow_power,골드 컬러칩,일반,4,onSymbol,레몬·벨·크라운마다 +16 칩 · +2 배수,레몬·벨·크라운마다 +37.6 칩 · +4.7 배수,레몬·벨·크라운마다 +56.8 칩 · +7.1 배수,T_Joker_yellow_power_512,16,2,-1,False,False,0,레몬·벨·크라운마다 +{v} 칩 · +{e} 배수
 left_anchor,1번 릴 닻,일반,3,onEnd,1번 릴 심볼 +40 칩,1번 릴 심볼 +94 칩,1번 릴 심볼 +142 칩,T_Joker_left_anchor_512,40,0,-1,False,False,0,1번 릴 심볼 +{v} 칩
 mid_core,중앙 코어,일반,4,onEnd,3번 릴 심볼 +6 배수,3번 릴 심볼 +14.1 배수,3번 릴 심볼 +21.3 배수,T_Joker_mid_core_512,6,0,-1,False,False,0,3번 릴 심볼 +{v} 배수
 piggy_bank,돼지 저금통,일반,4,onBlindClear,블라인드 통과 시 +$3,블라인드 통과 시 +$7,블라인드 통과 시 +$11,T_Joker_piggy_bank_512,3,0,-1,False,False,0,블라인드 통과 시 +${v}
@@ -67,7 +67,7 @@ ticket_broker,티켓 브로커,고급,5,onEnd,보유 티켓당 +50 칩 · +6 배
 voucher_chip,VIP 칩셋,고급,6,onEnd,보유 바우처당 +65 칩 · +7 배수,보유 바우처당 +152.75 칩 · +16.45 배수,보유 바우처당 +230.75 칩 · +24.85 배수,T_Joker_voucher_chip_512,65,7,-1,False,False,0,보유 바우처당 +{v} 칩 · +{e} 배수
 interest_coil,이자 코일,고급,6,onBlindClear,$10 이상 보유하고 통과 시 +$4,$10 이상 보유하고 통과 시 +$9,$10 이상 보유하고 통과 시 +$14,T_Joker_interest_coil_512,4,10,-1,False,False,0,$10 이상 보유하고 통과 시 +${v}
 combo_scholar,족보 연구기,고급,6,onEnd,현재 족보 레벨당 +20 칩 · +3 배수,현재 족보 레벨당 +47 칩 · +7.05 배수,현재 족보 레벨당 +71 칩 · +10.65 배수,T_Joker_combo_scholar_512,20,3,-1,False,False,0,현재 족보 레벨당 +{v} 칩 · +{e} 배수
-streak_capacitor,연속 축전기,고급,6,onEnd,같은 라운드 연속 동일 족보 시 +90 칩 · +12 배수,같은 라운드 연속 동일 족보 시 +211.5 칩 · +28.2 배수,같은 라운드 연속 동일 족보 시 +319.5 칩 · +42.6 배수,T_Joker_streak_capacitor_512,90,12,-1,False,False,0,같은 라운드 연속 동일 족보 시 +{v} 칩 · +{e} 배수
+streak_capacitor,연속 축전기,고급,6,onEnd,같은 라운드에서 직전 족보 반복 시 +90 칩 · +12 배수,같은 라운드에서 직전 족보 반복 시 +211.5 칩 · +28.2 배수,같은 라운드에서 직전 족보 반복 시 +319.5 칩 · +42.6 배수,T_Joker_streak_capacitor_512,90,12,-1,False,False,0,같은 라운드에서 직전 족보 반복 시 +{v} 칩 · +{e} 배수
 boss_hunter,보스 브레이커,고급,6,onEnd,엘리트·보스전에서 +100 칩 · +12 배수,엘리트·보스전에서 +235 칩 · +28.2 배수,엘리트·보스전에서 +355 칩 · +42.6 배수,T_Joker_boss_hunter_512,100,12,-1,False,False,0,엘리트·보스전에서 +{v} 칩 · +{e} 배수
 left_retrigger,좌측 증폭기,희귀,8,special,1번 릴 1회 재발동,1번 릴 2회 재발동,1번 릴 3회 재발동,T_Joker_left_retrigger_512,1,0,0,False,False,0,1번 릴 {v}회 재발동
 right_retrigger,우측 증폭기,희귀,8,special,5번 릴 1회 재발동,5번 릴 2회 재발동,5번 릴 3회 재발동,T_Joker_right_retrigger_512,1,0,4,False,False,0,5번 릴 {v}회 재발동
@@ -76,18 +76,18 @@ lemon_xmult,고압 레몬셀,희귀,8,onEnd,레몬 3개 이상 시 배수 ×1.85
 bell_resonance,공명 벨,희귀,8,onSymbol,벨마다 배수 ×1.25,벨마다 배수 ×1.59,벨마다 배수 ×1.89,T_Joker_bell_resonance_512,0.25,0,-1,False,False,0,벨마다 배수 ×{x}
 clover_xmult,행운의 배율기,희귀,8,onSymbol,클로버마다 배수 ×1.25,클로버마다 배수 ×1.59,클로버마다 배수 ×1.89,T_Joker_clover_xmult_512,0.25,0,-1,False,False,0,클로버마다 배수 ×{x}
 diamond_prism,다이아 프리즘,희귀,9,onSymbol,다이아마다 배수 ×1.32,다이아마다 배수 ×1.75,다이아마다 배수 ×2.14,T_Joker_diamond_prism_512,0.32,0,-1,False,False,0,다이아마다 배수 ×{x}
-crown_monarch,황금 군주,희귀,9,onSymbol,왕관마다 배수 ×1.35,왕관마다 배수 ×1.82,왕관마다 배수 ×2.24,T_Joker_crown_monarch_512,0.35,0,-1,False,False,0,왕관마다 배수 ×{x}
+crown_monarch,황금 군주,희귀,9,onSymbol,크라운마다 배수 ×1.35,크라운마다 배수 ×1.82,크라운마다 배수 ×2.24,T_Joker_crown_monarch_512,0.35,0,-1,False,False,0,크라운마다 배수 ×{x}
 twopair_xmult,더블 링크,희귀,7,onEnd,투 페어 시 배수 ×1.65,투 페어 시 배수 ×2.53,투 페어 시 배수 ×3.31,T_Joker_twopair_xmult_512,0.65,0,-1,False,False,0,투 페어 시 배수 ×{x}
 fullhouse_xmult,풀하우스 코어,희귀,8,onEnd,풀 하우스 시 배수 ×2.1,풀 하우스 시 배수 ×3.59,풀 하우스 시 배수 ×4.91,T_Joker_fullhouse_xmult_512,1.1,0,-1,False,False,0,풀 하우스 시 배수 ×{x}
 nudge_overdrive,너지 부스터,희귀,8,onEnd,이번 스핀 너지 2회 이상 시 배수 ×1.75,이번 스핀 너지 2회 이상 시 배수 ×2.76,이번 스핀 너지 2회 이상 시 배수 ×3.66,T_Joker_nudge_overdrive_512,0.75,2,-1,False,False,0,이번 스핀 너지 2회 이상 시 배수 ×{x}
 no_nudge_zen,무간섭 회로,희귀,7,onEnd,이번 스핀 너지 미사용 시 배수 ×1.6,이번 스핀 너지 미사용 시 배수 ×2.41,이번 스핀 너지 미사용 시 배수 ×3.13,T_Joker_no_nudge_zen_512,0.6,0,-1,False,False,0,이번 스핀 너지 미사용 시 배수 ×{x}
 rich_multiplier,자본 증폭기,희귀,8,onEnd,$20 이상 보유 시 배수 ×1.75,$20 이상 보유 시 배수 ×2.76,$20 이상 보유 시 배수 ×3.66,T_Joker_rich_multiplier_512,0.75,20,-1,False,False,0,$20 이상 보유 시 배수 ×{x}
 poly_conductor,폴리 도체,희귀,8,onSymbol,폴리·홀로 심볼마다 배수 ×1.35,폴리·홀로 심볼마다 배수 ×1.82,폴리·홀로 심볼마다 배수 ×2.24,T_Joker_poly_conductor_512,0.35,0,-1,False,False,0,폴리·홀로 심볼마다 배수 ×{x}
-foil_overclock,포일 오버클럭,희귀,7,onEnd,중앙 줄 강화 심볼 2개 이상 시 배수 ×1.65,중앙 줄 강화 심볼 2개 이상 시 배수 ×2.53,중앙 줄 강화 심볼 2개 이상 시 배수 ×3.31,T_Joker_foil_overclock_512,0.65,2,-1,False,False,0,중앙 줄 강화 심볼 2개 이상 시 배수 ×{x}
+foil_overclock,포일 오버클럭,희귀,7,onEnd,페이라인에 강화 심볼이 2개 이상이면 배수 ×1.65,페이라인에 강화 심볼이 2개 이상이면 배수 ×2.53,페이라인에 강화 심볼이 2개 이상이면 배수 ×3.31,T_Joker_foil_overclock_512,0.65,2,-1,False,False,0,페이라인에 강화 심볼이 2개 이상이면 배수 ×{x}
 stash_reactor,예비 전원 코어,희귀,8,onEnd,창고 카트리지당 배율 +0.25 (기본 ×1),창고 카트리지당 배율 +0.59 (기본 ×1),창고 카트리지당 배율 +0.89 (기본 ×1),T_Joker_stash_reactor_512,0.25,0,-1,False,False,0,창고 카트리지당 배율 +{v} (기본 ×1)
 first_xmult,기선 제압기,희귀,8,onEnd,라운드 첫 정산 시 배수 ×1.85,라운드 첫 정산 시 배수 ×3,라운드 첫 정산 시 배수 ×4.02,T_Joker_first_xmult_512,0.85,0,-1,False,False,0,라운드 첫 정산 시 배수 ×{x}
 symmetry_xmult,완전 대칭 코어,희귀,8,onEnd,1·5번과 2·4번이 대칭이면 배수 ×2.3,1·5번과 2·4번이 대칭이면 배수 ×4.06,1·5번과 2·4번이 대칭이면 배수 ×5.62,T_Joker_symmetry_xmult_512,1.3,0,-1,False,False,0,1·5번과 2·4번이 대칭이면 배수 ×{x}
-rainbow_xmult,스펙트럼 릴,희귀,8,onEnd,중앙 줄 심볼 5종이면 배수 ×2,중앙 줄 심볼 5종이면 배수 ×3.35,중앙 줄 심볼 5종이면 배수 ×4.55,T_Joker_rainbow_xmult_512,1,5,-1,False,False,0,중앙 줄 심볼 5종이면 배수 ×{x}
+rainbow_xmult,스펙트럼 릴,희귀,8,onEnd,페이라인의 심볼 5개가 모두 다르면 배수 ×2,페이라인의 심볼 5개가 모두 다르면 배수 ×3.35,페이라인의 심볼 5개가 모두 다르면 배수 ×4.55,T_Joker_rainbow_xmult_512,1,5,-1,False,False,0,페이라인의 심볼 5개가 모두 다르면 배수 ×{x}
 elite_slayer,엘리트 분쇄기,희귀,8,onEnd,엘리트·보스전에서 배수 ×1.75,엘리트·보스전에서 배수 ×2.76,엘리트·보스전에서 배수 ×3.66,T_Joker_elite_slayer_512,0.75,0,-1,False,False,0,엘리트·보스전에서 배수 ×{x}
 dual_motor,듀얼 모터,희귀,8,BlindStarted,라운드 시작 시 스핀 +1,라운드 시작 시 스핀 +1,라운드 시작 시 스핀 +1,T_Joker_dual_motor_512,1,0,-1,False,False,0,라운드 시작 시 스핀 +{n}
 turbo_motor,터보 모터,전설,11,ScoreEnded,잭팟 시 스핀 +1 · 회복 스핀 제외,잭팟 시 스핀 +1 · 회복 스핀 제외,잭팟 시 스핀 +1 · 회복 스핀 제외,T_Joker_turbo_motor_512,1,0,-1,False,False,0,잭팟 시 스핀 +{n} · 회복 스핀 제외
@@ -98,9 +98,9 @@ auto_lube,자동 윤활기,고급,5,NudgeUsed,라운드 첫 너지 1회 무료,�
 inertia_motor,관성 모터,고급,5,onEnd,같은 방향 연속 너지마다 +25 칩,같은 방향 연속 너지마다 +58.75 칩,같은 방향 연속 너지마다 +88.75 칩,T_Joker_inertia_motor_512,25,0,-1,False,False,0,같은 방향 연속 너지마다 +{v} 칩
 backup_drive,예비 구동기,희귀,7,SpinEnded,마지막 스핀 정지 시 너지 +2,마지막 스핀 정지 시 너지 +2,마지막 스핀 정지 시 너지 +2,T_Joker_backup_drive_512,2,0,-1,False,False,0,마지막 스핀 정지 시 너지 +{n}
 gear_master,기어 마스터,희귀,8,onEnd,연결된 득점 릴마다 ×1.15,연결된 득점 릴마다 ×1.35,연결된 득점 릴마다 ×1.53,T_Joker_gear_master_512,0.15,0,-1,False,False,0,연결된 득점 릴마다 ×{x}
-resonance_amp,공진 증폭기,전설,11,read,연결된 같은 심볼 득점 시 오른쪽 1회 재발동,연결된 같은 심볼 득점 시 오른쪽 1회 재발동,연결된 같은 심볼 득점 시 오른쪽 1회 재발동,T_Joker_resonance_amp_512,1,0,-1,False,False,0,연결된 같은 심볼 득점 시 오른쪽 {n}회 재발동
-transmission,동력 전달기,고급,6,onEnd,연동 이동한 릴마다 +20 칩,연동 이동한 릴마다 +47 칩,연동 이동한 릴마다 +71 칩,T_Joker_transmission_512,20,0,-1,False,False,0,연동 이동한 릴마다 +{v} 칩
-gear_dynamo,기어 발전기,고급,5,GearLinked,연동 이동마다 전력 +1,연동 이동마다 전력 +1,연동 이동마다 전력 +1,T_Joker_gear_dynamo_512,1,0,-1,False,False,0,연동 이동마다 전력 +{n}
+resonance_amp,공진 증폭기,전설,11,read,연결된 두 릴이 같은 심볼로 득점하면 오른쪽 릴 1회 재발동,연결된 두 릴이 같은 심볼로 득점하면 오른쪽 릴 1회 재발동,연결된 두 릴이 같은 심볼로 득점하면 오른쪽 릴 1회 재발동,T_Joker_resonance_amp_512,1,0,-1,False,False,0,연결된 두 릴이 같은 심볼로 득점하면 오른쪽 릴 {n}회 재발동
+transmission,동력 전달기,고급,6,onEnd,연동으로 움직인 릴마다 +20 칩,연동으로 움직인 릴마다 +47 칩,연동으로 움직인 릴마다 +71 칩,T_Joker_transmission_512,20,0,-1,False,False,0,연동으로 움직인 릴마다 +{v} 칩
+gear_dynamo,기어 발전기,고급,5,GearLinked,릴이 연동으로 움직일 때마다 전력 +1,릴이 연동으로 움직일 때마다 전력 +1,릴이 연동으로 움직일 때마다 전력 +1,T_Joker_gear_dynamo_512,1,0,-1,False,False,0,릴이 연동으로 움직일 때마다 전력 +{n}
 fine_clutch,정밀 클러치,희귀,8,control,스핀 후 연결 1곳 우회 또는 재연결,스핀 후 연결 1곳 우회 또는 재연결,스핀 후 연결 1곳 우회 또는 재연결,T_Joker_fine_clutch_512,1,0,-1,False,False,0,스핀 후 연결 {n}곳 우회 또는 재연결
 chain_drive,연쇄 구동기,전설,10,ScoreEnded,연결 릴로 잭팟 달성 시 너지 +1,연결 릴로 잭팟 달성 시 너지 +1,연결 릴로 잭팟 달성 시 너지 +1,T_Joker_chain_drive_512,1,0,-1,False,False,0,연결 릴로 잭팟 달성 시 너지 +{n}
 reverse_amp,역회전 증폭기,고급,6,onEnd,역회전 기어 이동마다 +4 배수,역회전 기어 이동마다 +9.4 배수,역회전 기어 이동마다 +14.2 배수,T_Joker_reverse_amp_512,4,0,-1,False,False,0,역회전 기어 이동마다 +{v} 배수
@@ -111,7 +111,7 @@ upper_sensor,상단 센서,희귀,7,onEnd,상단 줄 선택 가능,상단 줄 �
 lower_sensor,하단 센서,희귀,7,onEnd,하단 줄 선택 가능,하단 줄 선택 가능 · +13.5 칩,하단 줄 선택 가능 · +25.5 칩,T_Joker_lower_sensor_512,10,0,-1,False,False,0,하단 줄 선택 가능{bonus}
 variable_bus,가변 회로,전설,12,onEnd,릴별 정산 행 선택,릴별 정산 행 선택 · +13.5 칩,릴별 정산 행 선택 · +25.5 칩,T_Joker_variable_bus_512,10,0,-1,False,False,0,릴별 정산 행 선택{bonus}
 center_focus,중앙 집중기,고급,6,onSymbol,중앙 릴 기본 칩 ×2,중앙 릴 기본 칩 ×3.35,중앙 릴 기본 칩 ×4.55,T_Joker_center_focus_512,1,0,-1,False,False,0,중앙 릴 기본 칩 ×{x}
-dual_reader,이중 판독기,전설,10,read,최고 기본 칩 득점 심볼 1회 재발동,최고 기본 칩 득점 심볼 1회 재발동,최고 기본 칩 득점 심볼 1회 재발동,T_Joker_dual_reader_512,1,0,-1,False,False,0,최고 기본 칩 득점 심볼 {n}회 재발동
+dual_reader,이중 판독기,전설,10,read,득점 심볼 중 기본 칩이 가장 높은 심볼 1회 재발동,득점 심볼 중 기본 칩이 가장 높은 심볼 1회 재발동,득점 심볼 중 기본 칩이 가장 높은 심볼 1회 재발동,T_Joker_dual_reader_512,1,0,-1,False,False,0,득점 심볼 중 기본 칩이 가장 높은 심볼 {n}회 재발동
 forecast_sensor,예측 센서,희귀,8,BeforeSpin,행운 정지 후보 +1,행운 정지 후보 +1,행운 정지 후보 +1,T_Joker_forecast_sensor_512,1,0,-1,False,False,0,행운 정지 후보 +{n}
 memory_core,메모리 코어,희귀,8,control,직전 정산 심볼 하나 복원 · 1회,직전 정산 심볼 하나 복원 · 1회,직전 정산 심볼 하나 복원 · 1회,T_Joker_memory_core_512,1,0,-1,False,False,0,직전 정산 심볼 하나 복원 · {n}회
 symbol_copier,심볼 복제기,전설,11,control,심볼을 이웃 릴에 복사 · 스핀당 1회,심볼을 이웃 릴에 복사 · 스핀당 1회,심볼을 이웃 릴에 복사 · 스핀당 1회,T_Joker_symbol_copier_512,1,0,-1,False,False,0,심볼을 이웃 릴에 복사 · 스핀당 {n}회
@@ -119,7 +119,7 @@ wild_amp,와일드 증폭기,희귀,8,onSymbol,WILD로 바꾼 득점 심볼마�
 conversion_dynamo,변환 발전기,고급,5,SymbolCommitted,WILD 변경 확정 시 전력 +3,WILD 변경 확정 시 전력 +3,WILD 변경 확정 시 전력 +3,T_Joker_conversion_dynamo_512,3,0,-1,False,False,0,WILD 변경 확정 시 전력 +{n}
 record_circuit,기록 회로,고급,6,onEnd,직전 정산과 같은 족보면 +8 배수,직전 정산과 같은 족보면 +18.8 배수,직전 정산과 같은 족보면 +28.4 배수,T_Joker_record_circuit_512,8,0,-1,False,False,0,직전 정산과 같은 족보면 +{v} 배수
 adaptive_memory,적응형 메모리,희귀,8,onEnd,새 족보마다 영구 +30 칩,새 족보마다 영구 +70.5 칩,새 족보마다 영구 +106.5 칩,T_Joker_adaptive_memory_512,30,0,-1,False,False,0,새 족보마다 영구 +{v} 칩
-enhance_copier,강화 복제기,전설,11,control,득점 강화를 이웃에 임시 복제 · 1회,득점 강화를 이웃에 임시 복제 · 1회,득점 강화를 이웃에 임시 복제 · 1회,T_Joker_enhance_copier_512,1,0,-1,False,False,0,득점 강화를 이웃에 임시 복제 · {n}회
+enhance_copier,강화 복제기,전설,11,control,득점 칸의 강화를 옆 릴에 임시 복제 · 1회,득점 칸의 강화를 옆 릴에 임시 복제 · 1회,득점 칸의 강화를 옆 릴에 임시 복제 · 1회,T_Joker_enhance_copier_512,1,0,-1,False,False,0,득점 칸의 강화를 옆 릴에 임시 복제 · {n}회
 full_restore,완전 복원기,전설,12,control,직전 정산 줄 복원 · 라운드당 1회,직전 정산 줄 복원 · 라운드당 1회,직전 정산 줄 복원 · 라운드당 1회,T_Joker_full_restore_512,1,0,-1,False,False,0,직전 정산 줄 복원 · 라운드당 {n}회
 micro_gen,소형 발전기,일반,4,SpinEnded,스핀 종료 시 전력 +2,스핀 종료 시 전력 +2,스핀 종료 시 전력 +2,T_Joker_micro_gen_512,2,0,-1,False,False,0,스핀 종료 시 전력 +{u}
 reel_gen,릴 발전기,고급,6,ScoreStarted,주 정산 득점 릴당 전력 +1,주 정산 득점 릴당 전력 +1,주 정산 득점 릴당 전력 +1,T_Joker_reel_gen_512,1,0,-1,False,False,0,주 정산 득점 릴당 전력 +{u}
@@ -140,7 +140,7 @@ heat_amp,열 증폭기,희귀,8,onEnd,방열 전 열 10당 ×1.1,방열 전 열 
 thermo_gen,열전 발전기,희귀,7,ScoreStarted,정산 시 열 5당 전력 +1,정산 시 열 5당 전력 +1,정산 시 열 5당 전력 +1,T_Joker_thermo_gen_512,1,0,-1,False,False,0,정산 시 열 5당 전력 +{u}
 cooling_fan,냉각 팬,일반,4,onEnd,열 10 제거 · +100 칩,열 10 제거 · +235 칩,열 10 제거 · +355 칩,T_Joker_cooling_fan_512,100,0,-1,False,False,0,열 10 제거 · +{v} 칩
 cooling_turbine,냉각 터빈,희귀,8,HeatConsumed,제거한 열당 전력 +1,제거한 열당 전력 +1,제거한 열당 전력 +1,T_Joker_cooling_turbine_512,1,0,-1,False,False,0,제거한 열당 전력 +{u}
-overclock,오버클럭,전설,11,read,열 20 소비 · 주 득점 릴 1회 재발동,열 20 소비 · 주 득점 릴 1회 재발동,열 20 소비 · 주 득점 릴 1회 재발동,T_Joker_overclock_512,1,0,-1,False,False,0,열 20 소비 · 주 득점 릴 {u}회 재발동
+overclock,오버클럭,전설,11,read,열 20 소비 · 주 페이라인의 득점 릴 1회 재발동,열 20 소비 · 주 페이라인의 득점 릴 1회 재발동,열 20 소비 · 주 페이라인의 득점 릴 1회 재발동,T_Joker_overclock_512,1,0,-1,False,False,0,열 20 소비 · 주 페이라인의 득점 릴 {u}회 재발동
 runaway,열폭주,전설,11,onSymbol,열 50 이상 · 득점 심볼마다 ×1.25,열 50 이상 · 득점 심볼마다 ×1.59,열 50 이상 · 득점 심볼마다 ×1.89,T_Joker_runaway_512,0.25,0,-1,False,False,0,열 50 이상 · 득점 심볼마다 ×{x}
 heat_bank,열 저장고,희귀,7,BlindEnded,통과 시 열 50% 보존,통과 시 열 55% 보존,통과 시 열 60% 보존,T_Joker_heat_bank_512,50,0,-1,False,False,0,통과 시 열 {keep}% 보존
 immortal_engine,불멸의 엔진,전설,12,onEnd,소비한 열당 영구 배율 +1%p,소비한 열당 영구 배율 +2.35%p,소비한 열당 영구 배율 +3.55%p,T_Joker_immortal_engine_512,1,0,-1,False,False,1,소비한 열당 영구 배율 +{v}%p

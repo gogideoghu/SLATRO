@@ -225,7 +225,7 @@ bool USlatroGameSubsystem::EditReel(int32 Reel,int32 Index,FName Mode,FName Id)
         if(!Symbols->GetRowMap().Contains(Id)) return false;
         if(Mode=="add")
         {
-            if(Strip.Num()>=20) return Tell(TEXT("릴마다 최대 20칸까지 추가할 수 있습니다"));
+            if(Strip.Num()>=20) return Tell(TEXT("릴 한 개의 최대 길이는 20칸입니다"));
             FReelCell Added;
             Added.SymbolId=Id;
             Strip.Insert(Added,Index+1);
@@ -539,7 +539,7 @@ bool USlatroGameSubsystem::MergeIdenticalJokers(FGuid Source, FGuid Target)
     auto* A=FindCard(Source);
     auto* B=FindCard(Target);
     if (!CanManage() || !A || !B || A==B || A->bIsCursed || A->IsFused() || !Single(*B,A->Abilities[0].JokerId))
-        return Tell(TEXT("같은 카트리지 2개가 필요합니다. 저주·융합 상태는 합성할 수 없습니다"));
+        return Tell(TEXT("같은 카트리지 두 장이 필요합니다. 저주받거나 융합된 카트리지는 합성할 수 없습니다"));
     if(B->Abilities[0].Level>=10) return Tell(TEXT("최대 레벨입니다"));
     CombineAbility(B->Abilities[0],A->Abilities[0]);
     RemoveCard(Source);
@@ -614,7 +614,7 @@ bool USlatroGameSubsystem::UseGamblersAnvil(FGuid Id)
 bool USlatroGameSubsystem::UseDismantleBench(FGuid Id, bool bCash)
 {
     if (!FindCard(Id) || !Station("dismantle_bench",0)) return false;
-    if(bDismantled) return Tell(TEXT("이미 이번 방문에 분해했습니다"));
+    if(bDismantled) return Tell(TEXT("이번 방문에는 이미 분해 작업대를 이용했습니다"));
     bDismantled=true;
     RemoveCard(Id);
     if(!bCash)
@@ -695,7 +695,7 @@ bool USlatroGameSubsystem::ChooseEvent(FName Id,int32 Choice,FGuid Target)
         for (int32 R=0;R<ReelStrips.Num();++R)
             for (int32 I=0;I<ReelStrips[R].Num();++I)
                 if (ReelStrips[R][I].EnhancementId.IsNone()) Free.Emplace(R,I);
-        if (Free.Num()<2) return Tell(TEXT("강화되지 않은 심볼이 두 칸 필요합니다"));
+        if (Free.Num()<2) return Tell(TEXT("강화되지 않은 칸이 2개 필요합니다"));
         const FName Types[]={"foil","holo","poly","gold","glass","mult"};
         FIntPoint Targets[2];
         FName Upgrades[2];

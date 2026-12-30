@@ -2,12 +2,12 @@
 fusion_forge,융합 대장간,카트리지 2개의 회로를 용접해 하나로 융합 · 최대 3회로 · 반복 가능,0,legacy,13,pair,5,
 upgrade_altar,강화의 제단,카트리지의 모든 회로 +1 Lv · 최대 Lv.10 · 이용할 때마다 비용 +$3,0,legacy,13,any,5,
 gambler_anvil,도박사의 모루,카트리지 강화 · 65% +2 Lv / 35% +1 Lv 및 저주 · 저주 시 판매 불가 · 장착하면 정산당 -$1,0,legacy,10,any,5,
-dismantle_bench,분해 작업대,카트리지 분해 · 모든 족보 +1 Lv 또는 $8과 티켓 1장 · 티켓은 빈자리 필요 · 방문당 1회,0,legacy,10,any,5,
-black_market,암시장 딜러,저주 하나를 받고 희귀·전설 카트리지를 얻거나 $6로 저주를 정화합니다.,0,legacy,10,curse,5,
+dismantle_bench,분해 작업대,카트리지 분해 · 모든 족보 +1 Lv 또는 $8과 티켓 1장 · 티켓은 빈칸이 있을 때만 지급 · 방문당 1회,0,legacy,10,any,5,
+black_market,암시장 딜러,저주를 받는 대신 희귀·전설 카트리지를 얻거나 $6을 내고 저주를 정화합니다.,0,legacy,10,curse,5,
 overclock_bench,오버클럭 벤치,다음 블라인드의 스핀을 1회 줄여 카트리지를 강화하거나 릴 두 칸을 무료로 강화합니다.,0.40,legacy,10,wild,5,
 scrap_salvage,폐기판 인양,위험을 감수하고 골드와 티켓을 노리거나 안전하게 $4를 회수합니다.,0,legacy,10,none,5,
 gear_forge,기어 제작소,기어 3종 중 하나를 골라 원하는 연결 지점에 장착합니다.,0,facility,10,gears,6,T_Event_gear_forge_512
-special_mod,특수 개조소,릴 한 칸을 직접 강화합니다. 확률에 따라 WILD 개조도 받습니다.,0.40,facility,10,wild,6,T_Event_special_mod_512
+special_mod,특수 개조소,릴 한 칸을 직접 강화합니다. 일정 확률로 WILD도 추가됩니다.,0.40,facility,10,wild,6,T_Event_special_mod_512
 power_plant,발전소,전력 카트리지를 새로 받거나 보유한 전력 회로 하나를 강화합니다.,0,facility,10,power,6,T_Event_power_plant_512
 hot_foundry,고온 용광로,열 카트리지를 받거나 보유 카트리지에 열 발생기를 융합합니다.,0,facility,10,heat,6,T_Event_hot_foundry_512
 copy_factory,복제 공장,원하는 심볼과 강화를 다른 릴 한 칸에 복제합니다. WILD는 옮겨지지 않습니다.,0,facility,10,enhanced,6,T_Event_copy_factory_512
@@ -15,6 +15,6 @@ circuit_lab,회로 연구소,기계형 카트리지 3종 중 하나를 선택합
 reverse_lab,역설계 연구소,회로 하나를 떼어 다른 카트리지에 융합합니다. 레벨과 성장치를 유지합니다.,0,facility,10,fused,6,T_Event_reverse_lab_512
 reel_expand,릴 증설 공장,선택한 위치 뒤에 원하는 심볼을 최대 3칸 추가합니다. 릴당 최대 20칸입니다.,0,facility,10,short,6,T_Event_reel_expand_512
 reel_compress,릴 압축 공장,같은 릴에서 최대 3칸을 직접 골라 제거합니다. 릴마다 5칸 이상을 남깁니다.,0,facility,10,long,6,T_Event_reel_compress_512
-transmutation,변환 실험실,선택한 릴의 한 심볼을 모두 다른 심볼로 바꿉니다. 강화와 WILD는 유지합니다.,0,facility,10,symbol,6,T_Event_transmutation_512
+transmutation,변환 실험실,선택한 릴에서 같은 심볼을 한꺼번에 다른 심볼로 바꿉니다. 강화와 WILD는 유지합니다.,0,facility,10,symbol,6,T_Event_transmutation_512
 machine_forge,기계 융합소,기계형 회로가 있는 카트리지와 다른 카트리지를 무료로 융합합니다.,0,facility,10,drive,6,T_Event_machine_forge_512
 tech_supply,기술 보급소,릴 구성과 장착 회로에 맞는 카트리지 3종 중 하나를 선택합니다.,0,facility,10,any,6,T_Event_tech_supply_512

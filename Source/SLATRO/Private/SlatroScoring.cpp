@@ -512,7 +512,7 @@ void USlatroGameSubsystem::BuildQueue()
             }
             if (Boss==ESlatroBossGimmick::EdgeLock && ScoredSpinsThisRound==1 && (r==0 || r==4))
             {
-                Push(TEXT("외곽 봉쇄"),r);
+                Push(TEXT("가장자리 봉쇄"),r);
                 continue;
             }
             FReelCell Face=Context.CenterLine[r];
