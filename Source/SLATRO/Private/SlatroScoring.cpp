@@ -29,7 +29,11 @@ double USlatroGameSubsystem::ResourceEffect(FName Id,int32 Level,int64 Amount) c
 {
     const double V=Joker(Id).Value*EffectiveLevel(Level);
     if (Id=="heat_amp" || Id=="discharge")
-        return FMath::Pow(DecimalRound(1.+V,100.),double(Id=="heat_amp"?Amount/10:Amount));
+    {
+        const double Factor=FMath::Pow(DecimalRound(1.+V,100.),double(Id=="heat_amp"?Amount/10:Amount));
+        // Share the score accumulator's representable limit with previews and playback.
+        return FMath::IsFinite(Factor)?Factor:Limit;
+    }
     return Amount*V;
 }
 

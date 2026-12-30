@@ -194,13 +194,15 @@ FString USlatroGameSubsystem::CircuitPreview(const FJokerAbilityInstance& A,int3
     if (Id=="discharge")
     {
         if (Scoring) return TEXT("실제 소비량은 앞선 회로가 작동한 뒤 결정");
-        Prefix=TEXT("전력 전부 사용 시 ");
+        Prefix=TEXT("방전 전력 ");
     }
     if (Id=="transmission") {Value=Drive.Linked; Prefix=TEXT("연동 "); }
     if (Id=="reverse_amp") {Value=Drive.Reversed; Prefix=TEXT("역회전 "); }
     if (Id=="inertia_motor") {Value=Drive.Streak; Prefix=TEXT("연속 보너스 "); }
     const double Effect=ResourceEffect(Id,A.Level,Value);
     const bool Product=Id=="heat_amp" || Id=="discharge";
+    if (Product && Effect==TNumericLimits<double>::Max())
+        return Prefix+LexToString(Value)+TEXT(" 기준 · 예상 ×1.79e308 이상");
     const FString Number=!FMath::IsFinite(Effect) || Effect>=1.e12?FString::Printf(TEXT("%.3g"),Effect):FString::SanitizeFloat(FMath::RoundToDouble(Effect*10000.)/10000.,0);
     return Prefix+LexToString(Value)+TEXT(" 기준 · 예상 ")+(Product?TEXT("×"):TEXT("+"))+Number+
         (Product?TEXT(""):(Id=="power_amp" || Id=="reverse_amp")?TEXT(" 배수"):TEXT(" 칩"));

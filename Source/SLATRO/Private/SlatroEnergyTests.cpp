@@ -230,6 +230,21 @@ bool USlatroGameSubsystem::CheckEnergy()
     Expect(Spin() && Energy.Power==2 && Energy.Heat==4,TEXT("two linked replica stops"));
     Ready("heat_gen"); AddCard("heat_amp"); Energy.Heat=11;
     Expect(Spin() && Pay() && Energy.Heat==16 && Reload() && Energy.Heat==16,TEXT("non-consuming heat remains"));
+    for (FName Id:{FName("heat_amp"),FName("discharge")})
+    {
+        Ready(Id);
+        const int64 Amount=Id=="heat_amp"?100000:10000;
+        (Id=="heat_amp"?Energy.Heat:Energy.Power)=Amount;
+        if (!Spin()) return false;
+        const FString Tip=CircuitPreview(ActiveBag[0].Abilities[0],0);
+        const double Factor=ResourceEffect(Id,1,Amount);
+        UE_LOG(LogTemp,Display,TEXT("SLATRO extreme %s finite=%d tip=%s"),*Id.ToString(),FMath::IsFinite(Factor),*Tip);
+        Expect(FMath::IsFinite(Factor) && !Tip.IsEmpty() && !Tip.Contains(TEXT("inf")) && !Tip.Contains(TEXT("nan")),
+            TEXT("finite extreme resource preview"));
+        Expect(Pay() && LastGain==TNumericLimits<double>::Max() && FMath::IsFinite(Display.AppliedFactor) &&
+            !Queue.ContainsByPredicate([](const auto& Step){return !FMath::IsFinite(Step.AppliedFactor);}) && Reload() &&
+            RoundScore==LastGain,TEXT("extreme factor, playback and saved payout"));
+    }
     BeginRun();
     Expect(!Energy.Power && !Energy.Heat && Energy.Paused.IsEmpty(),TEXT("new run"));
     UE_LOG(LogTemp,Display,TEXT("SLATRO ENERGY ids=%d effects=%d/720 restored=%d/720 checks=%d failed=%d finite=%d"),
