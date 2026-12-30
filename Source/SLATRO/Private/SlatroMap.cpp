@@ -184,6 +184,9 @@ void USlatroGameSubsystem::OpenMap(int32 NewAnte)
     TargetScore=ComputeTargetScore(Ante,0);
     BlindReward=ComputeBlindReward(Ante,0);
     SpinsLeft=MaxSpins; NudgesLeft=MaxNudges;
+    // A winning boss spin can earn more refunds than the next map's entire stock.
+    Drive.Refunds=0;
+    Drive.bBonusSpin=false;
     LastHandId=NAME_None; NudgesThisSpin=0;
     Hand=NAME_None; Copies.Reset(); Display=FScoringStep();
     ResetPlayback();

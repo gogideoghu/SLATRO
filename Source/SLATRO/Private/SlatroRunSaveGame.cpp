@@ -177,7 +177,8 @@ bool USlatroRunSaveGame::CanRestore(const USlatroGameSubsystem& G) const
     if (Version>=9)
     {
         if (Drive.Rows.Num()!=5 || Drive.Held<0 || Drive.Held>31 || Drive.Bypass<0 || Drive.Bypass>15 ||
-            (Drive.Auxiliary!=1 && Drive.Auxiliary!=-1) || Drive.Refunds<0 || Drive.Refunds>SpinsLeft ||
+            (Drive.Auxiliary!=1 && Drive.Auxiliary!=-1) || Drive.Refunds<0 ||
+            (Drive.Refunds>SpinsLeft && !(GamePhase==ERunPhase::MapSelect && Route.Path.IsEmpty())) ||
             Drive.Linked<0 || Drive.Reversed<0 || Drive.Reversed>Drive.Linked || Drive.Restores<0 ||
             Drive.LastDirection< -1 || Drive.LastDirection>1 || Drive.Streak<0 ||
             (!Drive.Previous.IsEmpty() && Drive.Previous.Num()!=5)) return false;
@@ -267,6 +268,12 @@ void USlatroRunSaveGame::Restore(USlatroGameSubsystem& G) const
 {
     G.ResetPlayback();
     G.Drive=Version>=9?Drive:FSlatroDrive{};
+    // Older saves captured the previous boss's refunds before the first node.
+    if (GamePhase==ERunPhase::MapSelect && Route.Path.IsEmpty())
+    {
+        G.Drive.Refunds=0;
+        G.Drive.bBonusSpin=false;
+    }
     G.Energy=Version>=10?Energy:FSlatroEnergy{};
     G.Energy.Paid.Reset();
     G.Energy.LastRoot=0;

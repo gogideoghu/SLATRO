@@ -220,6 +220,44 @@ bool USlatroGameSubsystem::CheckDrive()
         if (!Spin() || !Pay() || (SpinsLeft>0 && !Reload())) return false;
     }
     Check(Attempts==28 && SpinsLeft==0 && Drive.Refunds==0,TEXT("four original spins earn 24 non-refundable spins"));
+    // Two Blueprint reads and the motor itself grant nine credits on the winning spin.
+    Ready("turbo_motor",10,2);
+    ActiveBag[0].Abilities[0].Level=2;
+    Route.TraceTo(Route.Nodes.Num()-1);
+    BossDeck.Swap(0,BossDeck.IndexOfByKey(BossT::TaxMan));
+    StartBlind(2);
+    TargetScore=1;
+    if (!Spin() || !Pay()) return false;
+    const int32 MapGold=Gold,MapSeed=Dice.GetCurrentSeed();
+    const auto MapRoute=Route;
+    UE_LOG(LogTemp,Display,TEXT("SLATRO next map ante=%d remaining=%d credits=%d"),Ante,SpinsLeft,Drive.Refunds);
+    Check(Ante==2 && Phase==PhaseT::MapSelect && SpinsLeft==4 && Drive.Refunds==0 && Reload() &&
+        Route.SameAs(MapRoute) && ActiveBag.Num()==2,TEXT("boss spin credits expire before next map autosave"));
+    Drive.Refunds=9;
+    Check(Reload(15) && !Drive.Refunds && Gold==MapGold && Dice.GetCurrentSeed()==MapSeed &&
+        Route.SameAs(MapRoute),TEXT("v15 map with stale credits remains resumable"));
+    Ready("turbo_motor",10,2);
+    Check(Spin() && Pay() && Reload() && Drive.Refunds==6 && SpinsLeft==9,TEXT("live credits retained"));
+    Drive.Refunds=SpinsLeft+1;
+    Check(!Reload(),TEXT("excess live credits still rejected"));
+    // Accelerated Endless: skip the ordinary nodes, supply charge and keep the
+    // real target, boss deck, payout, next-map generation and serialization.
+    Ready("turbo_motor",10,2);
+    ActiveBag[0].Abilities[0].Level=2;
+    AddCard("discharge");
+    AddCard("classic");
+    OpenMap(4);
+    int32 Cycles=0;
+    for (;Cycles<256;++Cycles)
+    {
+        Route.TraceTo(Route.Nodes.Num()-1);
+        StartBlind((Ante-1)*3+2);
+        Energy.Power=10000;
+        if (!FMath::IsFinite(TargetScore) || !Spin() || !Pay() || Phase!=PhaseT::MapSelect ||
+            Ante!=Cycles+5 || !FMath::IsFinite(LastGain) || Drive.Refunds || Energy.Power || !Reload()) break;
+    }
+    UE_LOG(LogTemp,Display,TEXT("SLATRO endless boss saves=%d ante=%d"),Cycles,Ante);
+    Check(Cycles==256,TEXT("Endless boss payouts and reloads"));
     Ready("parallel_cpu");
     AddCard("dual_reader"); AddCard("compound_wizard"); AddCard("adaptive_memory");
     Boss=BossT::TaxMan;
