@@ -10,7 +10,7 @@ void USlatroGameSubsystem::VisitAbilities(TFunctionRef<void(const FSlatroTrigger
     TSet<int32> Path;
     TFunction<void(int32,int32)> Walk=[&](int32 Slot,int32 Source)
     {
-        if (!ActiveBag.IsValidIndex(Source) || DisabledCard(Source) || Source-Slot>5 || Path.Contains(Source)) return;
+        if (!ActiveBag.IsValidIndex(Source) || DisabledCard(Source) || Source-Slot>BlueprintReach || Path.Contains(Source)) return;
         Path.Add(Source);
         auto& Card=ActiveBag[Source];
         for (int32 Index=0;Index<Card.Abilities.Num();++Index)

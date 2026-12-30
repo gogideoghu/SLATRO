@@ -296,6 +296,44 @@ bool USlatroGameSubsystem::CheckDrive()
     Check(Move(2,1) && !Move(2,1) && Drive.Linked==3 && PendingPower("gear_dynamo")==3 && !NudgesLeft,
         TEXT("one free input with zero stock, three links"));
     Check(Reload(8) && Drive.Linked==0 && PendingPower("gear_dynamo")==0 && Gears.Installed(),TEXT("v8 initializes new registers only"));
+    // The HUD checks these five arrows even after the last paid nudge.
+    Ready(NAME_None);
+    if (!Spin()) return false;
+    MaxBagSlots=7;
+    for (int32 I=0;I<6;++I)
+    {
+        auto& Card=ActiveBag.Add_GetRef(CreateJokerInstance("blueprint"));
+        Card.Abilities[0].Level=7;
+        if (I==4) Card.Abilities.Add(CreateJokerInstance("auto_lube").Abilities[0]);
+    }
+    ActiveBag.Add(CreateJokerInstance("auto_lube"));
+    int32 Visits=0;
+    VisitAbilities([&](const FSlatroTrigger& T){ if (T.Source.Id=="auto_lube") ++Visits; });
+    NudgesLeft=0;
+    UsedNudges=Visits;
+    int32 Allowed=0;
+    const double T0=FPlatformTime::Seconds();
+    for (int32 Frame=0;Frame<32;++Frame)
+        for (int32 R=0;R<5;++R) Allowed+=CanNudge(R);
+    const double Millis=(FPlatformTime::Seconds()-T0)*1000.;
+    UE_LOG(LogTemp,Display,TEXT("SLATRO nudge query frames=32 queries=160 visits=%d ms=%.4f"),Visits,Millis);
+    Check(!Allowed && Visits==22409 && Capacity("auto_lube")==Visits,TEXT("bounded Blueprint chain with fused free nudge"));
+    --UsedNudges;
+    Check(CanNudge(0),TEXT("last free nudge"));
+    Boss=BossT::HighVoltage;
+    Check(Capacity("auto_lube")==2801 && !CanNudge(0),TEXT("disabled last source and fused copies"));
+    for (int32 I=0;I<7;++I)
+    {
+        Boss=I%2?BossT::HighVoltage:BossT::None;
+        ActiveBag.Swap(I,6);
+        ActiveBag[I].Abilities[0].Level=I+4;
+        int32 Expected=0;
+        VisitAbilities([&](const FSlatroTrigger& T)
+        {
+            if (T.Source.Id=="auto_lube") Expected+=FSlatroDrive::Units(T.Source.Id,T.Source.Level);
+        });
+        Check(Capacity("auto_lube")==Expected,TEXT("capacity follows reordered and leveled copy paths"));
+    }
     UE_LOG(LogTemp,Display,TEXT("SLATRO DRIVE ids=%d cases=%d/960 reloads=%d/960 checks=%d failures=%d finiteSpins=%d"),
         Ids,Matrix,Restores,Checks,Failed,Attempts);
 

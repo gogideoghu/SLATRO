@@ -236,7 +236,7 @@ public:
     FSlatroDrive Drive;
     bool HasDrive(FName Id) const;
     bool ControlAvailable() const;
-    int32 Capacity(FName Id);
+    int32 Capacity(FName Id) const;
     int32 UsesLeft(FName Id);
     bool DriveAction(FName Id,int32 Reel,int32 Option=0);
     bool LinkActive(int32 Link) const;
@@ -363,6 +363,7 @@ private:
     FJokerCardInstance TakeCard(ESlatroCardContainer Container,int32 Order,bool bKeepHole);
     bool CommitCards(FGuid Equipped={},FGuid Removed={},const FString& Message={});
     bool UpgradeEventCell(FName Station,int32 Reel,int32 Index,FName EnhancementId);
+    static constexpr int32 BlueprintReach=5;
     void VisitAbilities(TFunctionRef<void(const FSlatroTrigger&)> Accept);
     void CommitCell(ESlatroCause Cause,int32 Reel,int32 Index,const FReelCell& Before,
         const FReelCell& After,uint64 Parent,FName Detail=NAME_None,uint64 Root=0);

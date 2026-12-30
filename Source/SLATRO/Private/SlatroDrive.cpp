@@ -43,15 +43,31 @@ bool USlatroGameSubsystem::ControlAvailable() const
     return false;
 }
 
-int32 USlatroGameSubsystem::Capacity(FName Id)
+int32 USlatroGameSubsystem::Capacity(FName Id) const
 {
-    if (!HasDrive(Id)) return 0;
-    int32 Sum=0;
-    VisitAbilities([&](const FSlatroTrigger& T)
+    // Only a total is needed here. Count incoming Blueprint paths backwards
+    // instead of replaying the same subtree for every copy on every HUD query.
+    int64 Sum=0;
+    for (int32 Slot=0;Slot<ActiveBag.Num();++Slot)
     {
-        if (T.Source.Id==Id) Sum+=FSlatroDrive::Units(Id,T.Source.Level);
-    });
-    return Sum;
+        if (DisabledCard(Slot)) continue;
+        int32 Units=0;
+        for (const auto& A:ActiveBag[Slot].Abilities)
+            if (A.JokerId==Id && !Joker(Id).bIsBlueprint) Units+=FSlatroDrive::Units(Id,A.Level);
+        if (!Units) continue;
+        int64 Paths=1;
+        Sum+=Units;
+        for (int32 Left=Slot-1;Left>=0 && Slot-Left<=BlueprintReach && !DisabledCard(Left);--Left)
+        {
+            int32 CopiesHere=0;
+            for (const auto& A:ActiveBag[Left].Abilities)
+                if (Joker(A.JokerId).bIsBlueprint) CopiesHere+=FMath::Clamp(A.Level,1,10);
+            if (!CopiesHere) break;
+            Paths*=CopiesHere;
+            Sum+=Paths*Units;
+        }
+    }
+    return int32(Sum);
 }
 
 int32 USlatroGameSubsystem::UsesLeft(FName Id)
@@ -62,9 +78,7 @@ int32 USlatroGameSubsystem::UsesLeft(FName Id)
 
 bool USlatroGameSubsystem::FreeNudge() const
 {
-    // The shared traversal supplies mutable ability references to score handlers.
-    // Capacity observes them without firing or changing any handler.
-    return UsedNudges<const_cast<USlatroGameSubsystem*>(this)->Capacity("auto_lube");
+    return UsedNudges<Capacity("auto_lube");
 }
 
 bool USlatroGameSubsystem::LinkActive(int32 Link) const
@@ -177,7 +191,7 @@ int32 USlatroGameSubsystem::PendingPower(FName Id) const
     if (Id=="gear_dynamo") N=Drive.GeneratorMoves;
     if (Id=="conversion_dynamo")
         for (int32 R=0;R<5;++R) N+=Drive.Converted.Contains(WildKey(R)) && WildSelections.Contains(WildKey(R));
-    return N*const_cast<USlatroGameSubsystem*>(this)->Capacity(Id);
+    return N*Capacity(Id);
 }
 
 bool USlatroGameSubsystem::DriveAction(FName Id,int32 Reel,int32 Option)
