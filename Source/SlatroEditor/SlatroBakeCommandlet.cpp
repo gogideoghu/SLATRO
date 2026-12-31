@@ -127,6 +127,8 @@ namespace SlatroBake
         T->CompressionSettings=TC_EditorIcon;
         T->MipGenSettings=TMGS_NoMipmaps;
         T->LODGroup=TEXTUREGROUP_UI;
+        if (Width==512 || Width==1536 || Name==TEXT("T_Cabinet"))
+            T->Filter=Name.StartsWith(TEXT("T_Sym_"))?TF_Nearest:TF_Bilinear;
         T->SRGB=true;
         T->NeverStream=true;
         T->AddressX=T->AddressY=TA_Clamp;
@@ -137,12 +139,18 @@ namespace SlatroBake
         return T;
     }
 
-    UTexture2D* Textures()
+    UTexture2D* Cabinet()
+    {
+        return ImportImage(FPaths::ProjectDir()/TEXT("Art/Cabinet.png"),TEXT("T_Cabinet"),1920,1080);
+    }
+
+    UTexture2D* Textures(bool IconsOnly=false)
     {
         const FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("Art"));
         UTexture2D* Default=nullptr;
         for (bool Background : {false,true})
         {
+            if (IconsOnly && Background) continue;
             const FString Path=Root/(Background?TEXT("Backgrounds"):TEXT("Textures"));
             TArray<FString> Files;
             IFileManager::Get().FindFiles(Files,*(Path/TEXT("*.png")),true,false);
@@ -150,11 +158,13 @@ namespace SlatroBake
             {
                 const FString Name=FPaths::GetBaseFilename(File);
                 auto* T=ImportImage(Path/File,Name,Background?1920:512,Background?1080:512);
+                if (!T) return nullptr;
                 if (Name==TEXT("T_Sym_cherry")) Default=T;
             }
             UE_LOG(LogTemp,Display,TEXT("SLATRO imported %d images from %s"),Files.Num(),*Path);
         }
-        ImportImage(Root/TEXT("SpriteAtlas.png"),TEXT("T_SLATRO_SpriteAtlas_6x6"),1536,1536);
+        if (!Cabinet() || !ImportImage(Root/TEXT("SpriteAtlas.png"),TEXT("T_SLATRO_SpriteAtlas_6x6"),1536,1536) ||
+            !ImportImage(Root/TEXT("PanelAtlas.png"),TEXT("T_SLATRO_PanelAtlas_6x6"),1536,1536)) return nullptr;
         return Default;
     }
 
@@ -272,6 +282,14 @@ namespace SlatroBake
 int32 USlatroBakeCommandlet::Main(const FString& Params)
 {
     using namespace SlatroBake;
+    if (FParse::Param(*Params,TEXT("Cabinet"))) return Cabinet()?0:1;
+    if (FParse::Param(*Params,TEXT("Artwork")))
+    {
+        if (!Textures(true)) return 1;
+        Table(TEXT("Jokers"),FSlatroJokerRow::StaticStruct());
+        Table(TEXT("EventStations"),FSlatroEventStationRow::StaticStruct());
+        return 0;
+    }
     if (FParse::Param(*Params,TEXT("Keywords")))
     {
         Table(TEXT("Keywords"),FSlatroKeywordRow::StaticStruct());
@@ -284,7 +302,7 @@ int32 USlatroBakeCommandlet::Main(const FString& Params)
         const FString Path=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("Art/Textures"));
         TArray<FString> Files;
         IFileManager::Get().FindFiles(Files,*(Path/(Bosses?TEXT("T_Boss_*_512.png"):TEXT("T_Event_*_512.png"))),true,false);
-        if (Files.Num()!=12) return 1;
+        if (Files.Num()!=(Bosses?21:19)) return 1;
         for (const auto& File:Files)
             if (!ImportImage(Path/File,FPaths::GetBaseFilename(File),512,512)) return 1;
         if (Bosses) Table(TEXT("Blinds"),FSlatroBlindRow::StaticStruct());

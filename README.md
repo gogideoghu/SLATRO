@@ -192,18 +192,18 @@
 | Source/SLATRO/Private/SlatroScoring.cpp | 족보 판정, 카트리지 효과, 순차 정산 |
 | Source/SLATRO/Private/SlatroMap.cpp | 6층 분기 맵 생성·이동과 전투 보상, 이전 버전 경로 복원 |
 | Source/SLATRO/Private/SlatroHub.cpp | 상품, 카트리지 보관, 거래, 합성 및 이벤트 |
-| Content/SLATRO/Data | 게임이 직접 읽는 DataTable 8개 |
-| Art/Data, Art/Textures, Art/*.hlsl | 편집 가능한 CSV, 512px 아이콘 74개, 머티리얼 코드 |
-| Art/JokerSVG | 신규 카트리지 14종의 벡터 원본 |
+| Content/SLATRO/Data | 게임이 직접 읽는 DataTable 11개 |
+| Art/Data, Art/Textures, Art/*.hlsl | 편집 가능한 CSV, 512px 아이콘 200개, 머티리얼 코드 |
+| Scripts/Emblems.mjs, Art/*SVG | 게임 내 그림 236종의 제작 코드와 SVG |
 | Art/Backgrounds, Art/Audio | 1920×1080 펠트 배경 3개와 44.1 kHz 효과음 32개 |
-| Art/Source, Art/SpriteAtlas.png | 수정한 레몬 고해상도 PNG와 편집 기록, 256px 칸으로 구성한 6×6 아틀라스 |
-| Build/Windows/Application.ico, SLATRO.png | 로고로 만든 Windows 실행 아이콘과 언리얼 프로젝트 썸네일 |
+| Art/Source, Art/SpriteAtlas.png, Art/PanelAtlas.png | 이전 레몬 제작 기록, 기존 참조용 아틀라스와 화면 표시용 아틀라스 |
+| Build/Windows/Application.ico, SLATRO.png | 슬롯머신 모양의 Windows 실행 아이콘과 언리얼 프로젝트 썸네일 |
 
 블루프린트는 C++ 클래스를 상속합니다. 장착 카트리지와 상점 등 HUD 내부 배치는 `SlatroScreen.cpp`에서 수정합니다. 화면은 1920×1080 좌표계를 사용하며 다른 비율에서는 전체 판이 보이도록 맞춥니다.
 
 ## 그래픽과 음향
 
-기존 키트의 심볼 7개, 카트리지 22개, 티켓 5개, UI 아이콘 2개에 카트리지 14개, 24개, 30개를 차례로 추가했습니다. [기존 아이콘 출처와 제작 방식](Art/Cartridges60.md)에 맞춰 이번 30개(`cherry_jam`~`elite_slayer`)도 직접 설계한 벡터 경로를 `Art/JokerSVG`에 저장하고 WPF로 8배 렌더링했습니다. 레몬은 양쪽 고리를 지우고 윤곽을 하나로 연결했습니다. 3D 릴과 UI 모두 `Content/SLATRO/Textures`의 개별 아이콘을 참조합니다. 6×6 아틀라스는 기존 36개 아이콘의 참고 자료입니다. 플레이 화면의 배경은 단일 UI 머티리얼로 렌더링합니다. Art/Felt.hlsl은 24초 주기의 위상을 사용하고 일반, 보스, 무한 모드에서 청록, 적갈색, 보라색으로 전환합니다. 기존 배경 이미지는 원본 자료로 보존합니다. Art/Face.hlsl은 릴의 인쇄면과 테두리, 그림자를 그립니다.
+[그림 제작 및 적용 목록](Art/Emblems.md)에 카트리지 146종, 릴 심볼 7종, 보스 21종, 이벤트 19종, 티켓 5종, 칩과 로고, 조작·상태 그림 36종의 원본과 재현 방법을 정리했습니다. 3D 릴과 UI 모두 `Content/SLATRO/Textures`의 개별 아이콘을 참조합니다. 6×6 아틀라스는 기존 36개 아이콘의 참고 자료입니다. 플레이 화면의 배경은 단일 UI 머티리얼로 렌더링합니다. Art/Felt.hlsl은 24초 주기의 위상을 사용하고 일반, 보스, 무한 모드에서 청록, 적갈색, 보라색으로 전환합니다. 기존 배경 이미지는 원본 자료로 보존합니다. Art/Face.hlsl은 릴의 인쇄면과 테두리, 그림자를 그립니다.
 
 카트리지 행 ID에 대응하는 원본은 `Art/Textures/T_Joker_<id>_512.png`입니다. `DT_Jokers.csv`의 TextureName과 UE 텍스처는 확장자를 뺀 이름을 사용합니다. 에디터 초기화 시 146행의 이름, 이미지 경로, 해상도를 확인하고 각 결과를 로그로 출력합니다. 패키징된 게임은 포함된 UE 텍스처의 이름과 크기를 확인합니다.
 

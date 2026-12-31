@@ -23,7 +23,7 @@ bool USlatroGameSubsystem::Rule(B13 Kind) const
 
 FName USlatroGameSubsystem::BossIcon(B13 Kind) const
 {
-    if (Kind<B13::Magnet) return NAME_None;
+    if (Kind==B13::None) return NAME_None;
     return FName(*(TEXT("T_Boss_")+BossRow(Kind).BossGimmickId.ToLower()+TEXT("_512")));
 }
 

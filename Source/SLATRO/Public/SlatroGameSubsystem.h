@@ -123,6 +123,7 @@ public:
     FSlatroStationPreview PreviewStation(FName Id,const FSlatroStationPlan& Plan) const;
     bool ApplyStation(FName Id,const FSlatroStationPlan& Plan);
     UPROPERTY() TMap<FName,TObjectPtr<UTexture2D>> Textures;
+    UPROPERTY() TObjectPtr<UTexture2D> PanelAtlas;
     TMap<FName,FVector4> CartridgeBounds;
     UPROPERTY() TArray<TObjectPtr<UTexture2D>> Backgrounds;
     UPROPERTY(BlueprintAssignable) FSlatroSignal OnStateChanged;

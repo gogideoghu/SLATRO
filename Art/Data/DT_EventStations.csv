@@ -1,11 +1,11 @@
 ---,DisplayName,Description,WildChance,Pool,Weight,Affinity,Boost,TextureName
-fusion_forge,융합 대장간,카트리지 2개의 회로를 용접해 하나로 융합 · 최대 3회로 · 반복 가능,0,legacy,13,pair,5,
-upgrade_altar,강화의 제단,카트리지의 모든 회로 +1 Lv · 최대 Lv.10 · 이용할 때마다 비용 +$3,0,legacy,13,any,5,
-gambler_anvil,도박사의 모루,카트리지 강화 · 65% +2 Lv / 35% +1 Lv 및 저주 · 저주 시 판매 불가 · 장착하면 정산당 -$1,0,legacy,10,any,5,
-dismantle_bench,분해 작업대,카트리지 분해 · 모든 족보 +1 Lv 또는 $8과 티켓 1장 · 티켓은 빈칸이 있을 때만 지급 · 방문당 1회,0,legacy,10,any,5,
-black_market,암시장 딜러,저주를 받는 대신 희귀·전설 카트리지를 얻거나 $6을 내고 저주를 정화합니다.,0,legacy,10,curse,5,
-overclock_bench,오버클럭 벤치,다음 블라인드의 스핀을 1회 줄여 카트리지를 강화하거나 릴 두 칸을 무료로 강화합니다.,0.40,legacy,10,wild,5,
-scrap_salvage,폐기판 인양,위험을 감수하고 골드와 티켓을 노리거나 안전하게 $4를 회수합니다.,0,legacy,10,none,5,
+fusion_forge,융합 대장간,카트리지 2개의 회로를 용접해 하나로 융합 · 최대 3회로 · 반복 가능,0,legacy,13,pair,5,T_Event_fusion_forge_512
+upgrade_altar,강화의 제단,카트리지의 모든 회로 +1 Lv · 최대 Lv.10 · 이용할 때마다 비용 +$3,0,legacy,13,any,5,T_Event_upgrade_altar_512
+gambler_anvil,도박사의 모루,카트리지 강화 · 65% +2 Lv / 35% +1 Lv 및 저주 · 저주 시 판매 불가 · 장착하면 정산당 -$1,0,legacy,10,any,5,T_Event_gambler_anvil_512
+dismantle_bench,분해 작업대,카트리지 분해 · 모든 족보 +1 Lv 또는 $8과 티켓 1장 · 티켓은 빈칸이 있을 때만 지급 · 방문당 1회,0,legacy,10,any,5,T_Event_dismantle_bench_512
+black_market,암시장 딜러,저주를 받는 대신 희귀·전설 카트리지를 얻거나 $6을 내고 저주를 정화합니다.,0,legacy,10,curse,5,T_Event_black_market_512
+overclock_bench,오버클럭 벤치,다음 블라인드의 스핀을 1회 줄여 카트리지를 강화하거나 릴 두 칸을 무료로 강화합니다.,0.40,legacy,10,wild,5,T_Event_overclock_bench_512
+scrap_salvage,폐기판 인양,위험을 감수하고 골드와 티켓을 노리거나 안전하게 $4를 회수합니다.,0,legacy,10,none,5,T_Event_scrap_salvage_512
 gear_forge,기어 제작소,기어 3종 중 하나를 골라 원하는 연결 지점에 장착합니다.,0,facility,10,gears,6,T_Event_gear_forge_512
 special_mod,특수 개조소,릴 한 칸을 직접 강화합니다. 일정 확률로 WILD도 추가됩니다.,0.40,facility,10,wild,6,T_Event_special_mod_512
 power_plant,발전소,전력 카트리지를 새로 받거나 보유한 전력 회로 하나를 강화합니다.,0,facility,10,power,6,T_Event_power_plant_512

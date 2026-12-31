@@ -6,6 +6,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
+#include "ImageUtils.h"
 #include "SlatroAudioFXSubsystem.h"
 #include "Sound/SoundWave.h"
 
@@ -88,14 +89,30 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         G.Energy=Initial;
         G.Gears=PriorGears;
     }
-    Test(G.Textures.Num()==184 && G.Jokers->GetRowNames().Num()==146,TEXT("asset inventory"));
+    Test(G.Textures.Num()==201 && G.Jokers->GetRowNames().Num()==146,TEXT("asset inventory"));
+    auto ArtworkMatches=[](UTexture2D* Texture,const FString& File)
+    {
+        FImage Pixels,Imported;
+        return Texture && FImageUtils::LoadImage(*(FPaths::ProjectDir()/TEXT("Art")/File),Pixels) &&
+            Texture->Source.GetMipImage(Imported,0) && Pixels.SizeX==Imported.SizeX && Pixels.SizeY==Imported.SizeY &&
+            Pixels.Format==Imported.Format && Pixels.RawData==Imported.RawData;
+    };
     for (const auto& Tex:G.Textures)
-        Test(IsValid(Tex.Value) && Tex.Value->Source.GetSizeX()==512 && Tex.Value->Source.GetSizeY()==512,Tex.Key.ToString());
+    {
+        const bool Cabinet=Tex.Key=="T_Cabinet";
+        Test(IsValid(Tex.Value) && Tex.Value->Source.GetSizeX()==(Cabinet?1920:512) &&
+            Tex.Value->Source.GetSizeY()==(Cabinet?1080:512),Tex.Key.ToString());
+        const FString File=Cabinet?FString(TEXT("Cabinet.png")):TEXT("Textures/")+Tex.Key.ToString()+TEXT(".png");
+        Test(ArtworkMatches(Tex.Value,File),TEXT("pixel match ")+Tex.Key.ToString());
+    }
     Test(G.Backgrounds.Num()==3,TEXT("three felt backgrounds"));
     for (const auto& BG:G.Backgrounds)
         Test(IsValid(BG) && BG->Source.GetSizeX()==1920 && BG->Source.GetSizeY()==1080,TEXT("1080p felt image"));
-    const auto* Atlas=LoadObject<UTexture2D>(nullptr,TEXT("/Game/SLATRO/Textures/T_SLATRO_SpriteAtlas_6x6.T_SLATRO_SpriteAtlas_6x6"));
+    auto* Atlas=LoadObject<UTexture2D>(nullptr,TEXT("/Game/SLATRO/Textures/T_SLATRO_SpriteAtlas_6x6.T_SLATRO_SpriteAtlas_6x6"));
     Test(Atlas && Atlas->Source.GetSizeX()==1536 && Atlas->Source.GetSizeY()==1536,TEXT("6x6 sprite atlas"));
+    Test(ArtworkMatches(Atlas,TEXT("SpriteAtlas.png")),TEXT("sprite pixels"));
+    Test(ArtworkMatches(G.PanelAtlas,TEXT("PanelAtlas.png")) && G.PanelAtlas->Source.GetSizeX()==1536 &&
+        G.PanelAtlas->Source.GetSizeY()==1536,TEXT("6x6 control emblems"));
     Test(int32(ESlatroSfx::Count)==32,TEXT("32 supplied sound effects"));
     for (int32 i=0;i<int32(ESlatroSfx::Count);++i)
     {

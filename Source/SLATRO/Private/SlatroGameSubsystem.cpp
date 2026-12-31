@@ -69,7 +69,10 @@ bool USlatroGameSubsystem::LoadCatalog()
     {
         Textures.Add(*Name, CatalogItem<UTexture2D>("Textures",Name));
     };
-    for (int32 i=int32(ESlatroBossGimmick::Magnet);i<=BossCount;++i)
+    PanelAtlas=CatalogItem<UTexture2D>("Textures","T_SLATRO_PanelAtlas_6x6");
+    LoadIcon(TEXT("T_Cabinet"));
+    if (!PanelAtlas || !Textures.FindRef("T_Cabinet")) return false;
+    for (int32 i=1;i<=BossCount;++i)
     {
         const FString Name=TEXT("T_Boss_")+BossKeys[i].ToString().ToLower()+TEXT("_512");
         LoadIcon(Name);
@@ -91,7 +94,6 @@ bool USlatroGameSubsystem::LoadCatalog()
         const auto& Data=*EventStations->FindRow<FSlatroEventStationRow>(Id,TEXT("Station"));
         if ((!Facility(Id) && Data.Pool!="legacy") || (Facility(Id) && Data.Pool!="facility") ||
             Data.Weight<1 || Data.Weight>1000 || Data.Boost<0 || Data.Boost>1000) return InvalidStation(TEXT("pool or weight"),Id);
-        if (!Facility(Id)) continue;
         if (Data.TextureName!=TEXT("T_Event_")+Id.ToString().ToLower()+TEXT("_512")) return InvalidStation(TEXT("texture mapping"),Id);
         LoadIcon(Data.TextureName);
         UTexture2D* Icon=Textures.FindRef(*Data.TextureName);
