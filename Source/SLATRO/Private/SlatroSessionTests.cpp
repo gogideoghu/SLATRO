@@ -3362,6 +3362,9 @@ void USlatroHUDWidget::TestSession()
             if (Frame==103) Click("up",1);
             if (Frame==126) Click("down",1);
             if (Frame==157) Click("settle");
+            if (Frame==247 || Frame==282) Press(EKeys::F3);
+            if (Frame==260) Expect(!bWorkshopView,TEXT("film switched to 2D"));
+            if (Frame==300) Expect(bWorkshopView && Drum && Drum->Assembled(),TEXT("film returned to 3D"));
             if (Frame==318)
             {
                 Expect(G.RunSpins==1 && G.NudgesLeft==2 && G.ScoredSpinsThisRound==1 && G.RoundScore>0,TEXT("film input and settlement"));
@@ -3426,7 +3429,29 @@ void USlatroHUDWidget::TestSession()
             Expect(Drum && Drum->ProjectionError()<.05f,TEXT("camera aligned to input drawing"));
             Expect(Available("keywords") && Available("hands") && Available("reels") && Available("optionsmenu") &&
                 !Available("speed") && !Available("settings") && !Available("sound") && !Available("motion"),TEXT("four tools on rail"));
-            Shot(TEXT("ScoreReady")); break;
+            Shot(TEXT("ScoreReady"));
+            if (!FParse::Param(FCommandLine::Get(),TEXT("SlatroClassic")))
+            {
+                Expect(bWorkshopView && Drum && Drum->Assembled() && Drum->FixtureCount()>=24,TEXT("live machine and physical sockets"));
+                SessionStep=131;
+            }
+            break;
+        case 131:
+        {
+            auto Before=G.ReelIndices;
+            const int Seed=G.Dice.GetCurrentSeed();
+            Press(EKeys::F3);
+            Expect(!bWorkshopView && Before==G.ReelIndices && Seed==G.Dice.GetCurrentSeed(),TEXT("2D switch cannot spin or consume RNG"));
+            break;
+        }
+        case 132:
+            Expect(Available("lever") && !Available("settle") && !bWorkshopView,TEXT("classic hit grid rebuilt"));
+            Shot(TEXT("VaultClassic"));break;
+        case 133:
+            Press(EKeys::F3);
+            Expect(bWorkshopView && G.SpinsLeft==4 && G.RunSpins==0,TEXT("3D restored without changing the run"));
+            SessionStep=2;
+            break;
         case 2:
         {
             const auto Indices=G.ReelIndices;
@@ -3514,7 +3539,18 @@ void USlatroHUDWidget::TestSession()
             for(auto& Strip:G.ReelStrips) for(auto& Cell:Strip) Cell.SymbolId="lemon";
             G.Speed=2.f;
             Click("settings"); SessionStep=126;break;
-        case 126: Click("motion");break;
+        case 126:
+            if (bWorkshopView) { Click("view"); SessionStep=134; }
+            else Click("motion");
+            break;
+        case 134:
+            Expect(bSettings && !bWorkshopView && Available("view"),TEXT("classic settings toggle"));
+            Shot(TEXT("VaultOptions2D"));break;
+        case 135:
+            Click("view"); break;
+        case 136:
+            Expect(bSettings && bWorkshopView && Available("view"),TEXT("workbench settings toggle"));
+            Click("motion"); SessionStep=127;break;
         case 127: Click("done");break;
         case 128:
             SessionStep=27;

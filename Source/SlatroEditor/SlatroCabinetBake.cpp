@@ -316,3 +316,268 @@ void BakeSlatroLever(UMaterial* Finish)
     Roller.Block({-1.81,0,1.03},4.64,.26,.41,.08,0xFFB489);
     Roller.Bake("LeverGrip",Finish);
 }
+
+#include "SlatroBench.h"
+
+namespace
+{
+// The drawing controls front-face registration only. Each extrusion continues
+// along the real cabinet depth axis, including the partly visible right cheek.
+struct FFoundry : FForm
+{
+    using FPoint=FVector;
+    static FPoint P(double U,double V,double X) { return SlatroBench::At(U,V,X); }
+    void Brick(double U,double V,double W,double H,double X,double D,double Bevel,uint32 Paint,double Cut=0.)
+    {
+        const double Step=SlatroBench::Cm;
+        const double C=FMath::Max(Cut,Bevel*1.8);
+        auto Section=[&](double Z,double Shrink)
+        {
+            Loop Points=Rect(0,0,0,W*Step-2*Shrink,H*Step-2*Shrink,C-Shrink*.65);
+            for (auto& L:Points) L=P(U+L.Y/Step,V-L.Z/Step,X)+FVector(Z,0,0);
+            return Points;
+        };
+        auto Back=Section(D,0),Edge=Section(Bevel,0),Front=Section(0,Bevel);
+        Band(Back,Edge,Paint,.63,.48);
+        Band(Edge,Front,Paint,1.04,.82);
+        Face(Front,Paint,1,.32);
+        Algo::Reverse(Back);
+        Face(Back,Paint,.37);
+    }
+    void Tube(FVector A,FVector D,double Radius,uint32 Paint)
+    {
+        const double Length=(D-A).Size();
+        Turned({{Radius,0},{Radius,Length}},Paint,FRotationMatrix::MakeFromZ(D-A).Rotator(),A);
+    }
+    void Wire(FVector A,FVector D,double Sag,double R,uint32 Paint)
+    {
+        auto Prev=A;
+        for (int I=1;I<=12;++I)
+        {
+            const double T=I/12.;
+            const auto Next=FMath::Lerp(A,D,T)-FVector(0,0,Sag*4*T*(1-T));
+            Tube(Prev,Next,R,Paint);
+            Prev=Next;
+        }
+    }
+    // Service terminal backbox. Its upper and return faces are visible past
+    // the screen. Scale the lens aperture, not the type printed on it.
+    void Monitor()
+    {
+        const auto Faceplate=Rect(0,0,0,11.94,9.98,.24);
+        const auto Shoulder=Rect(.61,.04,.05,12.12,10.14,.30);
+        const auto Rear=Rect(11,.76,.85,11.91,9.91,.23);
+        Band(Rear,Shoulder,0x475252,1.05,.44);
+        Band(Shoulder,Faceplate,0x877A68,1.07,.59);
+        Face(Faceplate,0x152527,1,.28);
+        for (int J=0;J<11;++J)
+        {
+            const double T=J*.17-4.96;
+            Face({{3,T,5.22},{3,T+.083,5.22},{9,T+.49,5.71},{9,T+.41,5.71}},0x111C1D);
+        }
+        for (int J=0;J<9;++J)
+        {
+            const double Z=J*.21+1.90;
+            Face({{2,6.18,Z},{10,6.68,Z+.59},{10,6.68,Z+.69},{2,6.18,Z+.10}},0x192020);
+        }
+    }
+    void Room()
+    {
+        // Switch-house bench. Restricted lighting at the perimeter keeps
+        // the mechanisms, rather than the workshop props, in silhouette.
+        Brick(960,490,3690,2110,120,8,1,0x1E2629);
+        for(int J=-2;J<=7;++J)
+        {
+            const double X=J*330.;
+            Brick(X,385,322,1460,113,7.1,.73,J%2?0x2D3332:0x27302F);
+            for(int K=0;K<7;++K)
+                Brick(X+89,307+K*20,86,11,112.5,1,.12,0x121A1D);
+        }
+        for(int J=0;J<3;++J)
+        {
+            double Y=-143+J*45;
+            Tube(P(-575,Y,95),P(2550,Y,95),1.67,J==1?0x926444:0x47575C);
+            for(int I=0;I<8;++I) Brick(I*313-130,Y,22,47,92,4,.39,0x41464A);
+        }
+        for(int I=0;I<3;++I)
+        {
+            double X=1804+I*88;
+            Wire(P(X-807,-261,95),P(X,372,78),19+I*4,.52,I?0x13191B:0x74492E);
+            Tube(P(X,-380,89),P(X,935,89),2,0x535457);
+            for(int K=0;K<3;K++) Brick(X,50+K*228,52,26,86,6,.38,0x323537);
+        }
+        Brick(15,383,496,602,76,22,1.3,0x384442);
+        Brick(2,398,445,540,74,4,.89,0x161F20);
+        for(int J=0;J<6;++J)
+        {
+            Brick(3,190+J*79,425,72,70,4,.63,0x485050);
+            for(int K=0;K<6;++K)
+            {
+                Brick(-161+K*62,188+J*79,43,46,69,2,.43,0x1A2425);
+                Brick(-161+K*62,182+J*79,36,18,68,2,.23,(K+J)%7?0x575C51:0xDE9446);
+            }
+        }
+        for(int I=0;I<2;I++)
+        {
+            Wire(P(-122,585,58),P(197,634,63),14+5*I,.74,I?0x151315:0x7D4B30);
+            Brick(2015,540+I*238,385,202,64,22,1.1,0x474C47);
+            Brick(2010,513+I*238,327,115,61,4,.64,0x161B1E);
+            for(int K=0;K<8;K++) Brick(1886+K*35,513+I*238,15,70,60,1,.3,K<2?0x976443:0x333B3A);
+            Brick(2015,648+I*238,435,26,57,36,.63,0x6D5644);
+        }
+        // Real horizontal worktop with an inlaid insulating mat and baked
+        // contact falloff. No light rigs or shadow maps needed for a fixed lens.
+        const double Z=P(960,1077,0).Z;
+        Block({-43,0,Z-3.4},286,6.8,152,1.1,0x745039);
+        for(int I=0;I<8;I++)
+        {
+            double X=-41+I*17.5;
+            Block({X,0,Z-.12},282,.67,17.31,.09,I%2?0x785641:0x604938);
+        }
+        for(int I=0;I<5;I++)
+        {
+            const uint32 Colors[]={0x604C37,0x57422C,0x453626,0x332516,0x231515};
+            Block({-23.+I*3,-3,Z+.21+I*.03},202-6*I, .21,87,.05,Colors[I]);
+        }
+        for(int J:{-1,1})
+        {
+            for(int K=0;K<4;++K)
+            {
+                const double Y=J*(90+K*3.);
+                Block({-31,Y,Z+1.47},1.8,2.2,11,.28,0x302D2B);
+                Block({-31.3,Y,Z+1.47},1.1,1.2,1,.12,K==1?0xC88834:0x55575B);
+            }
+        }
+    }
+    void Machine()
+    {
+        constexpr uint32 Iron=0x435052,Seam=0x171C1C,Paint=0x436563,Trim=0x95623C;
+        // A continuous cast hood, stepped to the aperture. Back edges enter
+        // the real space behind the 12-facet drum, never the read window.
+        auto Ring=[](double U,double V,double W,double H,double X,double R)
+        {
+            Loop A=Rect(0,0,0,W*SlatroBench::Cm,H*SlatroBench::Cm,R);
+            for(auto& Q:A) Q=P(U+Q.Y/SlatroBench::Cm,V-Q.Z/SlatroBench::Cm,X);
+            return A;
+        };
+        auto Outer=Ring(1134,574,1220,915,0,3.6);
+        Loop Rear=Outer;
+        for (auto& Pt:Rear) Pt.X+=63;
+        auto Edge=Ring(1134,574,1188,883,-1.36,2.63);
+        auto Mouth=Ring(1144,634,1164,423,-1.36,1.55);
+        auto Return=Ring(1144,634,1132,399,-.94,.95);
+        auto Lining=Ring(1144,634,1117,388,1.07,.62);
+        auto Back=Ring(1144,634,1160,466,18,1.25);
+        Band(Rear,Outer,Iron,.75,.29);
+        Band(Outer,Edge,Paint,1,.72);
+        Band(Edge,Mouth,0x33484A,.96,.08);
+        Band(Mouth,Return,Trim,.98,.86);
+        Band(Return,Lining,0x232421,.91,.63);
+        Band(Lining,Back,0x100E0F);
+        Brick(1144,634,1164,472,61,3,.76,0x0C1013);
+        for (int I=1;I<5;++I)
+            Brick(584+224*I,634,12,390,.98,1.75,.16,0x433B32);
+        // Sloping top hood, cap ridge and two rubber end guards.
+        Brick(1137,136,1218,43,-2.4,54,.85,0x5A716C);
+        Brick(906,86,1591,99,1,16,1.2,0x313936);
+        for (int I=0;I<16;++I)
+        {
+            const auto A=P(826+18*I,114,0)+FVector(35,0,0);
+            Block(A, .76, .54, 11, .12,0x192324);
+        }
+        for (int S:{-1,1})
+        {
+            Brick(1130+S*464,1049,126,54,-1,21,.9,0x373937);
+            Brick(1130+S*464,1073,151,16,-1.5,22,.26,0x161919);
+        }
+        for(int J:{-1,1})
+        {
+            Brick(1135+J*590,316,34,398,-2,47,.72,Seam);
+            Brick(1135+J*590,320,18,362,-2.65,1,.27,Trim);
+        }
+        for(int K=0;K<13;++K)
+        {
+            const FVector F=P(1745,350+K*21,0);
+            Block(F+FVector(12,0,0),.94,.88,27,.16,0x101719);
+        }
+        // Independent instrument head with rubber boot and lower feet.
+        Brick(271,577,460,908,-2,38,1.38,0x545651,2.8);
+        Brick(272,577,446,886,-3.1,4,.66,0x363B3A);
+        Brick(268,1042,371,40,1,23,.62,Seam);
+        Brick(1144,1040,1057,54,1,40,1,Seam);
+        Brick(1142,1031,1084,23,.1,3,.47,Trim);
+        // Extended lower deck and hooded upper bank.
+        Brick(1140,884,1220,81,-6,12,.98,Iron);
+        Brick(1198,978,1359,118,-11,22,1.21,0x526765);
+        Brick(1198,1023,1320,16,-11.1,3,.23,Seam);
+        Brick(1140,386,1207,76,-3.2,5,.91,0x536562);
+        Brick(1204,234,1345,188,-4.5,13,1.2,0x615B4F);
+        Brick(1130,337,1162,20,-4.4,5,.36,Seam);
+        for (int J=0;J<5;++J)
+        {
+            for(int K=-2;K<=2;++K)
+                Brick(SlatroCabinet::Reel(J)+K*16,340,9,14,-4.58,.5,.17,K==0?Trim:Iron);
+        }
+        // Bearing, double retaining ring, axle running through the right cheek.
+        const auto HubPos=P(1810,634,-5);
+        // Keep the inboard end behind the right cheek, outside column 5.
+        Tube(HubPos+FVector(6,-8,0),HubPos,3.14,0x57605F);
+        for (int J=0;J<7;++J)
+            Brick(1770+J*12,645,5,98,5.3,.4,.11,0x202323);
+        Turned({{5.57,-9},{5.71,-6},{5.23,-4.6},{5.23,-1.12},{4.51,-.44}},0x8E794F,SlatroBench::View+FRotator(90,0,0),HubPos);
+        Turned({{3.93,-1},{3.57,-.12},{2.48,.76}},Seam,SlatroBench::View+FRotator(90,0,0),HubPos);
+    }
+};
+}
+
+void BakeSlatroBench(UMaterial* Finish)
+{
+    FFoundry Shop;
+    Shop.Room();
+    Shop.Bake("Workshop",Finish);
+    FFoundry Shell;
+    Shell.Machine();
+    Shell.Bake("Press",Finish);
+
+    // Packed hardware kit. Every control has a local front-centre pivot.
+    FFoundry Terminal;
+    Terminal.Monitor();
+    Terminal.Bake("Monitor",Finish);
+    FForm Plinth;
+    Plinth.Block({0,0,0},12,10,2.8,.33,0xCECECE,.48);
+    Plinth.Block({-.1,0,0},11.72,9.75,.36,.1,0x777777,.28);
+    Plinth.Bake("Plinth",Finish);
+
+    FForm Glass;
+    Glass.Block({0,0,0},12,10,1.6,.23,0x797975,.32);
+    Glass.Block({-.14,0,0},11.55,9.36,.3,.071,0x2F383D,.22);
+    Glass.Bake("Scope",Finish);
+
+    FForm Key;
+    Key.Block({1.23,0,-.37},12,9.45,1.58,.3,0x282628);
+    Key.Block({0,0,.39},11.81,8.76,1.38,.46,0xFAFAFA,.75);
+    Key.Bake("Switch",Finish);
+
+    FForm Slot;
+    Slot.Block({0,0,0},12,10,2.1,.43,0x414748,.67);
+    Slot.Block({-.21,0,0},11.09,9.19,.37,.14,0x0C1216,.42);
+    Slot.Block({-.38,0,-3.84},7,1.2,.35,.13,0x55432D);
+    for(int I=0;I<7;I++) Slot.Block({-.45,(I-3)*.83,-3.8},.43,.92,.16,.05,0xCB9952);
+    Slot.Bake("Receiver",Finish);
+
+    FForm Module;
+    Module.Block({0,0,0},12,10,3.78,.42,0x687477,1);
+    Module.Block({-.14,0,0},11.28,9.04,.55,.11,0x1F2C33,.53);
+    for(int I=-2;I<=2;++I) Module.Block({-.43,I*.98,4.62},.49,.49,.66,.12,0xD4C08E);
+    Module.Bake("Pack",Finish);
+
+    FForm Lamp;
+    Lamp.Block({0,0,0},12,10,.7,.19,0xFFFFFF);
+    Lamp.Bake("Needle",Finish);
+
+    FForm Ball;
+    Ball.Turned({{1.22,-4.22},{2.35,-3.67},{3.34,-2.28},{3.85,-.61},{3.84,1.04},
+        {3.33,2.37},{2.28,3.47},{1.02,3.97}},0xEA3B24);
+    Ball.Turned({{1.2,-5.26},{1.61,-4.42},{1.41,-3.88}},0xA77A42);
+    Ball.Bake("Knob",Finish);
+}

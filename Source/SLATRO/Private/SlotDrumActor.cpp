@@ -59,6 +59,7 @@ void ASlotDrumActor::BeginPlay()
     Capture->TextureTarget=Panel;
     Capture->ShowOnlyActorComponents(this);
     BuildLever();
+    BuildBench();
     auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/SLATRO/Materials/M_ReelFace.M_ReelFace"));
     for (auto& P: Plates) Faces.Add(P->CreateDynamicMaterialInstance(0,Base));
     Game->OnNudge.AddDynamic(this,&ASlotDrumActor::MoveReel);
@@ -87,6 +88,12 @@ void ASlotDrumActor::SyncFaces()
         if (Face.EnhancementId=="mult" || Face.EnhancementId=="holo") Border={1,.08f,.09f};
         if (Face.EnhancementId=="gold") Border={1,.5f,.05f};
         M->SetVectorParameterValue("Rim",Border);
+        if (Worktop)
+        {
+            auto* Lit=LitFaces[r*12+i].Get();
+            Lit->SetTextureParameterValue("Icon",Game->Textures.FindRef(TextureName));
+            Lit->SetVectorParameterValue("Rim",Border);
+        }
     }
     bDirty=true;
 }
@@ -160,6 +167,8 @@ void ASlotDrumActor::PulseReelCell(int32 Index,FLinearColor PopColor)
     M.Pulse=1;
     auto* Face=Faces[Index*12+M.PulsePlate].Get();
     if (Face) Face->SetVectorParameterValue("Rim",PopColor);
+    if (Worktop) LitFaces[Index*12+M.PulsePlate]->SetVectorParameterValue("Rim",PopColor);
+    bRefresh=true;
 }
 
 void ASlotDrumActor::OnStep(FScoringStep Step)
@@ -220,7 +229,8 @@ void ASlotDrumActor::Tick(float DeltaSeconds)
 #endif
     if (bDirty && Panel)
     {
-        Capture->CaptureScene();
+        bRefresh=true;
+        if (bClassic) Capture->CaptureScene();
         bDirty=false;
     }
 }
@@ -279,11 +289,12 @@ void ASlotDrumActor::SetLever(float Pull)
     using namespace SlatroCabinet;
     if (!LeverPanel || Pull==LastPull) return;
     LastPull=Pull;
+    bRefresh=true;
     const FRotator Swing=Crank(Pull);
     Shaft->SetRelativeRotation(Swing);
     // The roller turns freely on its cross pin. Keep the ridges facing the hand.
     Handle->SetRelativeLocationAndRotation(CrankOrigin+Swing.RotateVector({0,0,Arm}),FRotator((Pull-.5)*18,0,0));
-    Track->CaptureScene();
+    if (bClassic) Track->CaptureScene();
 }
 
 float ASlotDrumActor::ProjectionError() const
@@ -304,6 +315,19 @@ float ASlotDrumActor::ProjectionError() const
     {
         const auto Center=Project(Capture,Pivots[R]->GetComponentLocation(),1120,392);
         Error=FMath::Max(Error,(Center-FVector2D((R-2)*224,0)).Size());
+    }
+    if (!bClassic)
+    {
+        if (!Assembled()) return BIG_NUMBER;
+        auto Locate=[&](FVector V)
+        {
+            return Project(LensCamera,V,SlatroBench::Width,SlatroBench::Height)+FVector2D(960,540);
+        };
+        const FVector2D Aim(Hub,CentreV+(2*PresentedPull-1)*Travel);
+        Error=FMath::Max(Error,(Locate(Plunger->GetComponentTransform().TransformPosition({0,0,Arm}))-Aim).Size());
+        Error=FMath::Max(Error,(Locate(Knob->GetComponentLocation())-Aim).Size());
+        for (int R=0;R<5;++R)
+            Error=FMath::Max(Error,(Locate(Spools[R]->GetComponentLocation())-FVector2D(Reel(R),CentreV)).Size());
     }
     return float(Error);
 }

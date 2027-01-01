@@ -15,6 +15,7 @@
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionVertexColor.h"
 
+void BakeSlatroBench(UMaterial* Finish);
 void BakeSlatroCabinet(UMaterial* Finish);
 void BakeSlatroLever(UMaterial* Finish);
 #include "Materials/MaterialExpressionScalarParameter.h"
@@ -230,15 +231,15 @@ namespace SlatroBake
         Plug(Code, Pin, Expr);
     }
 
-    void Material(bool bFelt, UTexture2D* Texture, bool Paper=false)
+    void Material(bool bFelt, UTexture2D* Texture, bool Paper=false, bool Lit=false)
     {
-        auto* M = Asset<UMaterial>(TEXT("Materials"), bFelt ? TEXT("M_SlatroFelt") : Paper ? TEXT("M_DrumPaper") : TEXT("M_ReelFace"));
+        auto* M = Asset<UMaterial>(TEXT("Materials"), bFelt ? TEXT("M_SlatroFelt") : Lit ? TEXT("M_Backlight") : Paper ? TEXT("M_DrumPaper") : TEXT("M_ReelFace"));
         M->PreEditChange(nullptr);
         M->MaterialDomain = bFelt ? MD_UI : MD_Surface;
         M->SetShadingModel(MSM_Unlit);
         auto* Code = Node<UMaterialExpressionCustom>(M, -385, 0);
         Code->Inputs.Reset();
-        Code->Code = Read(bFelt ? TEXT("Felt.hlsl") : Paper ? TEXT("DrumPaper.hlsl") : TEXT("Face.hlsl"));
+        Code->Code = Read(bFelt ? TEXT("Felt.hlsl") : Lit ? TEXT("Backlight.hlsl") : Paper ? TEXT("DrumPaper.hlsl") : TEXT("Face.hlsl"));
         Code->OutputType = CMOT_Float3;
         Plug(Code, TEXT("UV"), Node<UMaterialExpressionTextureCoordinate>(M, -810, -340));
         if (bFelt)
@@ -293,18 +294,20 @@ int32 USlatroBakeCommandlet::Main(const FString& Params)
         BakeSlatroLever(Finish);
         return 0;
     }
-    if (FParse::Param(*Params,TEXT("Cabinet3D")))
+    const bool Bench=FParse::Param(*Params,TEXT("Vault3D"));
+    if (Bench || FParse::Param(*Params,TEXT("Cabinet3D")))
     {
         auto* Cherry=LoadObject<UTexture2D>(nullptr,TEXT("/Game/SLATRO/Textures/T_Sym_cherry.T_Sym_cherry"));
         if (!Cherry) return 1;
-        Material(false,Cherry,true);
-        auto* M=Asset<UMaterial>(TEXT("Cabinet"),TEXT("M_Enamel"));
+        Material(false,Cherry,true,Bench);
+        auto* M=Asset<UMaterial>(TEXT("Cabinet"),Bench?TEXT("M_Bench"):TEXT("M_Enamel"));
         M->PreEditChange(nullptr);
         M->SetShadingModel(MSM_Unlit);
         M->TwoSided=true;
         auto* Code=Node<UMaterialExpressionCustom>(M,-300,0);
         Code->Inputs.Reset();
-        Code->Code=Read(TEXT("Enamel.hlsl"));
+        Code->Code=Read(Bench?TEXT("Bench.hlsl"):TEXT("Enamel.hlsl"));
+        if (Bench) Color(M,Code,"Tint",FLinearColor::White,440);
         Code->OutputType=CMOT_Float3;
         Plug(Code,"Pigment",Node<UMaterialExpressionVertexColor>(M,-650,0));
         Plug(Code,"UV",Node<UMaterialExpressionTextureCoordinate>(M,-650,220));
@@ -312,7 +315,8 @@ int32 USlatroBakeCommandlet::Main(const FString& Params)
         if (!Edit::ConnectMaterialProperty(Code,TEXT(""),MP_EmissiveColor)) return 1;
         M->PostEditChange();
         Save(M);
-        BakeSlatroCabinet(M);
+        if (Bench) BakeSlatroBench(M);
+        else BakeSlatroCabinet(M);
         return 0;
     }
     if (FParse::Param(*Params,TEXT("Cabinet"))) return Cabinet()?0:1;

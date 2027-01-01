@@ -199,10 +199,11 @@ public:
     FSlatroScorePops ScorePops;
     int32 JokerSoundIndex=0;
     ESlatroGamePhase LastPhase=ESlatroGamePhase::Ready;
-    static float CabinetScale(FVector2f S)
+    bool bWorkshopView=false;
+    float CabinetScale(FVector2f S) const
     {
         const float Fit=FMath::Min(S.X/1920.f,S.Y/1080.f);
-        return Fit*(Fit<.7f?.966f:.931f);
+        return Fit*(bWorkshopView?.836f:Fit<.7f?.966f:.931f);
     }
     bool bReducedMotion=false;
     double FlowSeconds=0;

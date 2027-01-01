@@ -12,7 +12,7 @@ TSharedRef<SWidget> USlatroKeywordSearch::RebuildWidget()
         [
             SAssignNew(Field,SEditableText)
             .Font_Lambda([this](){
-                return Host->InterfaceStyle(22.f*USlatroHUDWidget::CabinetScale(Host->GetCachedGeometry().GetLocalSize()));
+                return Host->InterfaceStyle(22.f*Host->CabinetScale(Host->GetCachedGeometry().GetLocalSize()));
             })
             .ColorAndOpacity(FLinearColor(.94f,.91f,.77f))
             .HintText(FText::FromString(TEXT("한글 · English 검색")))

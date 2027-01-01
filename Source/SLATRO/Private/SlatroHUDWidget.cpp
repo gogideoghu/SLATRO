@@ -169,6 +169,8 @@ FSlateFontInfo USlatroHUDWidget::InterfaceStyle(float Points, bool bBold) const
 void USlatroHUDWidget::NativeConstruct()
 {
     Super::NativeConstruct();
+    bWorkshopView=Drum && Drum->Worktop && !FParse::Param(FCommandLine::Get(),TEXT("SlatroClassic"));
+    if (Drum) Drum->SetClassic(!bWorkshopView);
     FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this,&USlatroHUDWidget::ApplicationActive);
     Game=GetGameInstance()->GetSubsystem<USlatroGameSubsystem>();
     FX=GetGameInstance()->GetSubsystem<USlatroAudioFXSubsystem>();
@@ -475,6 +477,14 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
     if (Drag.Active()) CancelCardPress();
     auto& G=*Game;
     if(G.Busy() || bQuitAfterWrite) return;
+    if (Action=="view" && Drum && Drum->Worktop && Modal.IsNone())
+    {
+        bWorkshopView=!bWorkshopView;
+        Drum->SetClassic(!bWorkshopView);
+        Hits.Reset();
+        Mouse=FVector2f(-1,-1);
+        return;
+    }
     if (Action=="keywords" || Modal=="keywords") { BookAction(Action,Index); return; }
     if (Modal=="facility" && Action!="close")
     {
@@ -957,7 +967,8 @@ FReply USlatroHUDWidget::NativeOnKeyDown(const FGeometry& Geo,const FKeyEvent& E
         return FReply::Handled();
     }
     if(Game->Busy() || bQuitAfterWrite) return FReply::Handled();
-    if (K==EKeys::Escape) Back();
+    if (K==EKeys::F3 && Modal.IsNone()) Act("view");
+    else if (K==EKeys::Escape) Back();
     else if (!Modal.IsNone() || bSwapping)
     {
         if (K==EKeys::K && (Modal=="card" || Modal=="help")) Act("keywords");

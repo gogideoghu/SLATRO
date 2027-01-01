@@ -45,7 +45,9 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
         }
         for(FString Name:{TEXT("Cove"),TEXT("Chassis"),TEXT("Handle"),TEXT("Dock"),TEXT("Cassette"),TEXT("Coupler"),
                           TEXT("Nudge"),TEXT("Parked"),TEXT("Payout"),TEXT("Standby"),
-                          TEXT("LeverShaft"),TEXT("LeverMount"),TEXT("LeverGrip")})
+                          TEXT("LeverShaft"),TEXT("LeverMount"),TEXT("LeverGrip"),
+                          TEXT("Workshop"),TEXT("Press"),TEXT("Plinth"),TEXT("Scope"),TEXT("Switch"),TEXT("Receiver"),
+                          TEXT("Monitor"),TEXT("Pack"),TEXT("Needle"),TEXT("Knob")})
         {
             auto* M=LoadObject<UStaticMesh>(nullptr,*(TEXT("/Game/SLATRO/Cabinet/SM_")+Name+TEXT(".SM_")+Name));
             const auto* D=M?M->GetMeshDescription(0):nullptr;

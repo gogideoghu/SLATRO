@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "SlatroGameSubsystem.h"
+#include "SlatroBench.h"
 #include "SlotDrumActor.generated.h"
 
 class USceneCaptureComponent2D;
@@ -26,6 +27,22 @@ public:
     UPROPERTY() TObjectPtr<USlatroGameSubsystem> Game;
     UPROPERTY() TObjectPtr<UTextureRenderTarget2D> LeverPanel;
     void SetLever(float Pull);
+    UPROPERTY() TObjectPtr<UTextureRenderTarget2D> Worktop;
+    void Present(const SlatroBench::FPlan& Plan);
+    void SetClassic(bool bUseClassic);
+    bool Assembled() const;
+    bool Pressing(int32 R,bool Up) const
+    {
+        const auto& State=Motion[R];
+        return !State.bSpin && State.Length>0 && (State.To<State.From)==Up;
+    }
+    float WheelAngle(int32 Link) const
+    {
+        const auto& M=Motion[Link];
+        return Game && Game->LinkActive(Link) && !M.bSpin && M.Length>0 ? M.Angle-M.To : 0.f;
+    }
+    float PresentedPull=0;
+    int32 FixtureCount() const { return Shown.Parts.Num(); }
     float ProjectionError() const;
     UFUNCTION(BlueprintCallable) void SpinReels(const TArray<int32>& Indices, float SpeedMultiplier);
     UFUNCTION(BlueprintCallable) bool NudgeReel(int32 Index, int32 Direction);
@@ -36,6 +53,21 @@ public:
     UFUNCTION() void OnStep(FScoringStep Step);
 private:
     void BuildLever();
+    void BuildBench();
+    UStaticMeshComponent* Install(UStaticMesh* Asset,USceneComponent* Parent);
+    UPROPERTY() TObjectPtr<USceneCaptureComponent2D> LensCamera;
+    UPROPERTY() TObjectPtr<USceneComponent> WorkOrigin;
+    UPROPERTY() TObjectPtr<USceneComponent> Mechanics;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> Plunger;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> Knob;
+    UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Tooling;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Fixtures;
+    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Coatings;
+    UPROPERTY() TArray<TObjectPtr<USceneComponent>> Spools;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Tiles;
+    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> LitFaces;
+    SlatroBench::FPlan Shown;
+    bool bRefresh=true, bClassic=true;
     UPROPERTY() TObjectPtr<USceneCaptureComponent2D> Track;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Shaft;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Handle;
