@@ -408,13 +408,13 @@ struct FFoundry : FForm
         }
         Brick(15,383,496,602,76,22,1.3,0x384442);
         Brick(2,398,445,540,74,4,.89,0x161F20);
-        for(int J=0;J<6;++J)
+        for(int J=0;J<3;++J)
         {
-            Brick(3,190+J*79,425,72,70,4,.63,0x485050);
+            Brick(3,190+J*90,425,84,70,4,.63,0x424948);
             for(int K=0;K<6;++K)
             {
-                Brick(-161+K*62,188+J*79,43,46,69,2,.43,0x1A2425);
-                Brick(-161+K*62,182+J*79,36,18,68,2,.23,(K+J)%7?0x575C51:0xDE9446);
+                Brick(-161+K*62,188+J*90,43,46,69,2,.43,0x1A2425);
+                Brick(-161+K*62,182+J*90,36,18,68,2,.23,(K+J)%7?0x575C51:0xDE9446);
             }
         }
         for(int I=0;I<2;I++)
@@ -427,17 +427,17 @@ struct FFoundry : FForm
         }
         // Real horizontal worktop with an inlaid insulating mat and baked
         // contact falloff. No light rigs or shadow maps needed for a fixed lens.
-        const double Z=P(960,1077,0).Z;
-        Block({-43,0,Z-3.4},286,6.8,152,1.1,0x745039);
+        const double Z=P(960,1101,-8).Z;
+        Block({-72,0,Z-3.4},286,6.8,174,1.1,0x503A30);
         for(int I=0;I<8;I++)
         {
-            double X=-41+I*17.5;
+            double X=-71+I*17.5;
             Block({X,0,Z-.12},282,.67,17.31,.09,I%2?0x785641:0x604938);
         }
         for(int I=0;I<5;I++)
         {
             const uint32 Colors[]={0x604C37,0x57422C,0x453626,0x332516,0x231515};
-            Block({-23.+I*3,-3,Z+.21+I*.03},202-6*I, .21,87,.05,Colors[I]);
+            Block({-38.+I*2.4,-3,Z+.21+I*.03},212-6*I, .21,87,.05,Colors[I]);
         }
         for(int J:{-1,1})
         {
@@ -449,83 +449,116 @@ struct FFoundry : FForm
             }
         }
     }
+    // One folded shell: continuous top across both instruments, swept rear
+    // shoulder, and a tapered return around the recessed five-drum opening.
     void Machine()
     {
-        constexpr uint32 Iron=0x435052,Seam=0x171C1C,Paint=0x436563,Trim=0x95623C;
-        // A continuous cast hood, stepped to the aperture. Back edges enter
-        // the real space behind the 12-facet drum, never the read window.
+        constexpr uint32 Enamel=0x304849,Shadow=0x10191B,Inlay=0x966636;
         auto Ring=[](double U,double V,double W,double H,double X,double R)
         {
             Loop A=Rect(0,0,0,W*SlatroBench::Cm,H*SlatroBench::Cm,R);
             for(auto& Q:A) Q=P(U+Q.Y/SlatroBench::Cm,V-Q.Z/SlatroBench::Cm,X);
             return A;
         };
-        auto Outer=Ring(1134,574,1220,915,0,3.6);
-        Loop Rear=Outer;
-        for (auto& Pt:Rear) Pt.X+=63;
-        auto Edge=Ring(1134,574,1188,883,-1.36,2.63);
-        auto Mouth=Ring(1144,634,1164,423,-1.36,1.55);
-        auto Return=Ring(1144,634,1132,399,-.94,.95);
-        auto Lining=Ring(1144,634,1117,388,1.07,.62);
-        auto Back=Ring(1144,634,1160,466,18,1.25);
-        Band(Rear,Outer,Iron,.75,.29);
-        Band(Outer,Edge,Paint,1,.72);
-        Band(Edge,Mouth,0x33484A,.96,.08);
-        Band(Mouth,Return,Trim,.98,.86);
-        Band(Return,Lining,0x232421,.91,.63);
-        Band(Lining,Back,0x100E0F);
-        Brick(1144,634,1164,472,61,3,.76,0x0C1013);
-        for (int I=1;I<5;++I)
-            Brick(584+224*I,634,12,390,.98,1.75,.16,0x433B32);
-        // Sloping top hood, cap ridge and two rubber end guards.
-        Brick(1137,136,1218,43,-2.4,54,.85,0x5A716C);
-        Brick(906,86,1591,99,1,16,1.2,0x313936);
-        for (int I=0;I<16;++I)
+        auto Shell=[](double X,double In)
         {
-            const auto A=P(826+18*I,114,0)+FVector(35,0,0);
-            Block(A, .76, .54, 11, .12,0x192324);
-        }
-        for (int S:{-1,1})
+            return Loop{
+                P(86+In,4+In,X),P(1690-In,4+In,X),
+                P(1754-In,73+In,X),P(1754-In,958-In,X),
+                P(1706-In,1012-In,X),P(61+In,1012-In,X),
+                P(12+In,967-In,X),P(12+In,79+In,X)};
+        };
+        auto Front=Shell(-1,16), Rim=Shell(0,0), Step=Shell(2.7,0), Rear=Step;
+        for(auto& Pt:Rear) Pt+=FVector(49,1.25,-.68);
+        Band(Rear,Step,0x3C5352,.76,.52);
+        Band(Step,Rim,0x243535,.98,.35);
+        Band(Rim,Front,0x627370,1.02,.8);
+        auto Hood=Ring(1144,634,1192,441,-1,1.74);
+        auto Bead=Ring(1144,634,1167,420,-3.2,1.25);
+        auto Lip=Ring(1144,634,1158,413,-3.17,1.18);
+        auto Reveal=Ring(1144,634,1119,388,1.18,.72);
+        Band(Front,Hood,Enamel,.93,.1);
+        Band(Hood,Bead,0x53625D,.95,.84);
+        Band(Bead,Lip,Inlay,1.18,.2);
+        Band(Lip,Reveal,0x201F1C,.9,.7);
+        Band(Reveal,Ring(1144,634,1129,439,9,.6),0x110F10,.7);
+        Brick(1144,634,1181,480,55,3,.76,Shadow);
+        for(int I=1;I<5;I++)
         {
-            Brick(1130+S*464,1049,126,54,-1,21,.9,0x373937);
-            Brick(1130+S*464,1073,151,16,-1.5,22,.26,0x161919);
+            Brick(584+224*I,634,14,388,-.42,1.65,.21,0x201F20);
+            Brick(583+224*I,634,4,373,-.49,.3,.08,0x716149);
         }
-        for(int J:{-1,1})
+        // Ribbed side casting. Stations at both ends of the same shaft.
+        for(int I=0;I<9;++I)
         {
-            Brick(1135+J*590,316,34,398,-2,47,.72,Seam);
-            Brick(1135+J*590,320,18,362,-2.65,1,.27,Trim);
+            const auto A=P(1755,196+18*I,2.7);
+            Tube(A+FVector(6,0,0),A+FVector(34,-.32,-1.9),.40,Shadow);
         }
-        for(int K=0;K<13;++K)
+        for(double Y:{155.,777.})
         {
-            const FVector F=P(1745,350+K*21,0);
-            Block(F+FVector(12,0,0),.94,.88,27,.16,0x101719);
+            const FVector End=P(1755,Y,2.7);
+            Tube(End,End+FVector(48,-.56,-3.3),.63,0x566661);
         }
-        // Independent instrument head with rubber boot and lower feet.
-        Brick(271,577,460,908,-2,38,1.38,0x545651,2.8);
-        Brick(272,577,446,886,-3.1,4,.66,0x363B3A);
-        Brick(268,1042,371,40,1,23,.62,Seam);
-        Brick(1144,1040,1057,54,1,40,1,Seam);
-        Brick(1142,1031,1084,23,.1,3,.47,Trim);
-        // Extended lower deck and hooded upper bank.
-        Brick(1140,884,1220,81,-6,12,.98,Iron);
-        Brick(1198,978,1359,118,-11,22,1.21,0x526765);
-        Brick(1198,1023,1320,16,-11.1,3,.23,Seam);
-        Brick(1140,386,1207,76,-3.2,5,.91,0x536562);
-        Brick(1204,234,1345,188,-4.5,13,1.2,0x615B4F);
-        Brick(1130,337,1162,20,-4.4,5,.36,Seam);
-        for (int J=0;J<5;++J)
+        // Shared eyebrow and rack. No independent floating score box.
+        Brick(938,118,1804,18,-4.1,7,.34,Shadow);
+        Brick(945,59,1819,103,-5,10,1.26,Enamel,2.2);
+        Brick(269,64,406,79,-5.5,1.8,.51,0x162526,1.);
+        for(int I=0;I<4;++I)
+            Brick(622+345*I,66,311,68,-6,3,.53,0x131E1D);
+        Brick(269,475,468,703,-1.98,6,.96,0x1A2A2E,1.85);
+        Brick(268,202,421,128,-2.87,1.6,.66,0x263939);
+        Brick(515,480,14,692,-3.2,7,.39,0x72817C);
+        Brick(1190,235,1316,205,-3.4,9,.82,0x162223);
+        Brick(1190,330,1320,27,-5.23,5,.52,0x51605C);
+        Brick(1190,147,1320,26,-5.42,6,.58,0x71807B);
+        Brick(1144,350,1188,13,-2.39,5,.38,Shadow);
+        Brick(1144,387,1195,63,-2.42,4,.82,0x39534F);
+        for (int I=0;I<5;++I)
+            Brick(SlatroCabinet::Reel(I),390,183,52,-3.51,5,.68,Shadow);
+
+        // Thick returned work deck with a continuous sloping face across the
+        // score and reel modules. The rear edge is tucked below the gate.
+        auto Apron=[](double L,double R,double T,double D,double Rise)
         {
-            for(int K=-2;K<=2;++K)
-                Brick(SlatroCabinet::Reel(J)+K*16,340,9,14,-4.58,.5,.17,K==0?Trim:Iron);
+            auto Q=[&](double A,double V){return P(A,V,SlatroBench::Ramp(V)+Rise);};
+            return Loop{Q(L+20,T),Q(R-20,T),Q(R,T+18),Q(R,D-28),
+                Q(R-31,D),Q(L+31,D),Q(L,D-28),Q(L,T+18)};
+        };
+        auto DeckFace=Apron(22,1891,844,1025,0), Bevel=Apron(9,1904,833,1041,1.24);
+        auto Base=Bevel;
+        for(auto& Q:Base) Q+=FVector(5.1,0,-4.05);
+        Band(Base,Bevel,0x263331,1,.45);
+        Band(Bevel,DeckFace,0x687C74,1,.73);
+        Face(DeckFace,0x3B5352,1,.38);
+        // Front kickstrip and endcaps close the wedge at both sides.
+        Brick(956,1056,1826,44,-13,46,.94,0x1E2929);
+        Brick(961,1034,1784,8,-14.5,4,.17,Inlay);
+        for(int Side:{-1,1})
+        {
+            const double X=Side<0?41:1880;
+            auto A=P(X,849,-3.),D=P(X,1016,-17.);
+            Tube(A,D,1.35,0x536663);
+            Tube(A+FVector(.1,0,.9),D+FVector(.1,0,.9),.31,0x85938C);
+            Brick(Side<0?207:1650,1085,206,26,-12,14,.55,Shadow);
         }
-        // Bearing, double retaining ring, axle running through the right cheek.
+        for(int J=0;J<5;++J)
+        {
+            const double X=SlatroCabinet::Reel(J);
+            Tube(P(X-80,850,-5),P(X+80,850,-5),.63,0x182422);
+        }
+        // Bolted worm-drive housing on the visible right cheek.
         const auto HubPos=P(1810,634,-5);
-        // Keep the inboard end behind the right cheek, outside column 5.
-        Tube(HubPos+FVector(6,-8,0),HubPos,3.14,0x57605F);
-        for (int J=0;J<7;++J)
-            Brick(1770+J*12,645,5,98,5.3,.4,.11,0x202323);
-        Turned({{5.57,-9},{5.71,-6},{5.23,-4.6},{5.23,-1.12},{4.51,-.44}},0x8E794F,SlatroBench::View+FRotator(90,0,0),HubPos);
-        Turned({{3.93,-1},{3.57,-.12},{2.48,.76}},Seam,SlatroBench::View+FRotator(90,0,0),HubPos);
+        // Stepped return from the dispenser to the bearing. It also
+        // keeps the stalk legible against the wiring behind the desk.
+        Brick(1807,470,128,306,3.1,14,.72,0x253536,1.6);
+        Brick(1808,627,149,245,1,17,1.28,0x2E3F3E,2.8);
+        Brick(1807,624,128,224,-.92,6,.61,0x192120,1.9);
+        Tube(HubPos+FVector(10,-8,0),HubPos,3.14,0x57605F);
+        auto Axis=FRotationMatrix::MakeFromZ(SlatroBench::Eye-HubPos).Rotator();
+        Turned({{5.6,-7},{5.74,-5},{5.31,-3},{5.3,-1.2},{4.6,-.48}},0xAF8352,Axis,HubPos);
+        Turned({{3.93,-1},{3.57,-.12},{2.48,.76}},Shadow,Axis,HubPos);
+        for (int I:{-1,1})
+            Turned({{1.,0},{.74,1}},0xACA288,Axis,P(1810,630+I*85,-2));
     }
 };
 }
@@ -543,6 +576,69 @@ void BakeSlatroBench(UMaterial* Finish)
     FFoundry Terminal;
     Terminal.Monitor();
     Terminal.Bake("Monitor",Finish);
+    // Steel service bed with end clamps, support legs and isolated sockets.
+    FForm Table;
+    Table.Block({1.8,0,-.11},12.25,10.51,14,.26,0x162321,.43);
+    Table.Block({.5,0,.02},12.20,10.25,2,.16,0x536762);
+    Table.Block({0,0,0},11.98,10,1,.11,0x233533);
+    for (int Side:{-1,1})
+    {
+        Table.Block({-.08,5.98*Side,0},.23,9.91,3,.056,0x927344);
+        Table.Block({-.10,5.97*Side,3.59},.31,2.15,4,.08,0x324341);
+        Table.Block({-.10,5.97*Side,-3.59},.31,2.15,4,.08,0x324341);
+        Table.Block({.5,3.67*Side,-5.41},1.5,.69,5,.12,0x212726);
+    }
+    Table.Bake("Switchboard",Finish);
+
+    FForm Wheel;
+    Wheel.Cog();
+    const auto Out=FRotator(90,0,0);
+    Wheel.Turned({{1.55,.55},{1.4,.73},{.92,.81}},0xCFB783,Out);
+    Wheel.Turned({{.85,.83},{.82,.92}},0x342C24,Out);
+    Wheel.Turned({{.51,.94},{.38,1.12}},0xD5D8BD,Out);
+    Wheel.Bake("DriveWheel",Finish);
+    FForm Socket;
+    Socket.Turned({{5.0,-.43},{4.71,.34},{4.23,.48}},0xA79C84,Out);
+    Socket.Turned({{4.07,.49},{3.88,.53}},0x171D1D,Out);
+    Socket.Turned({{1.44,.56},{1.06,1.8}},0x807A64,Out);
+    Socket.Bake("Socket",Finish);
+
+    FForm Dial;
+    Dial.Block({0,0,0},12,10,2.15,.51,0x797C6C,1.8);
+    Dial.Block({-.37,0,0},11.35,9.24,.59,.24,0x151C1B,1.37);
+    for(int J=-6;J<=6;++J)
+    {
+        const double A=J*.177;
+        const auto V=FVector(-.76,FMath::Sin(A)*5,-2.44+5*FMath::Cos(A));
+        Dial.Block(V,.22,J%3?.73:1.18,.18,.033,J>4?0xEF7958:0xEBDDB9);
+    }
+    Dial.Turned({{.77,0},{.63,1.1}},0x9D8254,Out,{0,0,-2.44});
+    Dial.Bake("Dial",Finish);
+    FForm Lever;
+    Lever.Block({0,0,0},12,10,1.1,.54,0x1C2726);
+    Lever.Block({-.31,0,0},11.29,8.76,.41,.16,0x474D46);
+    Lever.Block({-.94,0,.45},10.67,7.69,1.31,.47,0xFFFFFF,1.);
+    Lever.Block({-1.06,0,2.99},7.74,.42,.34,.09,0xFFECC4);
+    Lever.Bake("Paddle",Finish);
+
+    FForm Relay;
+    Relay.Block({.35,0,0},12,10,2.1,.35,0x5F5145);
+    Relay.Block({-.28,0,.14},11.67,9.62,1.5,.32,0x94A5A4,1.15);
+    Relay.Block({-.51,0,.16},10.84,8.41,.57,.16,0x394647);
+    for (int I=0;I<4;++I) Relay.Block({-.59,-1.68+I*1.12,4.49},.76,.43,.18,.055,0xFFCC81);
+    Relay.Bake("Relay",Finish);
+
+    FForm Roll;
+    Roll.Block({.28,0,0},12,10,1.91,.46,0x242F31);
+    // Porcelain selector with a curved face between two hard stops.
+    for(int I=-4;I<4;++I)
+    {
+        auto Pt=[](int T,double U) { const double A=T*.25; return FVector(-1.44*FMath::Cos(A),U,5.15*FMath::Sin(A)); };
+        Roll.Face({Pt(I,-5.31),Pt(I,5.31),Pt(I+1,5.31),Pt(I+1,-5.31)},0xFFFAE4,1.-.042*I*I);
+    }
+    for(int Side:{-1,1}) Roll.Block({-.96,5.52*Side,0},.51,9.,1.54,.16,0xA88C62);
+    Roll.Bake("Roll",Finish);
+
     FForm Plinth;
     Plinth.Block({0,0,0},12,10,2.8,.33,0xCECECE,.48);
     Plinth.Block({-.1,0,0},11.72,9.75,.36,.1,0x777777,.28);
@@ -563,12 +659,20 @@ void BakeSlatroBench(UMaterial* Finish)
     Slot.Block({-.21,0,0},11.09,9.19,.37,.14,0x0C1216,.42);
     Slot.Block({-.38,0,-3.84},7,1.2,.35,.13,0x55432D);
     for(int I=0;I<7;I++) Slot.Block({-.45,(I-3)*.83,-3.8},.43,.92,.16,.05,0xCB9952);
+    for(int Side:{-1,1})
+    {
+        Slot.Block({-1.05,5.60*Side,0},.65,9.57,2.28,.14,0x696F66);
+        Slot.Block({-1.22,5.6*Side,-3.86},.72,1.39,2,.12,0x97714A);
+    }
     Slot.Bake("Receiver",Finish);
 
     FForm Module;
-    Module.Block({0,0,0},12,10,3.78,.42,0x687477,1);
-    Module.Block({-.14,0,0},11.28,9.04,.55,.11,0x1F2C33,.53);
-    for(int I=-2;I<=2;++I) Module.Block({-.43,I*.98,4.62},.49,.49,.66,.12,0xD4C08E);
+    Module.Block({.85,0,-.41},11.88,9.84,3.52,.32,0x141E22,.82);
+    Module.Block({0,0,.16},11.46,9.22,2.62,.37,0x84938D,.77);
+    Module.Block({-.3,0,.11},10.79,8.73,.62,.18,0x263539,.59);
+    Module.Block({-.51,0,1.12},9.52,4.78,.38,.12,0xF3E2B9,.35);
+    for(int I=-2;I<=2;++I) Module.Block({.28,I*.98,4.97},.52,.63,2.28,.13,0xC4B481);
+    for(int S:{-1,1}) Module.Block({-.64,S*5.14,-.23},.39,6.84,1.4,.08,0xB2A080);
     Module.Bake("Pack",Finish);
 
     FForm Lamp;

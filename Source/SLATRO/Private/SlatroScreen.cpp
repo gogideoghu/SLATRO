@@ -131,17 +131,20 @@ struct FTable
     void Open(Station Mode)
     {
         if (!U.bWorkshopView || !U.Drum || !U.Drum->Worktop) return;
+        const auto Id=U.Modal;
+        if (Mode==Station::Terminal && (Id=="gears" || Id=="wild" || Id=="controls" || Id=="energy" ||
+            Id=="station" || Id=="facility" || Id=="reels")) Mode=Station::Toolboard;
         Mounts.Station=Mode;
         Image(U.Drum->Worktop,960-SlatroBench::Width/2,540-SlatroBench::Height/2,SlatroBench::Width,SlatroBench::Height,true);
         if (Mode==Station::Console)
         {
-            Mounts.Add(Tool::Monitor,11,94,1882,955,-25);
+            Mounts.Add(Tool::Console,11,94,1882,955,-25,G.Phase==Phase::MapSelect?0xB2EECD:0xFBD7B4);
             Mounts.Add(Tool::Case,28,118,1847,916,-31,0x778383);
             Mounts.Add(Tool::Glass,44,129,464,888,-34,0xD1C5AD);
         }
-        if (Mode!=Station::Terminal)
+        if (Mode==Station::Console)
             Mounts.Add(Tool::Case,54,22,1788,92,-36,0x89918C);
-        else
+        if (Mode==Station::Terminal || Mode==Station::Toolboard)
         {
             // Two telescopic risers pin even the short option panels to the desk.
             for (int Side:{-1,1})
@@ -159,7 +162,8 @@ struct FTable
     }
     void Switch(float X,float Y,float W,float H,uint32 Color,bool Hot)
     {
-        Mounts.Add(Tool::Key,X,Y,W,H,Hot && !U.bReducedMotion?-65.f:-64.f,Color);
+        const bool Paddle=Mounts.Station==Station::Toolboard || (Mounts.Station==Station::Play && (Y<120 || Y>=935));
+        Mounts.Add(Paddle?Tool::Paddle:Tool::Key,X,Y,W,H,Hot && !U.bReducedMotion?-66.f:-64.f,Color);
         if (Hot) Rim(X+2,Y+1,W-4,H-2,0xFFDE81,3.f);
     }
 
@@ -428,17 +432,20 @@ struct FTable
     {
         if (Physical())
         {
-            if (Mounts.Station==Station::Terminal && !Mounts.Parts.ContainsByPredicate(
-                [](const auto& P){return P.Type==Tool::Monitor;}))
+            const bool Mechanical=Mounts.Station==Station::Toolboard;
+            if ((Mechanical || Mounts.Station==Station::Terminal) && !Mounts.Parts.ContainsByPredicate(
+                [](const auto& P){return P.Type==Tool::Monitor || P.Type==Tool::Console;}))
             {
-                Mounts.Add(Tool::Monitor,x-24,y-22,w+48,h+49,-31);
+                const uint32 Coat=U.Modal=="wild"?0xEFCCB2:U.Modal=="energy"?0x9CD2E3:
+                    U.Modal=="gears" || U.StationId=="gear_forge"?0xFFD694:0xB6DBBE;
+                Mounts.Add(Mechanical?Tool::Console:Tool::Monitor,x-24,y-22,w+48,U.Modal=="station"?837:h+49,-31,Mechanical?Coat:0xFFFFFF);
                 for (int Side:{-1,1})
                     Mounts.Add(Tool::Gauge,x+w*.5f+Side*(w*.5f-64)-27,y+h+9,54,6,-38,
                         Side==1?Mint:0x707675);
             }
             const bool Small=w<500 && h<300;
             Mounts.Add(Tool::Case,x,y,w,h,Small?-49.f:-41.f,Small?0x98A9AB:0x879699);
-            Box(x+6,y+6,w-12,h-12,c,4,.32f);
+            Box(x+6,y+6,w-12,h-12,c,4,Mechanical?.16f:.25f);
             if (edge!=Edge) Rim(x+2,y+2,w-4,h-4,edge,3);
             return;
         }
@@ -460,6 +467,13 @@ struct FTable
         Box(x,y,w,h,Ink,r);
         Box(x+3,y+4,w-6,h-7,Well,r-2);
         Shade(x+5,y+4,w-10,h*.4f,.67f);
+    }
+    // Opaque Slate paint on a control row would hide the physical switch
+    // under its caption. Always put the backing behind the key in the capture.
+    void ControlRow(float x,float y,float w,float h,float r)
+    {
+        if (Physical()) Mounts.Add(Tool::Glass,x,y,w,h,-47,0xDAE0CE);
+        else Box(x,y,w,h,Deck,r);
     }
     void Bar(float x,float y,float w,float h,float skew,uint32 c)
     {
@@ -541,7 +555,7 @@ struct FTable
     void FacilityPanel();
     void DrivePanel();
     void GearRail();
-    void Cog(float X,float Y,float Size,uint32 Color);
+    void Cog(float X,float Y,float Size,uint32 Color,bool Installed=true);
     void Meter(double Score)
     {
         if (Score>=1.e7 || Score<0) {Text(ShortScore(Score),94,338,361,79,44,Mint,ETypeFace::Bold,1);return;}
@@ -650,10 +664,10 @@ void FTable::Header()
     {
         for(int j=0;j<3;++j) Bar(94+18*j,48,12,40,15,j==0?Red:j==1?Gold:Mint);
         Text("SLATRO",165,25,271,89,41,Pearl,ETypeFace::Logo,-1);
-        Btn("keywords",0,TEXT("도감 K"),455,40,330,57,0x354342,0x8EECD6);
-        Btn("hands",0,TEXT("족보표"),800,40,330,57,0x424649);
-        Btn("reels",0,TEXT("릴 구성"),1145,40,330,57,0x424649);
-        Btn("optionsmenu",0,TEXT("메뉴"),1490,40,330,57,0x343636);
+        Btn("keywords",0,TEXT("도감 K"),486,39,272,53,0x354342,0x8EECD6);
+        Btn("hands",0,TEXT("족보표"),831,39,272,53,0x424649);
+        Btn("reels",0,TEXT("릴 구성"),1176,39,272,53,0x424649);
+        Btn("optionsmenu",0,TEXT("메뉴"),1521,39,272,53,0x343636);
         return;
     }
     // Stamped nameplate and the service controls share the cabinet's top rail.
@@ -946,8 +960,11 @@ void FTable::Housing(float x,float y,float w,float h,ESlatroRarity Tier,bool Pow
     const uint32 Alloy=AlloyFor(Tier);
     if (Physical())
     {
-        Mounts.Add(Tool::Cartridge,x,y,w,h,-54,0xF0E5D1);
-        Rim(x+4,y+4,w-8,h-8,Alloy,3);
+        const bool Short=h<180;
+        const bool Raise=Short && !U.bReducedMotion && !U.Drag.bMoving && Hover(x,y,w,h);
+        Mounts.Add(Short?Tool::Cartridge:Tool::Node,x,y,w,h,Raise?-62.f:-57.f,0xF2ECDA);
+        Mounts.Add(Tool::Gauge,x+w*.25f,y+2,w*.5f,5,-60,Alloy);
+        if (!Short) Rim(x+4,y+4,w-8,h-8,Alloy,2);
     }
     else
     {
@@ -1014,8 +1031,11 @@ void FTable::Card(const FJokerCardInstance& J,float x,float y,float w,int Idx,bo
     }
     const bool InBay=bFloating && U.Drag.bMoving?U.Drag.From.Container==ESlatroCardContainer::Equipped:!U.bStash;
     Housing(x,y,w,144,Data.Tier(),InBay,J.IsFused(),J.bIsCursed);
-    Box(x+13,y+23,w-26,72,0xC4BA9F,5);
-    Box(x+13,y+23,w-26,69,Pearl,5);
+    if (!Physical())
+    {
+        Box(x+13,y+23,w-26,72,0xC4BA9F,5);
+        Box(x+13,y+23,w-26,69,Pearl,5);
+    }
     const int32 Count=J.Abilities.Num();
     if(Count==1) Icon(*Data.TextureName,x+(w-63)*.5f,y+26,63,FMath::Min(w-32.f,88.f));
     else
@@ -1045,7 +1065,7 @@ void FTable::Card(const FJokerCardInstance& J,float x,float y,float w,int Idx,bo
         Text(TEXT("작동 정지"),x+10,y+42,w-20,44,18,Red,ETypeFace::Bold);
         Rim(x+4,y+4,w-8,134,Red,3);
     }
-    for(int Pin=0;Pin<6;Pin++)
+    if (!Physical()) for(int Pin=0;Pin<6;Pin++)
         Box(x+w*.5f-28+10*Pin,y+134,6,8,T<1.f?Mint:Brass,1);
 }
 
@@ -1152,7 +1172,7 @@ void FTable::Tray(bool Service)
     {
         int I=Page*5+k;
         const float x=Layout.Socket(I).Left;
-        if (Physical()) Mounts.Add(Tool::Dock,x-3,157,W-8,149,-48);
+        if (Physical()) Mounts.Add(Tool::Dock,x-5,151,W-4,165,-49,U.bStash?0xFFCE8D:0xCFDED7);
         const int32 Order=G.CardOrder({U.TrayContainer(),I});
         const bool Source=U.Drag.bMoving && U.Drag.From.Container==U.TrayContainer() && I==U.Drag.From.Index;
         const bool Target=U.Drag.bMoving && I==U.Drag.Target.Index && G.CanMoveCard(U.Drag.Card,U.Drag.From,U.Drag.Target);
@@ -1232,7 +1252,7 @@ void FTable::Tray(bool Service)
         float x=1538+155*k;
         bool Has=G.OwnedTickets.IsValidIndex(k);
         bool Hot=Hit(Has && !Service?FName("ticket"):NAME_None,k,x,163,141,141);
-        if (Physical()) Mounts.Add(Has?Tool::Cartridge:Tool::Glass,x,163,141,141,-52,Has?Gold:0xB8A589);
+        if (Physical()) Mounts.Add(Has?Tool::Node:Tool::Glass,x,163,141,141,-52,Has?Gold:0xB8A589);
         else
         {
             Box(x,163,141,141,Has?Gold:0x6D6251,10);
@@ -1877,15 +1897,26 @@ void FTable::Board()
                 const FVector2f A=Pos[i], B=Pos[j];
                 const float Mid=(A.X+B.X)*.5f;
                 TArray<FVector2f> Wire;
-                Wire.Add(A);
+                Wire.Add(Physical()?A+FVector2f(79,0):A);
                 if (A.Y!=B.Y)
                 {
                     const float Bend=B.Y>A.Y?11.f:-11.f;
                     Wire.Add({Mid-11,A.Y}); Wire.Add({Mid,A.Y+Bend});
                     Wire.Add({Mid,B.Y-Bend}); Wire.Add({Mid+11,B.Y});
                 }
-                Wire.Add(B);
+                Wire.Add(Physical()?B-FVector2f(79,0):B);
                 const float Width=Layer==ETrace::Live?6.f:Layer==ETrace::Visited?5.f:3.f;
+                if (Physical())
+                {
+                    for (int K=1;K<Wire.Num();++K)
+                    {
+                        const FVector2f Delta=Wire[K]-Wire[K-1], Centre=(Wire[K]+Wire[K-1])*.5f;
+                        const float Length=Delta.Size()+3, Gauge=Outline?Width+6:Width;
+                        Mounts.Add(Tool::Gauge,Centre.X-Length*.5f,Centre.Y-Gauge*.5f,Length,Gauge,
+                            Outline?-43.f:-45.f,Outline?Ink:Tint,FMath::RadiansToDegrees(FMath::Atan2(Delta.Y,Delta.X)));
+                    }
+                    continue;
+                }
                 FSlateDrawElement::MakeLines(Out,Z++,Canvas.ToPaintGeometry(),Wire,ESlateDrawEffect::None,
                     RGB(Outline?Ink:Tint),true,Outline?Width+5.f:Width);
             }
@@ -1906,7 +1937,12 @@ void FTable::Board()
         const bool Hot=Inspect==i;
         const uint32 Color=NodeColor[K];
         if (Active) Box(X-6,Y-6,176,124,Mint,14,Hot?.65f:.24f);
-        Panel(X,Y,164,112,Active?0x24464B:Well,Hot?Pearl:Active?Mint:Past?Gold:Steel,9);
+        if (Physical())
+        {
+            Mounts.Add(Tool::Node,X,Y,164,112,Hot?-56.f:-50.f,Active?0x9AFEDC:0xB0B7BC);
+            Rim(X,Y,164,112,Hot?Pearl:Active?Mint:Past?Gold:Steel,Active?3:2);
+        }
+        else Panel(X,Y,164,112,Active?0x24464B:Well,Hot?Pearl:Active?Mint:Past?Gold:Steel,9);
         for(int Side=0;Side<2;++Side)
         {
             if ((!Side && Node.Floor==1) || (Side && Node.Floor==6)) continue;
@@ -2022,7 +2058,7 @@ void FTable::Hub()
             bool Forge=Id=="fusion_forge", Altar=Id=="upgrade_altar", Anvil=Id=="gambler_anvil";
             const bool Market=Id=="black_market", Bench=Id=="overclock_bench", Choice=G.IsChoice(Id);
             uint32 Color=Forge?Gold:Altar?0x68C1FF:Anvil||Market?Violet:Bench?Blue:Choice?Gold:Mint;
-            if (Physical()) Mounts.Add(Tool::Cartridge,x,476,617,401,-53);
+            if (Physical()) Mounts.Add(Tool::Node,x,476,617,401,-53);
             else Box(x,476,617,401,Ink,13);
             Box(x+4,480,609,389,Color,11,.092f);
             for(int j=0;j<4;j++) Box(x+172+j*23,500+j*15,273-j*46,164-j*30,Color,60,.05f);
@@ -2225,9 +2261,15 @@ namespace
     }
 }
 
-void FTable::Cog(float X,float Y,float Size,uint32 Color)
+void FTable::Cog(float X,float Y,float Size,uint32 Color,bool Installed)
 {
     const float R=Size*.5f;
+    if (Physical())
+    {
+        Mounts.Add(Tool::Socket,X-R-3,Y-R-3,Size+6,Size+6,-54);
+        if (Installed) Mounts.Add(Tool::Gear,X-R,Y-R,Size,Size,-58,Color);
+        return;
+    }
     for (int32 I=0;I<8;++I)
     {
         const float A=I*PI*.25f;
@@ -2264,7 +2306,7 @@ void FTable::GearRail()
             Mounts.Add(Tool::Glass,X-64,842,128,60,-55);
             if (Link.Kind!=ESlatroGear::None)
                 Mounts.Add(Tool::Gear,X-56,851,40,40,-57,0xFFFFFF,U.bReducedMotion?0.f:U.Drum->WheelAngle(I));
-            else Cog(X-36,871,30,Steel);
+            else Cog(X-36,871,30,Steel,false);
             if (Hot || Toggle) Rim(X-63,843,126,58,Color,2);
         }
         else
@@ -2296,7 +2338,7 @@ void FTable::FacilityPanel()
     const auto V=G.PreviewStation(Id,P);
     const auto& Offers=G.StationOffers(Id);
     Panel(133,53,1654,974,Slate,Edge,22);
-    Box(155,74,1610,108,Deck,12);
+    ControlRow(155,74,1610,108,12);
     Icon(*Site.TextureName,173,82,92);
     Area(SlatroKeywords::Key(TEXT("event"),Id),285,87,1195,78);
     Text(Site.DisplayName,285,87,336,78,31,Mint,ETypeFace::Bold,-1);
@@ -2426,7 +2468,7 @@ void FTable::DrivePanel()
     const int32 R=U.DriveReel;
     const bool Hold=G.Phase==Phase::Ready;
     Panel(182,88,1556,895,Slate,Edge,22);
-    Box(199,105,1522,96,Deck,12);
+    ControlRow(199,105,1522,96,12);
     Cog(251,153,54,Gold);
     Text(TEXT("기계 제어"),304,112,383,73,32,Gold,ETypeFace::Bold,-1);
     Text(Hold?TEXT("회전 전  ·  고정할 릴 선택"):TEXT("정산 전  ·  릴과 작동 방식 선택"),676,118,745,62,23,Pearl);
@@ -2438,18 +2480,34 @@ void FTable::DrivePanel()
         const bool Lock=G.LockedForNudge(I);
         const bool Hot=Hit("pickreel",I,X,228,280,261);
         const uint32 C=I==R?Gold:Hot?Mint:Steel;
-        Box(X,228,280,261,C,10);
-        Box(X+4,232,272,253,Well,8);
-        Text(TEXT("릴  ")+N(I+1),X+13,238,121,47,23,C==Steel?Pearl:C,ETypeFace::Bold,-1);
+        if (Physical())
+        {
+            Mounts.Add(Tool::Node,X,228,280,261,-50);
+            Rim(X,228,280,261,C,I==R?4:2);
+        }
+        else
+        {
+            Box(X,228,280,261,C,10);
+            Box(X+4,232,272,253,Well,8);
+        }
+        Text(TEXT("릴  ")+N(I+1),X+(Physical()?31:13),Physical()?248:238,113,47,23,C==Steel?Pearl:C,ETypeFace::Bold,-1);
         const bool Fixed=(G.Drive.Held & (1<<I))!=0;
         Text(Lock?TEXT("잠금"):Fixed?TEXT("고정"):G.Noisy(I)?TEXT("노이즈"):
-            G.ReadRow(I)<0?TEXT("상단"):G.ReadRow(I)>0?TEXT("하단"):TEXT("중앙"),X+121,241,139,43,19,Lock?Red:Fixed?Gold:Mint,ETypeFace::Bold,1);
+            G.ReadRow(I)<0?TEXT("상단"):G.ReadRow(I)>0?TEXT("하단"):TEXT("중앙"),X+121,Physical()?251:241,Physical()?127:139,43,19,Lock?Red:Fixed?Gold:Mint,ETypeFace::Bold,1);
         for (int32 J=-1;J<=1;++J)
         {
             const int32 Left=X+16+(J+1)*84;
             const bool Active=J==G.ReadRow(I);
-            Box(Left,301,79,83,Active?Gold:Slate,7);
-            Box(Left+4,305,71,75,Active?Pearl:Muted,5);
+            if (Physical())
+            {
+                Mounts.Add(Tool::Roll,Left,301,79,83,-57,Active?0xFFFFFF:0x889EA6);
+                if (Active) Rim(Left,301,79,83,Gold,3);
+            }
+            else
+            {
+                Box(Left,301,79,83,Active?Gold:Slate,7);
+                Box(Left+4,305,71,75,Active?Pearl:Muted,5);
+            }
             const auto Face=G.Cell(I,J);
             Icon(*G.Symbol(Face.SymbolId).TextureName,Left+9,312,61);
             Text(J<0?TEXT("상"):J>0?TEXT("하"):TEXT("중"),Left,386,79,39,17,Active?Gold:Pearl);
@@ -2512,7 +2570,7 @@ void FTable::DrivePanel()
         Option("variable_bus",0,TEXT("이 릴만 중앙"));
         Option("variable_bus",1,TEXT("이 릴만 하단"));
     }
-    Box(225,847,1468,100,Deck,10);
+    ControlRow(225,847,1468,100,10);
     Text(Caption,254,862,1057,66,21,Pearl,ETypeFace::Body,-1);
     Btn(U.DrivePick.IsNone()?NAME_None:FName("applydrive"),0,TEXT("적용"),1343,862,322,61,Mint,Ink,24);
 }
@@ -2527,7 +2585,7 @@ void FTable::GearForge()
     const TCHAR* Tier[]={TEXT("일반"),TEXT("고급"),TEXT("희귀"),TEXT("전설")};
 
     Panel(172,107,1576,858,Slate,Edge,21);
-    Box(190,122,1540,101,Deck,13);
+    ControlRow(190,122,1540,101,13);
     Icon("T_Event_gear_forge_512",216,126,90);
     Area("event_gear_forge",216,126,90,90);
     Text(TEXT("기어 제작소"),320,133,386,73,32,Mint,ETypeFace::Bold,-1);
@@ -2544,14 +2602,15 @@ void FTable::GearForge()
         const bool Hot=!Done && Hit("pickgear",I,X,252,471,283);
         const uint32 Color=GearColor(Kind);
         Panel(X,252,471,283,On?0x163836:Deck,On?Mint:Hot?Pearl:Steel,14);
-        Cog(X+62,317,66,Color);
+        Cog(X+62,Physical()?313:317,Physical()?84:66,Color);
         Area(SlatroKeywords::Gear(int32(Kind)),X+24,279,76,76);
         Text(Tier[Spec.Tier],X+116,267,330,36,18,Color,ETypeFace::Body,-1);
         Text(Spec.Name,X+116,301,330,54,27,Pearl,ETypeFace::Bold,-1);
         Paragraph(Spec.Rule,X+23,358,425,96,20,Muted,3,0);
         if (!Done || On)
         {
-            Box(X+21,464,429,50,On?Mint:Hot?Pearl:Steel,8);
+            if (Physical()) Switch(X+21,464,429,50,On?Mint:Hot?Pearl:Steel,Hot);
+            else Box(X+21,464,429,50,On?Mint:Hot?Pearl:Steel,8);
             Text(Done?TEXT("장착 완료"):On?TEXT("선택 중"):TEXT("이 기어 선택"),X+25,464,421,50,20,
                 On || Hot?Ink:Pearl,ETypeFace::Bold);
         }
@@ -2563,7 +2622,8 @@ void FTable::GearForge()
     else if (!Done && Selected)
         Prompt=FString(FSlatroGearTrain::Spec(Chosen).Name)+TEXT("   ·   어느 릴 사이에 장착할까요?");
     Text(Prompt,226,553,1468,72,25,Selected?Mint:Pearl,ETypeFace::Bold);
-    Box(272,739,1368,10,Ink,5);
+    if (Physical()) Mounts.Add(Tool::Gauge,272,739,1368,10,-45,Gold);
+    else Box(272,739,1368,10,Ink,5);
     for (int32 I=0;I<Train.Links.Num();++I)
     {
         const float X=228+I*371;
@@ -2577,13 +2637,14 @@ void FTable::GearForge()
         Text(N(I+1)+TEXT("  –  ")+N(I+2)+TEXT("번 릴"),X+12,652,323,51,24,Pearl,ETypeFace::Bold);
         if (Empty && !Ready)
         {
-            Cog(X+174,732,43,Steel);
+            Cog(X+174,732,43,Steel,false);
             Text(TEXT("빈 연결점"),X+22,773,303,46,19,Muted,ETypeFace::Bold);
             continue;
         }
-        Cog(X+60,732,43,Empty?Steel:GearColor(Old));
+        Cog(X+60,732,43,Empty?Steel:GearColor(Old),!Empty);
         Text(Empty?TEXT("비어 있음"):FSlatroGearTrain::Spec(Old).Name,X+94,705,236,52,21,Muted,ETypeFace::Body,-1);
-        if (Ready) Box(X+20,773,307,46,Hot?Pearl:Color,8);
+        if (Ready && Physical()) Switch(X+20,773,307,46,Hot?Pearl:Color,Hot);
+        else if (Ready) Box(X+20,773,307,46,Hot?Pearl:Color,8);
         const TCHAR* Label=Ready?(Empty?TEXT("여기에 장착"):TEXT("교체 · 기존 기어 회수")):
             Installed?TEXT("장착 완료"):Selected && !Done?TEXT("같은 기어 장착 중"):TEXT("장착 중");
         Text(Label,X+22,773,303,46,19,Ready?Ink:Installed?Mint:Muted,ETypeFace::Bold);
@@ -2602,12 +2663,13 @@ void FTable::GearPanel()
     const auto& Train=G.Gears;
     const auto& Link=Train.Links[U.GearLink];
     Panel(172,107,1576,858,Slate,Edge,21);
-    Box(190,122,1540,101,Deck,13);
+    ControlRow(190,122,1540,101,13);
     Cog(250,172,60,Gold);
     Text(Workshop?TEXT("기어 작업대"):TEXT("릴 연결 상태"),306,129,480,79,33,Gold,ETypeFace::Bold,-1);
     Text(Workshop?TEXT("장착 · 이동 · 해제 무료"):TEXT("한 번에 너지 1회 소모"),775,136,667,70,21,Muted,ETypeFace::Body,1);
     Btn("close",0,TEXT("닫기"),1485,140,207,56);
-    Box(277,350,1348,10,Ink,5);
+    if (Physical()) Mounts.Add(Tool::Gauge,277,350,1348,10,-45,Gold);
+    else Box(277,350,1348,10,Ink,5);
     for (int32 I=0;I<4;++I)
     {
         const auto& L=Train.Links[I];
@@ -2617,14 +2679,15 @@ void FTable::GearPanel()
         const bool Pick=I==U.GearLink;
         const uint32 Accent=Pick?Gold:Hot?Pearl:Steel;
         Panel(X,255,347,173,Pick?Deck:Well,Accent,12);
-        Text(N(I+1)+TEXT("  –  ")+N(I+2)+TEXT("번 릴"),X+9,265,329,52,22,Accent,ETypeFace::Bold);
-        Cog(X+53,356,56,GearColor(L.Kind));
+        const uint32 Legend=Physical() && !Pick && !Hot?Muted:Accent;
+        Text(N(I+1)+TEXT("  –  ")+N(I+2)+TEXT("번 릴"),X+9,265,329,52,22,Legend,ETypeFace::Bold);
+        Cog(X+53,356,56,GearColor(L.Kind),L.Kind!=ESlatroGear::None);
         Text(FSlatroGearTrain::Spec(L.Kind).Name,X+92,317,241,58,22,Pearl,ETypeFace::Bold);
         const TCHAR* Status=L.Kind==ESlatroGear::None?TEXT("비어 있음"):
             !Workshop && G.BlockedLink(I)?TEXT("연동 차단"):
             L.Kind==ESlatroGear::Clutch?(L.bEngaged?TEXT("연결"):TEXT("해제")):
             L.Kind==ESlatroGear::Reduce?(L.bHalf?TEXT("1 / 2"):TEXT("0 / 2")):TEXT("장착 중");
-        Text(Status,X+95,375,232,38,18,Accent);
+        Text(Status,X+95,375,232,38,18,Legend);
     }
     const auto& Info=FSlatroGearTrain::Spec(Link.Kind);
     Inset(228,460,1460,88);
@@ -2660,7 +2723,7 @@ void FTable::WildPicker()
     const auto Face=G.Cell(R);
     const auto Ids=G.Symbols->GetRowNames();
     Panel(207,256,1506,564,Slate,Edge,20);
-    Box(220,269,1480,91,Deck,12);
+    ControlRow(220,269,1480,91,12);
     Bolt(240,314); Bolt(1680,314);
     Box(266,287,252,54,Gold,8);
     Area("hud_wild",266,287,252,54);
@@ -2676,17 +2739,28 @@ void FTable::WildPicker()
         const bool Hot=!Current && Hit("wildpick",i,x,388,188,290);
         const float y=388-(Hot && !U.bReducedMotion?5:0);
         const uint32 RimColor=Current?Mint:Hot?Gold:Steel;
-        Box(x-3,y+4,194,296,Ink,12);
-        Box(x,y,188,290,RimColor,10);
-        Box(x+4,y+5,180,280,Well,8);
-        Box(x+9,y+10,170,137,Pearl,6);
+        if (Physical())
+        {
+            Mounts.Add(Tool::Dock,x-4,383,196,306,-46);
+            Mounts.Add(Tool::Node,x,y,188,290,-51);
+            Mounts.Add(Tool::Roll,x+9,y+10,170,137,Hot?-60.f:-57.f);
+            if (Current || Hot) Rim(x,y,188,290,RimColor,3);
+        }
+        else
+        {
+            Box(x-3,y+4,194,296,Ink,12);
+            Box(x,y,188,290,RimColor,10);
+            Box(x+4,y+5,180,280,Well,8);
+            Box(x+9,y+10,170,137,Pearl,6);
+        }
         Icon(*S.TextureName,x+33,y+16,123);
         Box(x+9,y+10,35,31,Ink,4);
         Text(N(i+1),x+9,y+10,35,31,17,Pearl,ETypeFace::Bold);
         Text(S.DisplayName,x+5,y+152,178,43,21,Pearl,ETypeFace::Bold);
         const bool Null=Blocked || (G.Boss==ESlatroBossGimmick::NoCherry && Ids[i]=="cherry");
         Text(Null?FString(TEXT("심볼 무효")):TEXT("+")+N(S.BaseChips)+TEXT(" 칩"),x+6,y+193,176,38,18,Null?Red:Blue);
-        Box(x+9,y+238,170,39,Current?Mint:Hot?Gold:Deck,6);
+        if (Physical()) Switch(x+9,y+238,170,39,Current?Mint:Hot?Gold:Deck,Hot);
+        else Box(x+9,y+238,170,39,Current?Mint:Hot?Gold:Deck,6);
         Text(Current?FString(TEXT("현재 심볼")):G.ReadRow(R)!=0?FString(TEXT("중앙 줄만")):G.Combo(G.EvaluateWith(R,Ids[i])).DisplayName,
              x+12,y+238,164,39,17,Current||Hot?Ink:Pearl,ETypeFace::Bold);
     }
@@ -2744,17 +2818,28 @@ void FTable::Dialog()
             const uint32 Color=i?Gold:Blue;
             Area("hud_power",X,241,598,167);
             Inset(X,241,598,167);
-            Text(i?TEXT("열   HEAT"):TEXT("전력   POWER"),X+27,259,283,56,25,Color,ETypeFace::Bold,-1);
+            const float Gap=Physical()?135:0;
+            if (Physical())
+            {
+                // A soft range keeps the needle useful above the first threshold.
+                // The adjacent digital meter always shows the unmodified value.
+                const double Value=i?E.Heat:E.Power;
+                const float Degrees=FMath::Lerp(-70.,70.,Value/(Value+(i?50.:10.)));
+                const float Angle=FMath::DegreesToRadians(Degrees);
+                Mounts.Add(Tool::Dial,X+10,250,145,142,-51);
+                Mounts.Add(Tool::Gauge,X+79.5f+27*FMath::Sin(Angle),328.65f-27*FMath::Cos(Angle),6,54,-57,Color,Degrees);
+            }
+            Text(i?TEXT("열   HEAT"):TEXT("전력   POWER"),X+27+Gap,259,283-Gap,56,25,Color,ETypeFace::Bold,-1);
             Text(ShortScore(i?E.Heat:E.Power),X+311,254,255,64,32,Pearl,ETypeFace::Bold,1);
-            Box(X+26,327,546,3,Steel);
-            Text(TEXT("이번 스핀   +")+ShortScore(i?E.Heated:E.Produced)+TEXT(" 생산    -")+ShortScore(i?E.Cooled:E.Spent)+TEXT(" 소비"),X+20,336,558,58,21,Muted);
+            Box(X+26+Gap,327,546-Gap,3,Steel);
+            Text(TEXT("이번 스핀   +")+ShortScore(i?E.Heated:E.Produced)+TEXT(" 생산    -")+ShortScore(i?E.Cooled:E.Spent)+TEXT(" 소비"),X+20+Gap,336,558-Gap,58,21,Muted);
             for (int j=0;j<3;++j)
             {
                 const int k=i*3+j;
                 const FName Item=Switches[k];
                 const float Y=435+j*103;
                 const bool Equipped=G.HasDrive(Item),On=Equipped && !E.Paused.Contains(Item);
-                Box(X,Y,598,90,Deck,10);
+                ControlRow(X,Y,598,90,10);
                 if (Equipped) Area(Item,X,Y,410,90);
                 Text(G.Joker(Item).DisplayName,X+20,Y+16,206,54,23,Equipped?Pearl:Muted,ETypeFace::Bold,-1);
                 Text(FString(i?TEXT("열 "):TEXT("전력 "))+Costs[k],X+227,Y+16,195,54,19,Equipped?Color:Muted);
@@ -2774,7 +2859,7 @@ void FTable::Dialog()
     if(Id=="stats")
     {
         Panel(252,98,1416,882);
-        Box(260,109,1400,91,Deck,8);
+        ControlRow(260,109,1400,91,8);
         Box(270,123,7,61,Gold,3);
         Bolt(278,951); Bolt(1640,951);
         Text(TEXT("플레이 분석"),306,128,380,56,28,Gold,ETypeFace::Body,-1);
@@ -2803,7 +2888,7 @@ void FTable::Dialog()
     if (Id=="hands" || Id=="reels" || Id=="help")
     {
         Panel(252,98,1416,882);
-        Box(260,109,1400,91,Deck,8);
+        ControlRow(260,109,1400,91,8);
         Box(270,123,7,61,Gold,3);
         Bolt(278,951); Bolt(1640,951);
         Text(Id=="hands"?TEXT("족보표"):Id=="reels"?(G.AtService(Phase::Workshop)?TEXT("릴 커스텀"):TEXT("릴 구성")):TEXT("조작법"),313,131,631,67,31,Gold,ETypeFace::Body,-1);

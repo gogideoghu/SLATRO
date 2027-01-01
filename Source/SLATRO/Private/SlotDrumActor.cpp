@@ -305,7 +305,9 @@ float ASlotDrumActor::ProjectionError() const
     auto Project=[](const USceneCaptureComponent2D* Cam,FVector World,float Width,float DrawHeight)
     {
         const FVector P=Cam->GetComponentTransform().InverseTransformPosition(World);
-        const double Scale=double(Width)/Cam->OrthoWidth;
+        const double Scale=Cam->ProjectionType==ECameraProjectionMode::Perspective ?
+            double(Width)/(2.*P.X*FMath::Tan(.5*FMath::DegreesToRadians(double(Cam->FOVAngle)))) :
+            double(Width)/Cam->OrthoWidth;
         return FVector2D(P.Y*Scale,-P.Z*Scale*DrawHeight*Cam->TextureTarget->SizeX/(Width*Cam->TextureTarget->SizeY));
     };
     const FVector2D Expected(0,(2*LastPull-1)*Travel);

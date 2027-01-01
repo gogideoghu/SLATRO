@@ -38,7 +38,8 @@ void ASlotDrumActor::BuildBench()
     auto* Rod=FixtureAsset("LeverShaft");
     auto* Lit=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/SLATRO/Materials/M_Backlight.M_Backlight"));
     if (!Shop || !Press || !Ball || !Rod || !Lit || !Plates[0]->GetStaticMesh()) return;
-    for (const TCHAR* Name:{TEXT("Plinth"),TEXT("Scope"),TEXT("Switch"),TEXT("Receiver"),TEXT("Pack"),TEXT("Coupler"),TEXT("Needle"),TEXT("Monitor")})
+    for (const TCHAR* Name:{TEXT("Plinth"),TEXT("Scope"),TEXT("Switch"),TEXT("Receiver"),TEXT("Pack"),TEXT("DriveWheel"),TEXT("Needle"),TEXT("Monitor"),
+        TEXT("Switchboard"),TEXT("Dial"),TEXT("Paddle"),TEXT("Socket"),TEXT("Relay"),TEXT("Roll")})
     {
         auto* Mesh=FixtureAsset(Name);
         if (!Mesh) return;
@@ -57,9 +58,9 @@ void ASlotDrumActor::BuildBench()
     WorkOrigin->SetRelativeLocation(FVector(0,720,0));
     LensCamera=NewObject<USceneCaptureComponent2D>(this);
     LensCamera->SetupAttachment(WorkOrigin);
-    LensCamera->SetRelativeLocationAndRotation(-340*SlatroBench::Forward,View);
-    LensCamera->ProjectionType=ECameraProjectionMode::Orthographic;
-    LensCamera->OrthoWidth=SlatroBench::Width*Cm;
+    LensCamera->SetRelativeLocationAndRotation(SlatroBench::Eye,View);
+    LensCamera->ProjectionType=ECameraProjectionMode::Perspective;
+    LensCamera->FOVAngle=FMath::RadiansToDegrees(2.*FMath::Atan(.5*SlatroBench::Width*Cm/Distance));
     LensCamera->PrimitiveRenderMode=ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
     LensCamera->CaptureSource=ESceneCaptureSource::SCS_SceneColorHDR;
     LensCamera->bCaptureEveryFrame=false;
@@ -88,7 +89,9 @@ void ASlotDrumActor::BuildBench()
     {
         auto* Axis=Joint(Mechanics);
         Spools.Add(Axis);
-        Axis->SetRelativeLocation(SlatroBench::At(Reel(R),CentreV,DrumX));
+        const auto Pivot=SlatroBench::At(Reel(R),CentreV,DrumX);
+        Axis->SetRelativeLocation(Pivot);
+        Axis->SetRelativeScale3D(FVector(ScaleAt(Pivot)*Distance/(Distance+Apothem)));
         for(int I=0;I<12;++I)
         {
             auto* Tile=Install(Plates[0]->GetStaticMesh(),Axis);
@@ -133,12 +136,23 @@ void ASlotDrumActor::Present(const SlatroBench::FPlan& Plan)
     if (Play && (Change || bRefresh))
     {
         PresentedPull=LastPull;
-        const auto Swing=View.Quaternion()*SlatroCabinet::Crank(LastPull).Quaternion();
+        // A constant-length crank. Intersect the visible plunger's ray with
+        // the sphere swept by the arm, using only the near intersection.
+        const FVector HubPoint=Plunger->GetRelativeLocation();
+        const FVector Sight=Ray(SlatroCabinet::Hub,SlatroCabinet::CentreV+
+            (2*LastPull-1)*SlatroCabinet::Travel).GetSafeNormal();
+        const FVector ToHub=HubPoint-Eye;
+        const FVector Across=Sight*(Sight|ToHub)-ToHub;
+        const double Radius=SlatroCabinet::Arm;
+        const FVector Rod=Across-Sight*FMath::Sqrt(FMath::Max(0.,Radius*Radius-Across.SizeSquared()));
+        const auto Swing=FRotationMatrix::MakeFromZ(Rod).Rotator();
         Plunger->SetRelativeRotation(Swing);
-        Knob->SetRelativeLocationAndRotation(Plunger->GetRelativeLocation()+Swing.RotateVector({0,0,SlatroCabinet::Arm}),Swing);
+        Knob->SetRelativeLocationAndRotation(HubPoint+Rod,Swing);
         for(int R=0;R<5;++R)
         {
-            Spools[R]->SetRelativeRotation(View.Quaternion()*FRotator(90.+Motion[R].Angle,0,0).Quaternion());
+            const auto DrumSight=Ray(SlatroCabinet::Reel(R),SlatroCabinet::CentreV).GetSafeNormal();
+            const auto Axis=FQuat::FindBetweenNormals(SlatroBench::Forward,DrumSight)*View.Quaternion();
+            Spools[R]->SetRelativeRotation(Axis*FRotator(90.+Motion[R].Angle,0,0).Quaternion());
             for(int I=0;I<12;++I)
             {
                 const int Index=R*12+I;
@@ -162,17 +176,44 @@ void ASlotDrumActor::Present(const SlatroBench::FPlan& Plan)
         auto* C=Fixtures[I].Get();
         C->SetStaticMesh(Mesh);
         C->SetVisibility(true);
-        const bool Cog=P.Type==EPart::Gear;
-        C->SetMaterial(0,Cog?Mesh->GetMaterial(0):Coatings[I].Get());
+        C->SetMaterial(0,Coatings[I].Get());
         const uint32 Ink=P.Color;
-        if (!Cog) Coatings[I]->SetVectorParameterValue("Tint",FLinearColor(float(Ink>>16)/255,
+        Coatings[I]->SetVectorParameterValue("Tint",FLinearColor(float(Ink>>16)/255,
             float((Ink>>8)&255)/255,float(Ink&255)/255,1));
-        const bool Raised=P.Type==EPart::Key || P.Type==EPart::Cartridge;
-        // Details in the read plane, keytops and individual modules leaned back.
-        const FQuat Orientation=View.Quaternion()*FRotator(Raised?14.:0.,Raised?9.:0.,P.Roll).Quaternion();
-        const FVector Location=Right*((P.X+P.W*.5-960.)*Cm)+Up*((540.-P.Y-P.H*.5)*Cm)+SlatroBench::Forward*P.Setback;
-        C->SetRelativeLocationAndRotation(Location,Orientation);
-        C->SetRelativeScale3D({1.,P.W*Cm/(Cog?4.84:12.),P.H*Cm/(Cog?4.84:10.)});
+
+        const double U=P.X+P.W*.5, V=P.Y+P.H*.5;
+        const bool Raised=P.Type==EPart::Key || P.Type==EPart::Paddle || P.Type==EPart::Node;
+        const bool Pack=P.Type==EPart::Cartridge;
+        const bool Cog=P.Type==EPart::Gear;
+        const bool Deck=Play && V>830.;
+        // For the cabinet the keys sit on the same inclined deck as the
+        // shell. The service station has a less inclined instrument bed.
+        auto Seat=[&](double X,double Y)
+        {
+            if (Play)
+            {
+                double Depth=Deck?Ramp(Y)-2.9:V<330.?-5.:-2.5;
+                if (V<120.) Depth=-6.;
+                if (U<512. && !Deck) Depth=-3.7;
+                Depth+=(P.Setback+46.)*.33;
+                return SlatroBench::At(X,Y,Depth);
+            }
+            return Eye+Ray(X,Y)*(Distance+P.Setback);
+        };
+        const auto Pos=Seat(U,V);
+        const FVector Span=Seat(U+P.W*.5,V)-Seat(U-P.W*.5,V);
+        const FVector Rise=Seat(U,V-P.H*.5)-Seat(U,V+P.H*.5);
+        auto Base=FRotationMatrix::MakeFromYZ(Span,Rise).ToQuat();
+        if (Deck)
+        {
+            // The legend strip and meters stand up from the inclined shelf.
+            // Keep the short key slopes, ease the skew across wide readouts.
+            Base=FQuat::Slerp(View.Quaternion(),Base,P.H>100?.79:.96);
+        }
+        if (!Play && (Raised || Pack)) Base=Base*FRotator(Pack?17.:9.,10.,0).Quaternion();
+        const auto Tilt=FRotator(Pack && Play?7.:0.,0.,P.Roll).Quaternion();
+        C->SetRelativeLocationAndRotation(Pos,Base*Tilt);
+        C->SetRelativeScale3D({1.,Span.Size()/(Cog?4.84:12.),(Deck && P.H>100?.95:1.)*Rise.Size()/(Cog?4.84:10.)});
     }
     for(int I=Plan.Parts.Num();I<Shown.Parts.Num();++I) Fixtures[I]->SetVisibility(false);
     Shown=Plan;

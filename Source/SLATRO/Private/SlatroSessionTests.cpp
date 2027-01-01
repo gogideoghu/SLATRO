@@ -14,6 +14,8 @@
 #include "UnrealClient.h"
 #include "UnrealEngine.h"
 #include "Misc/App.h"
+#include "Misc/FileHelper.h"
+#include "Engine/GameViewportClient.h"
 
 namespace SlatroRunTest
 {
@@ -3342,6 +3344,119 @@ void USlatroHUDWidget::TestSession()
                 Shot(FString(bTray?TEXT("BayTray"):TEXT("BayOffers"))+FString::Printf(TEXT("%02d"),Batch%Pages+1));break;
             }
             }
+            return;
+        }
+        if(SessionMode=="ScoreProof" && FParse::Param(FCommandLine::Get(),TEXT("GlassTrace")))
+        {
+            // Window pixels transcribed from the saved viewport, independent
+            // of the cabinet layout, action rectangles and render transforms.
+            const int Pass=SessionStep/12, Step=SessionStep++%12;
+            if (Pass==3) {Finish();return;}
+            const bool Classic=Pass==1;
+            const FString Prefix=FString::Printf(TEXT("Glass%d"),Pass);
+            FString Encoded;
+            FParse::Value(FCommandLine::Get(),TEXT("GlassPoints="),Encoded);
+            TArray<FString> Points;
+            Encoded.ParseIntoArray(Points,TEXT("+"),true);
+            const bool Sample=Encoded.IsEmpty();
+            const auto& Geo=GetCachedGeometry();
+            const FVector2f Size=Geo.GetLocalSize();
+            const FIntPoint Pixels=GEngine->GameViewport->Viewport->GetSizeXY();
+            auto Window=App.FindWidgetWindow(TakeWidget());
+            if (!Window || Pixels.GetMin()<=0 || (!Sample && Points.Num()!=12))
+            {
+                Expect(false,TEXT("expected six real pixel pairs per view"));Finish();return;
+            }
+            auto Point=[&](int I)
+            {
+                FString X,Y;
+                Points[(Classic?6:0)+I].Split(TEXT(":"),&X,&Y);
+                const FVector2f Local(FCString::Atoi(*X)*Size.X/Pixels.X,FCString::Atoi(*Y)*Size.Y/Pixels.Y);
+                return FVector2f(Geo.LocalToAbsolute(Local));
+            };
+            auto Send=[&](int From,int To=-1)
+            {
+                FVector2f Last=Point(From);
+                for (int Stage:{0,1,2})
+                {
+                    if (Stage==1 && To<0) continue;
+                    const auto Pos=Point(Stage && To>=0?To:From);
+                    auto Items=Window->GetHittestGrid().GetBubblePath(Pos,0.f,false,0);
+                    FWidgetPath Path(Items);
+                    TSet<FKey> Buttons;
+                    if (Stage!=2) Buttons.Add(EKeys::LeftMouseButton);
+                    const FPointerEvent E(FSlateApplication::CursorPointerIndex,Pos,Last,Buttons,
+                        Stage==1?EKeys::Invalid:EKeys::LeftMouseButton,0,FModifierKeysState());
+                    if (!Stage) App.RoutePointerDownEvent(Path,E);
+                    else if (Stage==1) App.RoutePointerMoveEvent(Path,E,false);
+                    else App.RoutePointerUpEvent(Path,E);
+                    Last=Pos;
+                }
+            };
+            switch(Step)
+            {
+            case 0:
+                if (Pass) Press(EKeys::F3);
+                G.StartNewRun(); G.EnterNode(0);
+                G.Dice.Initialize(51); G.TargetScore=1000000; G.Speed=1;
+                G.AddCard("classic"); G.AddCard("lemon_battery"); G.AddCard("pair_boost");
+                G.Notice.Reset();
+                break;
+            case 1:
+                Expect(bWorkshopView!=Classic && G.ActiveBag.Num()==3 && G.Phase==Phase::Ready,TEXT("ready after view switch"));
+                Shot(Prefix+TEXT("Ready"));
+                if (Sample) SessionStep=(Pass+1)*12;
+                break;
+            case 2:
+                if (G.ActiveBag.Num()==3)
+                {
+                    const auto A=G.ActiveBag[0].InstanceUid, B=G.ActiveBag[1].InstanceUid, C=G.ActiveBag[2].InstanceUid;
+                    Send(0,1);
+                    Expect(!Drag.Active() && G.ActiveBag.Num()==3 && G.BayOrder(0)==0 && G.BayOrder(1)==1 &&
+                        G.ActiveBag[0].InstanceUid==B && G.ActiveBag[1].InstanceUid==A && G.ActiveBag[2].InstanceUid==C,
+                        TEXT("physical card swap preserves instances and order"));
+                }
+                break;
+            case 3:
+                Shot(Prefix+TEXT("Swapped"));
+                Send(2);
+                Expect(G.RunSpins==0 && G.SpinsLeft==4 && Modal.IsNone() && !LeverFocused() && G.Phase==Phase::Ready,TEXT("bezel inactive"));
+                break;
+            case 4: Press(EKeys::H);break;
+            case 5:
+                Send(3);
+                Expect(Modal=="help" && G.RunSpins==0 && G.SpinsLeft==4,TEXT("modal intercepts grip"));
+                Shot(Prefix+TEXT("Blocked"));
+                break;
+            case 6: Press(EKeys::Escape);break;
+            case 7:
+                Send(3);
+                Expect(G.Phase==Phase::Spinning && G.RunSpins==1 && G.SpinsLeft==3,TEXT("one pull, one debit"));
+                SessionNext=Clock+1.85f;break;
+            case 8:
+                Expect(G.Phase==Phase::Nudging && G.NudgesLeft==4,TEXT("stopped unlocked"));
+                Shot(Prefix+TEXT("Stopped"));break;
+            case 9:
+            {
+                const auto Before=G.ReelIndices;
+                Send(4);
+                Expect(G.NudgesLeft==3 && G.ReelIndices[1]!=Before[1] && G.RunSpins==1,TEXT("second reel nudge"));
+                break;
+            }
+            case 10:
+                Shot(Prefix+TEXT("Nudged"));break;
+            case 11:
+                Send(5);
+                Expect(G.ScoredSpinsThisRound==1 && G.RunSpins==1 && G.SpinsLeft==3 && G.Phase==Phase::Scoring,
+                    TEXT("collect without spinning"));
+                Shot(Prefix+TEXT("Collect"));
+                SessionNext=Clock+4.f;break;
+            }
+            const FString Row=FString::Printf(TEXT("%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n"),Pass,Step,
+                Pixels.X,Pixels.Y,int(bWorkshopView),int(G.Phase),int(G.SpinsLeft),int(G.RunSpins),int(G.NudgesLeft),
+                int(G.ScoredSpinsThisRound),int(SessionErrors));
+            FFileHelper::SaveStringToFile(Row,*(FPaths::ProjectSavedDir()/TEXT("GlassTrace.csv")),
+                FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
             return;
         }
         if(SessionMode=="ScoreProof" && FParse::Param(FCommandLine::Get(),TEXT("CabinetFilm")))
