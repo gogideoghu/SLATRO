@@ -748,9 +748,33 @@ void USlatroHUDWidget::TestSession()
     auto Click=[&](FName Name,int Index=0,bool HoverOnly=false)
     {
         const auto* Match=Hits.FindByPredicate([&](const auto& H){return H.Action==Name && H.Index==Index;});
+        if (!Match && (Name=="settings" || Name=="menu") && Modal.IsNone() && !G.bAtMenu)
+        {
+            // Wait for Slate to paint the menu before targeting the underlying command.
+            Match=Hits.FindByPredicate([](const auto& H){return H.Action=="optionsmenu";});
+            if (Match) PendingMenuTest=Name;
+        }
         if (!Match) {Expect(false,*FString(TEXT("missing ")).Append(Name.ToString())); return;}
         ClickAt(FVector2f(Match->Rect.GetCenter()),HoverOnly);
+        if (SessionMode=="ScoreProof" && PendingMenuTest=="settings" && SessionStep==13)
+            Shot(TEXT("CabinetMenu"));
     };
+    if (!PendingMenuTest.IsNone())
+    {
+        FName Target=PendingMenuTest;
+        PendingMenuTest=NAME_None;
+        Expect(Modal=="optionsmenu",TEXT("menu on top rail"));
+        if(Modal=="optionsmenu")
+        {
+            const auto Tool=[&](FName Action) {return Hits.ContainsByPredicate([&](const auto& H){return H.Action==Action;});};
+            Expect(Tool("settings") && Tool("menu") && Tool("stats") && Tool("help") && Tool("close") &&
+                !Tool("lever") && !Tool("settle"),TEXT("menu isolates the cabinet"));
+            Click(Target);
+            if (SessionMode=="ScoreProof" && Target=="settings" && SessionStep==13)
+                Shot(TEXT("CabinetOptions"));
+        }
+        return;
+    }
     auto Visit=[&](ESlatroMapNodeType Type)
     {
         for (int32 Seed=1;Seed<=200;++Seed)
@@ -1435,7 +1459,7 @@ void USlatroHUDWidget::TestSession()
             Probe("node"); Click("node"); Probe(); break;
         case 3:
             Expect(CanPull(),TEXT("ready"));
-            Probe("menu"); Probe(NAME_None,true);
+            Probe("optionsmenu"); Probe(NAME_None,true);
             for (FName Id:{"classic","cherry_pop","pair_boost","lemon_battery","diamond_cut"}) G.AddCard(Id);
             break;
         case 4: Probe("card"); Click("card"); break;
@@ -3267,7 +3291,9 @@ void USlatroHUDWidget::TestSession()
             case 27: Act("help");break;
             case 28: Shot(TEXT("BayHelp"));break;
             case 29: ResetSelection(); bEvents=false; G.MaxBagSlots=6; break;
-            case 30: Click("motion");break;
+            case 30: Click("settings");SessionStep=130;break;
+            case 130: Click("motion");break;
+            case 131: Click("done");SessionStep=31;break;
             case 31: Click("buy",0);break;
             case 32:
                 Expect(bReducedMotion && G.ActiveBag.Num()==6 && SeatedCartridge==G.ActiveBag.Last().InstanceUid && Page==1,TEXT("purchase on second page with reduced motion"));
@@ -3316,6 +3342,32 @@ void USlatroHUDWidget::TestSession()
                 Shot(FString(bTray?TEXT("BayTray"):TEXT("BayOffers"))+FString::Printf(TEXT("%02d"),Batch%Pages+1));break;
             }
             }
+            return;
+        }
+        if(SessionMode=="ScoreProof" && FParse::Param(FCommandLine::Get(),TEXT("CabinetFilm")))
+        {
+            // Capture only the isolated no-save test viewport at fixed simulation time.
+            int Frame=SessionStep++;
+            SessionNext=Clock;
+            if (Frame==0)
+            {
+                FApp::SetFixedDeltaTime(1./30.);
+                FApp::SetUseFixedTimeStep(true);
+                G.StartNewRun(); G.EnterNode(0);
+                G.Dice.Initialize(51); G.TargetScore=9500; G.Speed=1;
+                G.AddCard("classic"); G.AddCard("lemon_battery"); G.AddCard("pair_boost");
+                G.Notice.Reset();
+            }
+            if (Frame==39) Click("lever");
+            if (Frame==103) Click("up",1);
+            if (Frame==126) Click("down",1);
+            if (Frame==157) Click("settle");
+            if (Frame==318)
+            {
+                Expect(G.RunSpins==1 && G.NudgesLeft==2 && G.ScoredSpinsThisRound==1 && G.RoundScore>0,TEXT("film input and settlement"));
+                Finish();return;
+            }
+            if(Frame>=18) Shot(FString::Printf(TEXT("Film/Play%03d"),Frame-18));
             return;
         }
         if(SessionMode=="LeverProof")
@@ -3369,6 +3421,9 @@ void USlatroHUDWidget::TestSession()
             break;
         case 1:
             Expect(Available("lever") && !Available("settle") && !LeverFocused(),TEXT("ready lever only"));
+            Expect(Drum && Drum->ProjectionError()<.05f,TEXT("camera aligned to input drawing"));
+            Expect(Available("keywords") && Available("hands") && Available("reels") && Available("optionsmenu") &&
+                !Available("speed") && !Available("settings") && !Available("sound") && !Available("motion"),TEXT("four tools on rail"));
             Shot(TEXT("ScoreReady")); break;
         case 2:
         {
@@ -3456,7 +3511,11 @@ void USlatroHUDWidget::TestSession()
             // A known five-lemon jackpot must award exactly 240 x 12, once.
             for(auto& Strip:G.ReelStrips) for(auto& Cell:Strip) Cell.SymbolId="lemon";
             G.Speed=2.f;
-            Click("motion");
+            Click("settings"); SessionStep=126;break;
+        case 126: Click("motion");break;
+        case 127: Click("done");break;
+        case 128:
+            SessionStep=27;
             Click("lever");
             Expect(G.Phase==Phase::Spinning && G.RunSpins==1 && bReducedMotion,TEXT("mouse lever with reduced motion after resize"));
             SessionNext=Clock+1.f;break;

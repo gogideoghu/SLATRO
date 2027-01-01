@@ -24,6 +24,8 @@ public:
     UPROPERTY(VisibleAnywhere) TArray<TObjectPtr<UStaticMeshComponent>> Plates;
     UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Faces;
     UPROPERTY() TObjectPtr<USlatroGameSubsystem> Game;
+    void SetCabinet(float Pull, bool Compact, float SocketPitch, int32 Count, int32 Occupied, bool Payout, bool Reduced);
+    float ProjectionError() const;
     UFUNCTION(BlueprintCallable) void SpinReels(const TArray<int32>& Indices, float SpeedMultiplier);
     UFUNCTION(BlueprintCallable) bool NudgeReel(int32 Index, int32 Direction);
     UFUNCTION(BlueprintCallable) void PulseReelCell(int32 Index, FLinearColor PopColor);
@@ -32,10 +34,25 @@ public:
     UFUNCTION() void SyncFaces();
     UFUNCTION() void OnStep(FScoringStep Step);
 private:
+    void BuildCabinet();
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> CrankArm;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> PayoutKey;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Keys;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Gears;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Docks;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Inserts;
+    UPROPERTY() TObjectPtr<class UStaticMesh> KeyOn;
+    UPROPERTY() TObjectPtr<UStaticMesh> KeyOff;
+    UPROPERTY() TObjectPtr<UStaticMesh> PayoutOn;
+    UPROPERTY() TObjectPtr<UStaticMesh> PayoutOff;
+    float TravelFraction=-1;
+    bool bReduced=false;
     struct FMotion
     {
         float From=0, To=0, Angle=0, Elapsed=0, Length=0, Pulse=0;
         int32 PulsePlate=0;
+        int32 Coupling=INDEX_NONE;
+        float InitialRoll=0;
         bool bSpin=false;
     };
     FMotion Motion[5];

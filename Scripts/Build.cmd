@@ -28,6 +28,10 @@ call "%BUILD%" SLATROEditor Win64 Development "-Project=%PROJECT%" -WaitMutex -N
 if errorlevel 1 exit /b 1
 if /i "%~1"=="editor" exit /b 0
 if /i "%~1"=="open" goto open_editor
+if /i "%~1"=="cabinet3d" (
+    "%EDITOR%" "%PROJECT%" -run=SlatroBake -Cabinet3D -nullrhi -nosound -unattended -nop4 -NoLiveCoding -stdout
+    if errorlevel 1 exit /b 1
+)
 if /i "%~1"=="artwork" (
     "%EDITOR%" "%PROJECT%" -run=SlatroBake -Artwork -nullrhi -nosound -unattended -nop4 -NoLiveCoding -stdout
     if errorlevel 1 exit /b 1

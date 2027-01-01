@@ -151,7 +151,7 @@ public:
     void TestSession();
     int SessionStep=0;
     float SessionNext=2.f;
-    FName SessionMode;
+    FName SessionMode, PendingMenuTest;
     FGuid ProofDragSession;
     TOptional<FVector2f> ProofHover;
     int SessionErrors=0;

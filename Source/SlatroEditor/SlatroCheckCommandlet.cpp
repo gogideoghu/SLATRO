@@ -6,6 +6,10 @@
 #include "Kismet/GameplayStatics.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
+#include "Engine/StaticMesh.h"
+#include "SlatroCabinet.h"
+#include "StaticMeshAttributes.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "ImageUtils.h"
 #include "SlatroAudioFXSubsystem.h"
 #include "Sound/SoundWave.h"
@@ -28,6 +32,36 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
             UE_LOG(LogTemp,Error,TEXT("FAILED: %s"),*Name);
         }
     };
+    {
+        using namespace SlatroCabinet;
+        const double Radius=Apothem/FMath::Cos(PI/12.);
+        Test(DrumX>Radius+1.15 && DrumX+Radius+1.15<Depth,TEXT("drum clears rear cover and front return"));
+        Test(FMath::IsNearlyEqual(CellHeight*(1.+2.*FMath::Cos(PI/6.)),double(Aperture*Unit),.01),
+             TEXT("three projected rows fill aperture"));
+        for(float T:{0.f,.5f,1.f})
+        {
+            const auto Grip=Crank(T).RotateVector({0,0,Arm});
+            Test(Grip.X<0 && FMath::Abs(Grip.Z/Unit-(1.-2.*T)*Travel)<.001,TEXT("grip reaches mechanical stop"));
+        }
+        for(FString Name:{TEXT("Cove"),TEXT("Chassis"),TEXT("Handle"),TEXT("Dock"),TEXT("Cassette"),TEXT("Coupler"),
+                          TEXT("Nudge"),TEXT("Parked"),TEXT("Payout"),TEXT("Standby")})
+        {
+            auto* M=LoadObject<UStaticMesh>(nullptr,*(TEXT("/Game/SLATRO/Cabinet/SM_")+Name+TEXT(".SM_")+Name));
+            const auto* D=M?M->GetMeshDescription(0):nullptr;
+            Test(D && D->Triangles().Num()>0 && M->GetStaticMaterials().Num()==1 && M->GetMaterial(0) &&
+                 M->GetBodySetup() && !M->GetBodySetup()->AggGeom.GetElementCount(),TEXT("cabinet asset ")+Name);
+            if (!D) continue;
+            FStaticMeshConstAttributes Attr(*D);
+            const auto Normals=Attr.GetVertexInstanceNormals();
+            const auto UVs=Attr.GetVertexInstanceUVs();
+            bool Valid=UVs.GetNumChannels()>0;
+            for (const auto Id:D->VertexInstances().GetElementIDs())
+            {
+                if (!Valid || !Normals[Id].IsNormalized() || UVs.Get(Id,0).ContainsNaN()) {Valid=false;break;}
+            }
+            Test(Valid,TEXT("cabinet normals and UV ")+Name);
+        }
+    }
     G.StartNewRun(); G.EnterNode(0);
     {
         using namespace SlatroKeywords;

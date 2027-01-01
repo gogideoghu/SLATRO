@@ -16,6 +16,7 @@
 #include "TimerManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Misc/App.h"
 #if !UE_BUILD_SHIPPING
 #include "AudioDevice.h"
 #include "Input/HittestGrid.h"
@@ -301,6 +302,11 @@ void USlatroHUDWidget::NativeTick(const FGeometry& Geometry,float Delta)
 {
     Super::NativeTick(Geometry,Delta);
     if (!Game || !FX) return;
+    // Slate includes PNG write time in its delta. Match the isolated film's
+    // simulation clock so the crank and the drum advance together.
+    if (Game->bNoSave && SessionMode=="ScoreProof" && FApp::UseFixedTimeStep()
+        && FParse::Param(FCommandLine::Get(),TEXT("CabinetFilm")))
+        Delta=float(FApp::GetFixedDeltaTime());
     if (Modal=="keywords") UpdateSearchGeometry(Geometry.GetLocalSize());
     if (Drag.Active() && !DragValid(Geometry)) CancelCardPress();
     if (Drag.bMoving) AdvanceDrag(FPlatformTime::Seconds());
@@ -315,6 +321,25 @@ void USlatroHUDWidget::NativeTick(const FGeometry& Geometry,float Delta)
     const float Before=Clock;
     Clock+=Delta;
     ScorePops.Expire(Clock);
+    if (Drum && !Game->bAtMenu && !Game->IsService() && Game->Phase!=EPlay::MapSelect)
+    {
+        const float T=LeverPhase();
+        float Pull=FMath::SmoothStep(0.f,.34f,T)-FMath::SmoothStep(.51f,bReducedMotion?1.f:.85f,T);
+        const float Seat=FMath::SmoothStep(.85f,1.f,T);
+        Pull=bReducedMotion?.11f*Pull:Pull+.11f*Seat*(1.f-Seat);
+        FSlatroBayLayout Layout{bStash?Game->MaxStashSlots:Game->MaxBagSlots};
+        const int32 Start=FMath::Clamp(Page,0,Layout.Pages()-1)*5;
+        const int32 Count=FMath::Min(Layout.Capacity-Start,5);
+        int32 Mask=0;
+        for(int I=0;I<Count;I++)
+        {
+            const FSlatroCardSlot Address{TrayContainer(),Start+I};
+            if (Game->CardOrder(Address)!=INDEX_NONE && !(Drag.bMoving && Drag.From.Container==Address.Container && Drag.From.Index==Address.Index))
+                Mask|=1<<I;
+        }
+        Drum->SetCabinet(Pull,Game->Gears.Installed() || Game->Rule(ESlatroBossGimmick::Clutch),
+            Layout.Pitch(),Count,Mask,Game->CanSettle() && !Game->Busy() && !bSettings && Modal.IsNone() && !bSwapping,bReducedMotion);
+    }
     if (bFontProof)
     {
         // Same no-save visual check in the editor and the packaged game.
@@ -647,6 +672,7 @@ void USlatroHUDWidget::Act(FName Action,int32 Index)
         return;
     }
     if (Modal=="wild" && Action!="close") return;
+    if(Action=="optionsmenu") { ResetSelection(); Modal="optionsmenu"; FX->Play(Sfx::UIClick,.17f); return; }
     if(Action=="menu")
     {
         bSettings=false; ResetSelection();
@@ -880,7 +906,7 @@ void USlatroHUDWidget::MoveMouse(const FGeometry& Geo,const FPointerEvent& Event
     const float Scale=CabinetScale(Size);
     // Slate also refreshes stationary pointers when the layout changes.
     if (!Event.GetCursorDelta().IsNearlyZero() || Event.GetEffectingButton()==EKeys::LeftMouseButton) MapFocus=INDEX_NONE;
-    Mouse=(FVector2f(Geo.AbsoluteToLocal(Event.GetScreenSpacePosition()))-(Size-FVector2f(1920,1080)*Scale)*.5f)/FMath::Max(Scale,.001f);
+    Mouse=(FVector2f(Geo.AbsoluteToLocal(Event.GetScreenSpacePosition()))-(Size-FVector2f(1920,1080)*Scale)*.5f-FVector2f(FMath::Sin(Clock*175),FMath::Cos(Clock*122))*Shake)/FMath::Max(Scale,.001f);
 }
 void USlatroHUDWidget::NativeOnMouseLeave(const FPointerEvent& Event)
 {
@@ -1173,7 +1199,7 @@ void USlatroHUDWidget::CheckPlay()
         case 9:
             if(Game->NudgesLeft!=3) { UE_LOG(LogTemp,Error,TEXT("Hardware down nudge failed")); }
             Game->StartBlind(4);
-            Click("motion",0);
+            Act("motion");
             break;
         case 10: Press(EKeys::L); Press(EKeys::SpaceBar); break;
         case 11:
@@ -1188,10 +1214,10 @@ void USlatroHUDWidget::CheckPlay()
         switch(CheckIndex++)
         {
         case 0: Shot(TEXT("Layout")); break;
-        case 1: Click("motion",0); break;
+        case 1: Act("motion"); break;
         case 2:
-            if(!bReducedMotion) { UE_LOG(LogTemp,Error,TEXT("Reduce motion click failed")); }
-            Click("help",0); break;
+            if(!bReducedMotion) { UE_LOG(LogTemp,Error,TEXT("Reduced motion failed")); }
+            Act("help"); break;
         case 3: Shot(TEXT("LayoutHelp")); break;
         case 4: Click("close",0); Game->Phase=EPlay::HubShopAndEvents; Game->GenerateHubOffers(); Game->ChangePhase(EPlay::HubShopAndEvents); break;
         case 5: Shot(TEXT("LayoutShop")); break;
@@ -1283,7 +1309,7 @@ void USlatroHUDWidget::CheckPlay()
         { UE_LOG(LogTemp,Error,TEXT("Custom lemon click failed")); }
         Game->Notice.Reset(); Shot(TEXT("AfterEdit")); break;
     case 35: Click("close",0); break;
-    case 36: Click("stats",0); break;
+    case 36: Act("stats"); break;
     case 37: Shot(TEXT("Stats")); break;
     case 38: ResetSelection(); Game->StartBlind(1); Game->ReelIndices.Init(0,5); Game->ChangePhase(EPlay::Ready); Game->ChangePhase(EPlay::Nudging); Game->ShowPreview(); break;
     case 39: Shot(TEXT("LemonPair")); break;
