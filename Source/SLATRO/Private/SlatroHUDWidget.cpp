@@ -1,4 +1,5 @@
 #include "SlatroHUDWidget.h"
+#include "SlatroCabinet.h"
 #include "SlatroRunSaveGame.h"
 #include "SlatroAudioSubsystem.h"
 #include "SlatroAudioFXSubsystem.h"
@@ -323,22 +324,7 @@ void USlatroHUDWidget::NativeTick(const FGeometry& Geometry,float Delta)
     ScorePops.Expire(Clock);
     if (Drum && !Game->bAtMenu && !Game->IsService() && Game->Phase!=EPlay::MapSelect)
     {
-        const float T=LeverPhase();
-        float Pull=FMath::SmoothStep(0.f,.34f,T)-FMath::SmoothStep(.51f,bReducedMotion?1.f:.85f,T);
-        const float Seat=FMath::SmoothStep(.85f,1.f,T);
-        Pull=bReducedMotion?.11f*Pull:Pull+.11f*Seat*(1.f-Seat);
-        FSlatroBayLayout Layout{bStash?Game->MaxStashSlots:Game->MaxBagSlots};
-        const int32 Start=FMath::Clamp(Page,0,Layout.Pages()-1)*5;
-        const int32 Count=FMath::Min(Layout.Capacity-Start,5);
-        int32 Mask=0;
-        for(int I=0;I<Count;I++)
-        {
-            const FSlatroCardSlot Address{TrayContainer(),Start+I};
-            if (Game->CardOrder(Address)!=INDEX_NONE && !(Drag.bMoving && Drag.From.Container==Address.Container && Drag.From.Index==Address.Index))
-                Mask|=1<<I;
-        }
-        Drum->SetCabinet(Pull,Game->Gears.Installed() || Game->Rule(ESlatroBossGimmick::Clutch),
-            Layout.Pitch(),Count,Mask,Game->CanSettle() && !Game->Busy() && !bSettings && Modal.IsNone() && !bSwapping,bReducedMotion);
+        Drum->SetLever(SlatroCabinet::Stroke(LeverPhase(),bReducedMotion));
     }
     if (bFontProof)
     {

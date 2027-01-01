@@ -3401,6 +3401,8 @@ void USlatroHUDWidget::TestSession()
             if(Frame==8)
                 Expect(FMath::IsNearlyEqual(LeverPhase(),5.f/(30.f*LeverDuration),.003f),
                        TEXT("lever follows game time during capture"));
+            if (Frame>=2 && Frame<=47)
+                Expect(Drum && Drum->ProjectionError()<.05f,TEXT("3D roller and tip stay on the input track"));
             if(Frame>=2 && Frame<=(Mode==0?31:Mode==1?21:17))
                 Shot(FString::Printf(TEXT("Lever%d_%02d"),Mode,Frame-2));
             if(Frame==47)

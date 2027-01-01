@@ -132,7 +132,7 @@ struct FForm
     }
 
     // Axis through the base, along local Z. The grip and spindle rotate together.
-    void Turned(std::initializer_list<FVector2D> Profile,uint32 C)
+    void Turned(std::initializer_list<FVector2D> Profile,uint32 C,FRotator Axis=FRotator::ZeroRotator,FVector Center=FVector::ZeroVector)
     {
         Loop Last;
         for (FVector2D R:Profile)
@@ -141,7 +141,7 @@ struct FForm
             for (int I=0;I<16;I++)
             {
                 const float A=I*PI/8;
-                Next.Add({-R.X*FMath::Cos(A),R.X*FMath::Sin(A),R.Y});
+                Next.Add(Center+Axis.RotateVector({-R.X*FMath::Cos(A),R.X*FMath::Sin(A),R.Y}));
             }
             if (Last.IsEmpty()) Face(Next,C,.51);
             else
@@ -278,4 +278,41 @@ void BakeSlatroCabinet(UMaterial* Finish)
         Settle.Block({-1,0,.2},61.66,5.86,1.28,.49,Live?0xFFBA53:0x242431,.76);
         Settle.Bake(Live?"Payout":"Standby",Finish);
     }
+}
+
+void BakeSlatroLever(UMaterial* Finish)
+{
+    using namespace SlatroCabinet;
+    FForm Mount;
+    Mount.Block({3,0,0},8,38,.55,.08,0x101F2B);
+    Mount.Block({2.65,0,0},3.12,34.45,.5,.24,0x425464,.9);
+    Mount.Block({2.49,0,0},2.5,33.8,.2,.1,0x080F17,.78);
+    for (int S:{-1,1})
+    {
+        Mount.Block({2.03,0,S*16.65},4.08,.75,.7,.16,0x738C99);
+        for (int J=-4;J<=4;++J)
+            Mount.Block({2.62,S*2.72,J*3.06},J%2?.56:.89,.28,.5,.055,J?0x526674:0xFFCF64);
+    }
+    const FRotator Out(90,0,0);
+    Mount.Turned({{2.44,-2.5},{2.44,-1},{2.28,-.8}},0x263949,Out);
+    Mount.Turned({{2.06,-.84},{1.94,-.6},{1.65,-.44}},0xDEAB56,Out);
+    Mount.Turned({{1.57,-.49},{1.44,-.2},{1.24,.29}},0x496575,Out);
+    Mount.Bake("LeverMount",Finish);
+
+    FForm Rod;
+    Rod.Turned({{1.17,-.5},{1.32,.53},{1.11,1.85},{.86,2.3},{.86,20.8},{1.21,21.1},{1.21,Arm}},0xCCDCE3);
+    Rod.Turned({{1.18,1.46},{1.25,1.7},{1.12,2.12}},0xFFC453);
+    Rod.Bake("LeverShaft",Finish);
+
+    FForm Roller;
+    const FRotator Across(0,0,90);
+    Roller.Turned({{1.18,-3.39},{1.46,-3.2},{1.46,3.2},{1.18,3.39}},0xABBBC6,Across);
+    Roller.Turned({{1.59,-2.86},{1.96,-2.55},{1.96,2.55},{1.59,2.86}},0xFF4945,Across);
+    for (int J=-2;J<=2;++J)
+    {
+        Roller.Block({-1.97,J*.86,-.29},.22,1.68,.33,.06,0x9F242B);
+        Roller.Block({-1.98,J*.86-.18,-.29},.13,1.54,.35,.02,0xFF7761);
+    }
+    Roller.Block({-1.81,0,1.03},4.64,.26,.41,.08,0xFFB489);
+    Roller.Bake("LeverGrip",Finish);
 }

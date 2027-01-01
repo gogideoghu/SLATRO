@@ -44,7 +44,8 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
             Test(Grip.X<0 && FMath::Abs(Grip.Z/Unit-(1.-2.*T)*Travel)<.001,TEXT("grip reaches mechanical stop"));
         }
         for(FString Name:{TEXT("Cove"),TEXT("Chassis"),TEXT("Handle"),TEXT("Dock"),TEXT("Cassette"),TEXT("Coupler"),
-                          TEXT("Nudge"),TEXT("Parked"),TEXT("Payout"),TEXT("Standby")})
+                          TEXT("Nudge"),TEXT("Parked"),TEXT("Payout"),TEXT("Standby"),
+                          TEXT("LeverShaft"),TEXT("LeverMount"),TEXT("LeverGrip")})
         {
             auto* M=LoadObject<UStaticMesh>(nullptr,*(TEXT("/Game/SLATRO/Cabinet/SM_")+Name+TEXT(".SM_")+Name));
             const auto* D=M?M->GetMeshDescription(0):nullptr;
@@ -138,7 +139,28 @@ int32 USlatroCheckCommandlet::Main(const FString& Params)
             Tex.Value->Source.GetSizeY()==(Cabinet?1080:512),Tex.Key.ToString());
         const FString File=Cabinet?FString(TEXT("Cabinet.png")):TEXT("Textures/")+Tex.Key.ToString()+TEXT(".png");
         Test(ArtworkMatches(Tex.Value,File),TEXT("pixel match ")+Tex.Key.ToString());
+        // The HUD sizes the opaque drawing, not the padded texture. A valid
+        // 512px PNG can still be paired with stale bounds in DT_Jokers.
+        if (const FVector4* Bounds=G.CartridgeBounds.Find(Tex.Key))
+        {
+            FImage Image;
+            const bool Loaded=Tex.Value && Tex.Value->Source.GetMipImage(Image,0);
+            FIntRect Visible(512,512,0,0);
+            if (Loaded)
+                for (int32 Y=0; Y<Image.SizeY; ++Y)
+                    for (int32 X=0; X<Image.SizeX; ++X)
+                        if (Image.GetOnePixelLinear(X,Y).A>0.f)
+                        {
+                            Visible.Min.X=FMath::Min(X,Visible.Min.X);
+                            Visible.Min.Y=FMath::Min(Y,Visible.Min.Y);
+                            Visible.Max.X=FMath::Max(X+1,Visible.Max.X);
+                            Visible.Max.Y=FMath::Max(Y+1,Visible.Max.Y);
+                        }
+            Test(Loaded && *Bounds==FVector4(Visible.Min.X,Visible.Min.Y,Visible.Max.X,Visible.Max.Y),
+                 TEXT("cartridge silhouette ")+Tex.Key.ToString());
+        }
     }
+    Test(G.CartridgeBounds.Num()==146,TEXT("all cartridge silhouettes"));
     Test(G.Backgrounds.Num()==3,TEXT("three felt backgrounds"));
     for (const auto& BG:G.Backgrounds)
         Test(IsValid(BG) && BG->Source.GetSizeX()==1920 && BG->Source.GetSizeY()==1080,TEXT("1080p felt image"));

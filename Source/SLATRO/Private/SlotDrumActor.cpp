@@ -53,31 +53,14 @@ void ASlotDrumActor::BeginPlay()
     Super::BeginPlay();
     Game=GetGameInstance()->GetSubsystem<USlatroGameSubsystem>();
     if (!Game || Game->ReelStrips.Num()!=5) { SetActorTickEnabled(false); return; }
-    // The legacy level instance authored the old XY table rotated by 90 degrees.
-    // Give both spawned and serialized actors the same YZ construction frame.
-    SetActorRotation(FRotator::ZeroRotator);
-    BuildCabinet();
     Panel=NewObject<UTextureRenderTarget2D>(this);
-    Panel->ClearColor=FLinearColor(.006f,.005f,.009f,1);
-    Panel->InitCustomFormat(1920,1080,PF_FloatRGBA,true);
+    Panel->ClearColor=FLinearColor(.015f,.012f,.025f,1);
+    Panel->InitCustomFormat(1600,560,PF_FloatRGBA,true);
     Capture->TextureTarget=Panel;
     Capture->ShowOnlyActorComponents(this);
-    auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/SLATRO/Materials/M_DrumPaper.M_DrumPaper"));
+    BuildLever();
+    auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/SLATRO/Materials/M_ReelFace.M_ReelFace"));
     for (auto& P: Plates) Faces.Add(P->CreateDynamicMaterialInstance(0,Base));
-    // Take only accepted physical edges, never infer a connection from two
-    // coincident movements (for example a Magnet jump across a clutch).
-    Game->Machine.OnTrace.AddWeakLambda(this,[this](const FSlatroMachineEvent& E,ESlatroTrace Kind,const FSlatroEffectSource&)
-    {
-        if (Kind!=ESlatroTrace::Event) return;
-        if (E.Hook==ESlatroHook::NudgeUsed)
-            for(auto& M:Motion) M.Coupling=INDEX_NONE;
-        if (E.Hook==ESlatroHook::GearLinked && E.Cause==ESlatroCause::Gear && Gears.IsValidIndex(E.Link) &&
-            E.Reel>=0 && E.Reel<5)
-        {
-            Motion[E.Reel].Coupling=E.Link;
-            Motion[E.Reel].InitialRoll=Gears[E.Link]->GetRelativeRotation().Roll;
-        }
-    });
     Game->OnNudge.AddDynamic(this,&ASlotDrumActor::MoveReel);
     Game->OnPhaseChanged.AddDynamic(this,&ASlotDrumActor::NewPhase);
     Game->OnStateChanged.AddDynamic(this,&ASlotDrumActor::SyncFaces);
@@ -169,8 +152,8 @@ void ASlotDrumActor::PulseReelCell(int32 Index,FLinearColor PopColor)
     if (M.Pulse>0.f)
     {
         auto* Previous=Plates[Index*12+M.PulsePlate].Get();
-        Previous->SetRelativeLocation(FRotator(90+M.PulsePlate*30.,0,0).RotateVector(FVector(0,0,SlatroCabinet::Apothem)));
-        Previous->SetRelativeScale3D(SlatroCabinet::PlateScale());
+        Previous->SetRelativeLocation(FRotator(M.PulsePlate*30.,0,0).RotateVector(FVector(0,0,120)));
+        Previous->SetRelativeScale3D(FVector(.644,.981,1));
     }
     const int32 Row=Game && Game->Display.Reel==Index?Game->Display.Row:0;
     M.PulsePlate=(CenterPlate[Index]+Row+12)%12;
@@ -203,12 +186,9 @@ void ASlotDrumActor::Tick(float DeltaSeconds)
             const float Bounce=M.bSpin && T>.84f ? 3.6f*FMath::Sin((T-.84f)*PI/.16f) : 0;
             M.Angle=FMath::Lerp(M.From,M.To,Ease)-Bounce;
             Pivots[r]->SetRelativeRotation(FRotator(M.Angle,0,0));
-            if (!bReduced && !M.bSpin && M.Coupling!=INDEX_NONE)
-                Gears[M.Coupling]->SetRelativeRotation(FRotator(0,0,M.InitialRoll+M.From-M.Angle));
             if (T>=1)
             {
                 M.Length=0;
-                M.Coupling=INDEX_NONE;
                 if (M.bSpin) GetGameInstance()->GetSubsystem<USlatroAudioFXSubsystem>()->PlayReelStop(r);
             }
             bDirty=true;
@@ -219,8 +199,8 @@ void ASlotDrumActor::Tick(float DeltaSeconds)
             const float P=FMath::Sin(PI*M.Pulse);
             const int I=M.PulsePlate;
             auto* Plate=Plates[r*12+I].Get();
-            Plate->SetRelativeLocation(FRotator(90+I*30.,0,0).RotateVector(FVector(0,0,SlatroCabinet::Apothem+1.15*P)));
-            Plate->SetRelativeScale3D(SlatroCabinet::PlateScale()*(1+.05*P));
+            Plate->SetRelativeLocation(FRotator(I*30.,0,0).RotateVector(FVector(0,0,120+7*P)));
+            Plate->SetRelativeScale3D(FVector(.644,.981,1)*(1+.09*P));
             bDirty=true;
         }
     }
@@ -231,7 +211,11 @@ void ASlotDrumActor::Tick(float DeltaSeconds)
     {
         float Prev=WarmupSeconds;
         WarmupSeconds+=DeltaSeconds;
-        bDirty|=int32(WarmupSeconds*2)!=int32(Prev*2);
+        if (int32(WarmupSeconds*2)!=int32(Prev*2))
+        {
+            bDirty=true;
+            if (LeverPanel) Track->CaptureScene();
+        }
     }
 #endif
     if (bDirty && Panel)
@@ -242,126 +226,84 @@ void ASlotDrumActor::Tick(float DeltaSeconds)
 }
 
 
-void ASlotDrumActor::BuildCabinet()
+namespace
+{
+const FVector CrankOrigin(0,300,0);
+}
+
+void ASlotDrumActor::BuildLever()
 {
     using namespace SlatroCabinet;
-    Capture->SetRelativeLocationAndRotation(At(960,540,-200),FRotator::ZeroRotator);
-    Capture->OrthoWidth=Lens;
-#if WITH_EDITOR
-    if (FParse::Param(FCommandLine::Get(),TEXT("CabinetWide"))) Capture->OrthoWidth=190;
-    if (FParse::Param(FCommandLine::Get(),TEXT("CabinetTilt")))
+    // The drums already have their explicit show list. Give the crank a
+    // separate, narrow target so it can move without redrawing stationary reels.
+    Track=NewObject<USceneCaptureComponent2D>(this);
+    Track->SetupAttachment(RootComponent);
+    Track->SetRelativeLocation(CrankOrigin-FVector(150,0,0));
+    Track->ProjectionType=ECameraProjectionMode::Orthographic;
+    Track->OrthoWidth=TrackW*Unit;
+    Track->PrimitiveRenderMode=ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+    Track->CaptureSource=ESceneCaptureSource::SCS_SceneColorHDR;
+    Track->bCaptureEveryFrame=false;
+    Track->bCaptureOnMovement=false;
+    Track->ShowFlags.SetFog(false);
+    Track->ShowFlags.SetPostProcessing(false);
+    Track->ShowFlags.SetAtmosphere(false);
+    auto Part=[this](FString Id)
     {
-        const FRotator View(-6,0,0);
-        Capture->SetRelativeLocationAndRotation(At(960,540)-View.Vector()*200,View);
-    }
-#endif
-    auto Load=[](FString Id)
-    {
-        return LoadObject<UStaticMesh>(nullptr,*(TEXT("/Game/SLATRO/Cabinet/SM_")+Id+TEXT(".SM_")+Id));
-    };
-    auto Part=[&](UStaticMesh* Mesh,FVector P){
-        UStaticMeshComponent* C=NewObject<UStaticMeshComponent>(this);
+        auto* Mesh=LoadObject<UStaticMesh>(nullptr,*(TEXT("/Game/SLATRO/Cabinet/SM_")+Id+TEXT(".SM_")+Id));
+        if (!Mesh) return static_cast<UStaticMeshComponent*>(nullptr);
+        auto* C=NewObject<UStaticMeshComponent>(this);
         C->SetupAttachment(RootComponent);
         C->SetStaticMesh(Mesh);
         C->SetCastShadow(false);
         C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         C->SetGenerateOverlapEvents(false);
-        C->SetRelativeLocation(P);
+        C->SetRelativeLocation(CrankOrigin);
         C->RegisterComponent();
+        Track->ShowOnlyComponent(C);
         return C;
     };
-    Part(Load("Cove"),FVector::ZeroVector);
-    Part(Load("Chassis"),FVector::ZeroVector);
-    CrankArm=Part(Load("Handle"),At(Hub,CentreV,-1.6));
-    CrankArm->SetRelativeRotation(Crank(0));
-    PayoutOn=Load("Payout");
-    PayoutOff=Load("Standby");
-    PayoutKey=Part(PayoutOff,At(1493,972,-1.52));
-    KeyOn=Load("Nudge");
-    KeyOff=Load("Parked");
-    auto* Socket=Load("Dock");
-    auto* Tape=Load("Cassette");
-    auto* Wheel=Load("Coupler");
-    for(int R=0;R<5;R++)
-    {
-        Pivots[R]->SetRelativeLocation(At(Reel(R),CentreV,DrumX));
-        for(int I=0;I<12;I++)
-        {
-            FRotator Face(90+30*I,0,0);
-            auto* Plate=Plates[12*R+I].Get();
-            Plate->SetRelativeLocationAndRotation(Face.RotateVector(FVector(0,0,Apothem)),Face);
-            Plate->SetRelativeScale3D(PlateScale());
-        }
-        for (float Y:{KeyTop,KeyBottom}) Keys.Add(Part(KeyOff,At(Reel(R),Y,-.54)));
-        if (R<4) Gears.Add(Part(Wheel,At(Reel(R)+Pitch/2-37,KeyBottom,-.71)));
-        Docks.Add(Part(Socket,FVector::ZeroVector));
-        Inserts.Add(Part(Tape,FVector::ZeroVector));
-    }
-    SetCabinet(0,false,180,4,0,false,false);
-    UE_LOG(LogTemp,Display,TEXT("Cabinet: ortho %.1fcm tilt %.1f max control offset %.3f design pixels"),
-        Capture->OrthoWidth,Capture->GetRelativeRotation().Pitch,ProjectionError());
+    Shaft=Part("LeverShaft");
+    Handle=Part("LeverGrip");
+    if (!Part("LeverMount") || !Handle || !Shaft) return;
+    LeverPanel=NewObject<UTextureRenderTarget2D>(this);
+    LeverPanel->ClearColor=FLinearColor(.003f,.005f,.009f,1);
+    LeverPanel->InitCustomFormat(int32(2*TrackW),int32(2*TrackH),PF_FloatRGBA,true);
+    Track->TextureTarget=LeverPanel;
+    Track->RegisterComponent();
+    SetLever(0.f);
+}
+
+void ASlotDrumActor::SetLever(float Pull)
+{
+    using namespace SlatroCabinet;
+    if (!LeverPanel || Pull==LastPull) return;
+    LastPull=Pull;
+    const FRotator Swing=Crank(Pull);
+    Shaft->SetRelativeRotation(Swing);
+    // The roller turns freely on its cross pin. Keep the ridges facing the hand.
+    Handle->SetRelativeLocationAndRotation(CrankOrigin+Swing.RotateVector({0,0,Arm}),FRotator((Pull-.5)*18,0,0));
+    Track->CaptureScene();
 }
 
 float ASlotDrumActor::ProjectionError() const
 {
     using namespace SlatroCabinet;
-    double Max=0;
-    auto Check=[&](FVector P,double U,double V){
-        auto Q=Capture->GetRelativeTransform().InverseTransformPosition(P);
-        double S=1920./Capture->OrthoWidth;
-        Max=FMath::Max(Max,FVector2D(Q.Y*S+960-U,540-Q.Z*S-V).Size());
-    };
-    for(int I=0;I<5;I++)
+    if (!LeverPanel || !Handle || !Shaft || !Panel) return BIG_NUMBER;
+    const FVector Tip=Shaft->GetComponentTransform().TransformPosition({0,0,Arm});
+    auto Project=[](const USceneCaptureComponent2D* Cam,FVector World,float Width,float DrawHeight)
     {
-        Check(Pivots[I]->GetRelativeLocation(),Reel(I),CentreV);
-        Check(Keys[2*I]->GetRelativeLocation(),Reel(I),KeyTop);
-        Check(Keys[2*I+1]->GetRelativeLocation(),Reel(I),KeyBottom);
-    }
-    for(float T:{0.f,1.f})
-        Check(CrankArm->GetRelativeLocation()+Crank(T).RotateVector({0,0,Arm}),Hub,CentreV+Travel*(2*T-1));
-    Check(PayoutKey->GetRelativeLocation(),1493,972);
-    return Max;
-}
-
-void ASlotDrumActor::SetCabinet(float Pull,bool Compact,float SocketPitch,int32 Count,int32 Occupied,bool Payout,bool Reduced)
-{
-    using namespace SlatroCabinet;
-    if (!CrankArm) return;
-    bReduced=Reduced;
-    if (Pull!=TravelFraction)
+        const FVector P=Cam->GetComponentTransform().InverseTransformPosition(World);
+        const double Scale=double(Width)/Cam->OrthoWidth;
+        return FVector2D(P.Y*Scale,-P.Z*Scale*DrawHeight*Cam->TextureTarget->SizeX/(Width*Cam->TextureTarget->SizeY));
+    };
+    const FVector2D Expected(0,(2*LastPull-1)*Travel);
+    double Error=(Project(Track,Tip,TrackW,TrackH)-Expected).Size();
+    Error=FMath::Max(Error,(Project(Track,Handle->GetComponentLocation(),TrackW,TrackH)-Expected).Size());
+    for (int32 R=0;R<5;++R)
     {
-        TravelFraction=Pull;
-        CrankArm->SetRelativeRotation(Crank(Pull));
-        bDirty=true;
+        const auto Center=Project(Capture,Pivots[R]->GetComponentLocation(),1120,392);
+        Error=FMath::Max(Error,(Center-FVector2D((R-2)*224,0)).Size());
     }
-    auto Visible=[this](UStaticMeshComponent* C,bool On){
-        if(C->IsVisible()!=On) {C->SetVisibility(On); bDirty=true;}
-    };
-    auto Place=[this](UStaticMeshComponent* C,FVector P,double Width){
-        FVector S(1,Width,1);
-        if(C->GetRelativeLocation()!=P || C->GetRelativeScale3D()!=S)
-        {
-            C->SetRelativeLocation(P);
-            C->SetRelativeScale3D(S);
-            bDirty=true;
-        }
-    };
-    auto Replace=[this](UStaticMeshComponent* C,UStaticMesh* NewMesh){
-        if(C->GetStaticMesh()!=NewMesh) bDirty|=C->SetStaticMesh(NewMesh);
-    };
-    Replace(PayoutKey,Payout?PayoutOn.Get():PayoutOff.Get());
-    for(int R=0;R<5;R++)
-    {
-        bool Enabled=Game->CanNudge(R);
-        for (int I=0;I<2;I++)
-            Replace(Keys[2*R+I],Enabled?KeyOn.Get():KeyOff.Get());
-        Place(Keys[2*R+1],At(Reel(R),KeyBottom,-.54),Compact?.51:1.);
-        if (R<4) Visible(Gears[R],Compact && Game->Gears.Links[R].Kind!=ESlatroGear::None);
-        Visible(Docks[R],R<Count);
-        Visible(Inserts[R],R<Count && (Occupied&(1<<R)));
-        const double X=786+R*SocketPitch+(SocketPitch-14)*.5;
-        const double Scale=(SocketPitch-14)*Unit/12;
-        Place(Docks[R],At(X,232,-1.52),Scale);
-        Place(Inserts[R],At(X,232,-3.55),Scale);
-    }
+    return float(Error);
 }

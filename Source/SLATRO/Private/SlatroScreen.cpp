@@ -1,8 +1,8 @@
 #include "SlatroHUDWidget.h"
+#include "SlatroCabinet.h"
 #include "SlatroKeywords.h"
 #include "SlatroRunSaveGame.h"
 #include "SlotDrumActor.h"
-#include "SlatroCabinet.h"
 #include "SlatroAudioFXSubsystem.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Engine/Texture2D.h"
@@ -21,9 +21,9 @@ constexpr uint32 Ink=0x080F17, Slate=0x24313D, Well=0x111D28, Steel=0x425464, Pe
     Gold=0xFFBD52, Blue=0x63CFF9, Red=0xFF705C, Mint=0x69E7CB, Violet=0xCEB0FF, Snow=0xFFFFFF,
     Edge=0x647887, Deck=0x192631, Brass=0xAC7335;
 // Preserve the drum render target's aspect ratio. Art, controls and FX use the same centres.
-constexpr float ReelLeft=SlatroCabinet::Left, Pitch=SlatroCabinet::Pitch, ReelWidth=Pitch*5, ReelHeight=SlatroCabinet::Aperture;
-constexpr float AxisY=SlatroCabinet::CentreV, ReelTop=AxisY-ReelHeight*.5f;
-constexpr float LineTop=AxisY-SlatroCabinet::CellHeight/(2*SlatroCabinet::Unit), LineBottom=2*AxisY-LineTop;
+constexpr float ReelLeft=584, Pitch=224, ReelWidth=Pitch*5, ReelHeight=ReelWidth*437/1260;
+constexpr float AxisY=634, ReelTop=AxisY-ReelHeight*.5f;
+constexpr float LineTop=ReelTop+ReelHeight*(133.f/437), LineBottom=ReelTop+ReelHeight*(298.f/437);
 constexpr float ReelCenter(int i) { return ReelLeft+Pitch*(i+.5f); }
 
 FLinearColor RGB(uint32 C,float A=1)
@@ -146,44 +146,20 @@ struct FTable
         Brush.DrawAs=ESlateBrushDrawType::Image;
         FSlateDrawElement::MakeBox(Out,Z++,Place(x,y,w,h),&Brush,Opaque?ESlateDrawEffect::IgnoreTextureAlpha:ESlateDrawEffect::None,FLinearColor(1,1,1,Opacity));
     }
-    // Fixed artwork lives in the same 1920 x 1080 space as the mechanical parts.
-    // Only sample the assembly visible on this screen. No widget or input layer.
-    void Finish(float x,float y,float w,float h,float Alpha=1.f,bool Keycap=false)
-    {
-        FSlateBrush Brush;
-        Brush.SetResourceObject(G.Textures.FindRef("T_Cabinet"));
-        Brush.DrawAs=ESlateBrushDrawType::Image;
-        Brush.SetUVRegion(Keycap?
-            FBox2f(FVector2f(603.f/1920,1055.f/1080),FVector2f(797.f/1920,1078.f/1080)):
-            FBox2f(FVector2f(x/1920,y/1080),FVector2f((x+w)/1920,(y+h)/1080)));
-        FSlateDrawElement::MakeBox(Out,Z++,Place(x,y,w,h),&Brush,ESlateDrawEffect::None,FLinearColor(1,1,1,Alpha));
-    }
-    // Row-major tiles share one UI texture. Each motif has its own transparent gutter.
-    enum EPanelTile : int32
-    {
-        GearFirst=0, UpgradeFirst=8, WildTile=14, NodeFirst=15,
-        OilTile=21, EngineTile, PassTile, TierFirst=24, PowerTile=28,
-        HeatTile, NudgeTile, StashTile, SettingsTile, GuideTile, TicketTile, HandleTile
-    };
-    void Tile(int32 Index,float x,float y,float Size,float Opacity=1.f)
-    {
-        if (!G.PanelAtlas || Index<0 || Index>=36) return;
-        FSlateBrush Brush;
-        Brush.SetResourceObject(G.PanelAtlas);
-        Brush.DrawAs=ESlateBrushDrawType::Image;
-        const FVector2f P(Index%6,Index/6);
-        Brush.SetUVRegion(FBox2f(P/6.f,(P+FVector2f(1.f,1.f))/6.f));
-        FSlateDrawElement::MakeBox(Out,Z++,Place(x,y,Size,Size),&Brush,
-            ESlateDrawEffect::None,FLinearColor(1,1,1,Opacity));
-    }
-    void UpgradeIcon(FName Id,float x,float y,float Size)
-    {
-        static const FName Names[]={"foil","mult","glass","gold","poly","holo"};
-        for (int32 I=0;I<UE_ARRAY_COUNT(Names);++I)
-            if (Id==Names[I]) { Tile(UpgradeFirst+I,x,y,Size); return; }
-    }
     void Icon(FName Id,float x,float y,float size,float maxWidth=0)
     {
+        if (Id=="T_Ticket_golden_lever")
+        {
+            // The boost ticket is a miniature of the installed pull handle.
+            const float cx=x+size*.5f, s=size/128.f;
+            Box(cx-36*s,y+87*s,72*s,22*s,Ink,6*s);
+            Box(cx-30*s,y+92*s,60*s,11*s,Brass,3*s);
+            Box(cx-14*s,y+39*s,28*s,59*s,Ink,5*s);
+            Box(cx-8*s,y+44*s,16*s,49*s,Gold,3*s);
+            Box(cx-6*s,y+44*s,5*s,49*s,Pearl,2*s);
+            Grip(cx,y+41*s,s,true,true);
+            return;
+        }
         // Align the visible silhouette, not the transparent 512px canvas. Draw the whole
         // texture at its native aspect ratio. Wider emblems may use the horizontal gutter.
         if (const FVector4* B=G.CartridgeBounds.Find(Id))
@@ -414,18 +390,7 @@ struct FTable
         Box(x-4,y-4,w+8,h+14,Ink,r+4);
         Box(x,y,w,h,edge,r);
         Box(x+3,y+4,w-6,h-7,c,r-2);
-        Box(x+14,y+3,w-28,2,Snow,1,.27f);
-        if (w>=350 && h>=120)
-        {
-            // Satin edges catch light at the two milled shoulders.
-            Box(x+4,y+16,2,h-32,Snow,1,.14f);
-            Box(x+w-7,y+16,3,h-32,Ink,1,.46f);
-            for (float X:{x+24,x+w-91})
-            {
-                Box(X,y+1,67,3,Pearl,1,.26f);
-                Box(X+14,y+1,19,2,Snow,1,.42f);
-            }
-        }
+        Box(x+14,y+3,w-28,2,Snow,1,.24f);
         Box(x+10,y+h-7,w-20,4,Ink,2,.52f);
         Shade(x+5,y+8,w-10,FMath::Min(70.f,h*.48f),.14f);
     }
@@ -458,8 +423,7 @@ struct FTable
     {
         const bool Enabled=!Id.IsNone();
         const bool Hot=Hit(Id,i,x,y,w,h+5);
-        const bool Held=Hot && FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton);
-        const float Rise=Hot && !U.bReducedMotion?(Held?-3.f:2.f):0.f;
+        const float Rise=Hot && !U.bReducedMotion?2.f:0.f;
         const float R=h>55?9.f:7.f;
         Box(x-3,y-3,w+6,h+10,Ink,R+3);
         if(!Enabled)
@@ -473,8 +437,7 @@ struct FTable
             Box(x,y+5,w,h,c,R);
             Box(x,y+5,w,h,Ink,R,.52f);
             Box(x,y-Rise,w,h,c,R);
-            Box(x+4,y+1-Rise,w-8,3,Snow,1.5f,.34f);
-            Finish(x+3,y+2-Rise,w-6,h-4,Held?.4f:.83f,true);
+            Box(x+4,y+1-Rise,w-8,3,Snow,1.5f,.29f);
             Shade(x+4,y+h*.58f-Rise,w-8,h*.42f,.13f,true);
             if (Hot)
             {
@@ -489,13 +452,7 @@ struct FTable
             Text(Label,x+7,y-Rise,w-46,h,FMath::Max(Size,20.f),fg,ETypeFace::Bold);
             Chevron(x+w-48,y+h*.5f-Rise,1,0,fg,13,6);
         }
-        else
-        {
-            const int32 Badge=Id=="keywords"?GuideTile:Id=="settings"?SettingsTile:Id=="stash"?StashTile:INDEX_NONE;
-            const float Offset=Badge==GuideTile?26.f:Badge!=INDEX_NONE?FMath::Min(h*.63f,42.f):0.f;
-            if (Offset) Tile(Badge,x+8,y+(h-Offset)*.5f-Rise,Offset);
-            Text(Label,x+7+Offset,y-Rise,w-14-Offset,h,FMath::Max(Size,20.f),Enabled?fg:Muted,ETypeFace::Bold);
-        }
+        else Text(Label,x+7,y-Rise,w-14,h,FMath::Max(Size,20.f),Enabled?fg:Muted,ETypeFace::Bold);
     }
     void Bolt(float x,float y)
     {
@@ -513,7 +470,7 @@ struct FTable
         // Slate's square stroke ends otherwise leave a notch at the joint.
         Box(Tip.X-stroke*.5f,Tip.Y-stroke*.5f,stroke,stroke,c,stroke*.45f);
     }
-
+    void Grip(float x,float y,float s,bool Lit,bool Gilded=false);
     void Lever(bool Available);
     void NudgeKey(int r,bool Up,bool Enabled);
     void WildPicker();
@@ -522,7 +479,7 @@ struct FTable
     void FacilityPanel();
     void DrivePanel();
     void GearRail();
-    void Cog(float X,float Y,float Size,uint32 Color,ESlatroGear Kind=ESlatroGear::None);
+    void Cog(float X,float Y,float Size,uint32 Color);
     void Meter(double Score)
     {
         if (Score>=1.e7 || Score<0) {Text(ShortScore(Score),94,338,361,79,44,Mint,ETypeFace::Bold,1);return;}
@@ -541,16 +498,13 @@ struct FTable
             auto Segment=[&](int b,float x,float y,float w,float h)
             {
                 const bool Lit=(Mask&(1<<b))!=0;
-                const float EdgeLight=Lit?1.2f:0.f;
-                Box(X+(x-EdgeLight)*S,Y+(y-EdgeLight)*S,(w+2*EdgeLight)*S,(h+2*EdgeLight)*S,
-                    Lit?0x7CF0D0:0x213840,1*S,Lit?1.f:.24f);
+                Box(X+x*S,Y+y*S,w*S,h*S,Lit?0x90FFDC:0x213840,1*S,Lit?1.f:.29f);
             };
             Segment(0,5,0,29,7); Segment(1,32,5,7,26); Segment(2,32,35,7,26);
             Segment(3,5,59,29,7); Segment(4,0,35,7,26); Segment(5,0,5,7,26);
             Segment(6,5,29.5f,29,7);
         }
     }
-    bool Physical() const { return U.Drum && U.Drum->Panel && !G.IsService() && G.Phase!=Phase::MapSelect && G.Phase!=Phase::Reward && !G.bAtMenu; }
     void Header();
     void Particle(float x,float y,float size,uint32 tint,float opacity)
     {
@@ -630,25 +584,51 @@ struct FTable
 
 void FTable::Header()
 {
-    if (Physical()) Image(U.Drum->Panel,0,0,1920,1080,true);
-    else
+    // Stamped nameplate and the service controls share the cabinet's top rail.
+    Box(25,15,1869,1040,Ink,32,.42f);
+    Box(30,14,1859,1030,Ink,30);
+    Box(34,16,1851,1018,Edge,25);
+    Box(38,22,1843,1007,Deck,22);
+    Wash(51,27,1818,88,0x293C4B,0x182733);
+    Box(45,114,1828,7,Ink,3);
+    Box(46,122,1826,2,Steel);
+    Bolt(61,70); Bolt(1858,70);
+    for(int j=0;j<3;++j) Bar(88+21*j,48,15,45,15,j==0?Red:j==1?Gold:Mint);
+    Text("SLATRO",174,25,271,96,46,Ink,ETypeFace::Logo,-1);
+    Text("SLATRO",174,21,271,96,46,Pearl,ETypeFace::Logo,-1);
+    // Secondary controls recede behind the active playfield.
+    constexpr uint32 Key=0x304453;
+    Btn("keywords",0,TEXT("도감 K"),455,42,330,54,0x244859,0x98E7F3,21);
+    Btn("hands",0,TEXT("족보표"),800,42,330,54,Key,Pearl,21);
+    Btn("reels",0,TEXT("릴 구성"),1145,42,330,54,Key,Pearl,21);
+    Btn("optionsmenu",0,TEXT("메뉴"),1490,42,330,54,Slate,Pearl,21);
+    // Connector rails are visible between subassemblies.
+    for(int i=0;i<5;++i)
     {
-        Box(30,18,1858,1027,Ink,28);
-        Box(35,23,1848,1017,Deck,24);
-        Wash(51,30,1820,89,0x343642,0x222632);
+        float x=ReelCenter(i);
+        const bool Live=G.BayOrder(i+FMath::Clamp(U.Page,0,(G.MaxBagSlots-1)/5)*5)!=INDEX_NONE;
+        const float Current=U.bReducedMotion?.5f:FMath::Frac(U.Clock*1.4f+i*.19f);
+        Box(x-41,320,82,43,Ink,4);
+        for(int j:{-1,1})
+        {
+            Box(x+27*j-6,322,12,38,Steel,2);
+            Box(x+27*j-4,322,3,38,Edge,1);
+        }
+        Box(x-14,321,8,38,Live?Brass:Steel,1);
+        Box(x+3,321,11,38,Live?0x19796E:Steel,1);
+        if(Live)
+        {
+            Box(x-14,334,8,12,Gold,2);
+            Box(x-2,333,21,17,Mint,6,.16f);
+            Box(x+4,331+Current*12,9,7,Mint,2);
+        }
     }
-    Text("SLATRO",76,33,354,80,43,0xEAD9BD,ETypeFace::Logo);
-    Box(127,105,247,4,Gold,2);
-    const FName Ids[]={"keywords","hands","reels","optionsmenu"};
-    const TCHAR* Labels[]={TEXT("도감 K"),TEXT("족보표"),TEXT("릴 구성"),TEXT("메뉴")};
-    for(int I=0;I<4;I++)
+    Box(506,142,22,868,Ink,9);
+    for(int i=0;i<5;i++)
     {
-        const float PitchX=Physical()?320.f:358.f;
-        const float X=440+I*PitchX;
-        Box(X,51,2,47,0x767078);
-        const bool Hot=Hit(Ids[I],0,X+9,38,PitchX-19,73);
-        if(Hot) { Box(X+15,42,PitchX-30,65,0x464452,7); Box(X+62,104,PitchX-124,3,Gold); }
-        Text(Labels[I],X+8,38,PitchX-16,71,27,Hot?Gold:0xD2C6B9,ETypeFace::Bold);
+        Box(510,162+i*169,14,142,Steel,6);
+        Box(513,166+i*169,4,134,Edge,2);
+        Bolt(517,317+i*169);
     }
 }
 
@@ -669,7 +649,7 @@ void FTable::Score()
 {
     const bool Boss=G.Boss!=ESlatroBossGimmick::None;
     const uint32 Accent=Boss?Red:(G.Ante>3?Violet:Gold);
-    if (!Physical()) Panel(55,141,439,874,0x1B2A36);
+    Panel(55,141,439,874,0x1B2A36);
     Box(71,157,407,122,Ink,12);
     Box(75,161,399,114,Boss?0x42232B:0x293B48,9);
     Box(75,161,99,114,Accent,8);
@@ -700,7 +680,7 @@ void FTable::Score()
     for(int i=0;i<3;i++) Box(192+90*i,255,84,7,Accent,2,i<=G.BlindIndex%3?1.f:.18f);
     ScoreGlow();
     Box(72,290,405,221,Ink,10);
-    Box(76,294,397,213,0x08141F,7);
+    Box(76,294,397,213,0x0B1923,7);
     // Do not display 100% before the goal is reached.
     const bool Reached=G.RoundScore>=G.TargetScore;
     const double Percent=Reached?1.:FMath::Min(.99,double(G.RoundScore)/G.TargetScore);
@@ -761,10 +741,7 @@ void FTable::Score()
         const uint32 Color=Colors[k];
         Box(X,707,129,102,Ink,8);
         Box(X+3,710,123,96,Well,6);
-        if (k==0) Tile(HandleTile,X+20,711,31);
-        if (k==1) Tile(NudgeTile,X+20,711,31);
-        if (k==2) Icon("T_UI_chip",X+20,711,31);
-        Text(Labels[k],X+45,708,64,37,19,Muted,ETypeFace::Bold);
+        Text(Labels[k],X+4,708,121,37,19,Muted,ETypeFace::Bold);
         Text(k==2?Dollars(G.Gold):N(k?G.NudgesLeft:G.SpinsLeft),X+5,738,119,62,35,Color,ETypeFace::Bold);
         Box(X+14,799,101,4,Color,2,.65f);
     }
@@ -778,9 +755,8 @@ void FTable::Score()
             const float X=88+i*192;
             const uint32 Color=i?Gold:Blue;
             const int64 Gain=i?E.Heated:E.Produced,Cost=i?E.Cooled:E.Spent;
-            Tile(i?HeatTile:PowerTile,X-3,836,32);
-            Text(i?TEXT("열"):TEXT("전력"),X+32,831,45,42,19,Color,ETypeFace::Bold,-1);
-            Text(ShortScore(i?E.Heat:E.Power),X+78,827,100,49,28,Pearl,ETypeFace::Bold,1);
+            Text(i?TEXT("열"):TEXT("전력"),X+2,831,57,42,20,Color,ETypeFace::Bold,-1);
+            Text(ShortScore(i?E.Heat:E.Power),X+62,827,116,49,28,Pearl,ETypeFace::Bold,1);
             Box(X,876,178,3+4*Pulse,Color,1,.3f+.7f*Pulse);
             const FString Inflow=TEXT("+")+ShortScore(Gain), Outflow=TEXT("-")+ShortScore(Cost);
             if (Inflow.Len()>5 || Outflow.Len()>5)
@@ -880,25 +856,12 @@ FString FTable::AbilityText(const FJokerAbilityInstance& A) const
 
 void FTable::Housing(float x,float y,float w,float h,ESlatroRarity Tier,bool Power,bool Fused,bool Cursed)
 {
-    // Contact shadow, black lower shell and the rolled lip of the alloy case.
-    Box(x+1,y+5,w+6,h+6,0x02060C,10,.56f);
     Box(x-3,y-3,w+6,h+10,Ink,10);
     const uint32 Alloy=AlloyFor(Tier);
     Box(x,y,w,h,Alloy,8);
     Box(x+3,y+4,w-6,h-7,Steel,6);
     Box(x+5,y+5,w-10,h-10,Deck,5);
     Box(x+10,y+1,w-20,2,Pearl,1,.5f);
-    Finish(x+6,y+6,w-12,h-12,.65f,true);
-    Box(x+12,y+h-5,w-24,3,Ink,1,.66f);
-    // Side rails are separate from the fusion traces and the contact count.
-    for (float X:{x+7,x+w-12})
-    {
-        Box(X,y+24,5,h-48,Alloy,1,.52f);
-        Box(X,y+27,3,22,Snow,1,.38f);
-        Box(X,y+56,4,3,Pearl,1,.58f);
-        Box(X,y+h-45,5,15,Ink,1,.66f);
-    }
-    if (w>=124) Tile(TierFirst+int32(Tier),x+w*.5f-11,y+1,22);
     if(Fused)
     {
         // Parallel traces remain distinct even on a cursed module.
@@ -951,16 +914,8 @@ void FTable::Card(const FJokerCardInstance& J,float x,float y,float w,int Idx,bo
     if(Active || Pulse || Hot || T<1.f)
         Box(x-6,y-6,w+12,160,Active?Gold:T<1.f?Mint:Pearl,11);
     const bool InBay=bFloating && U.Drag.bMoving?U.Drag.From.Container==ESlatroCardContainer::Equipped:!U.bStash;
-    if (!Physical() || bFloating || Hot || Active || Pulse || T<1.f)
-        Housing(x,y,w,144,Data.Tier(),InBay,J.IsFused(),J.bIsCursed);
-    else
-    {
-        Box(x+9,y+5,w-18,133,0x252632,6);
-        Box(x+65,y+10,w-83,5,J.bIsCursed?Red:Alloy,1);
-        if (J.IsFused()) Box(x+65,y+17,w-83,3,Mint);
-    }
-    Box(x+11,y+21,w-22,76,Ink,6);
-    Box(x+13,y+23,w-26,72,0xAD906B,5);
+    Housing(x,y,w,144,Data.Tier(),InBay,J.IsFused(),J.bIsCursed);
+    Box(x+13,y+23,w-26,72,0xC4BA9F,5);
     Box(x+13,y+23,w-26,69,Pearl,5);
     const int32 Count=J.Abilities.Num();
     if(Count==1) Icon(*Data.TextureName,x+(w-63)*.5f,y+26,63,FMath::Min(w-32.f,88.f));
@@ -991,13 +946,8 @@ void FTable::Card(const FJokerCardInstance& J,float x,float y,float w,int Idx,bo
         Text(TEXT("작동 정지"),x+10,y+42,w-20,44,18,Red,ETypeFace::Bold);
         Rim(x+4,y+4,w-8,134,Red,3);
     }
-    Box(x+w*.5f-33,y+133,66,10,Ink,2);
     for(int Pin=0;Pin<6;Pin++)
-    {
-        const float X=x+w*.5f-28+10*Pin;
-        Box(X,y+134,6,8,T<1.f?Mint:Brass,1);
-        Box(X,y+135,6,3,T<1.f?Pearl:Gold,1,.85f);
-    }
+        Box(x+w*.5f-28+10*Pin,y+134,6,8,T<1.f?Mint:Brass,1);
 }
 
 void FTable::FloatingCards()
@@ -1066,20 +1016,18 @@ void FTable::FloatingCards()
 
 void FTable::Tray(bool Service)
 {
-    if (!Physical())
-    {
-        Panel(540,141,1324,184);
-        Inset(551,151,219,158);
-    }
+    Panel(540,141,1324,184);
+    Inset(551,151,219,158);
+    Bolt(555,232); Bolt(764,232);
     const auto& List=U.bStash?G.StorageStash:G.ActiveBag;
     int Capacity=U.bStash?G.MaxStashSlots:G.MaxBagSlots;
     const FSlatroBayLayout Layout{Capacity};
     const int Pages=Layout.Pages();
     const int Page=FMath::Min(U.Page,Pages-1);
     const int Count=FMath::Min(Capacity-Page*5,5);
-    const uint32 Label=U.bStash?Pearl:Physical()?Mint:Ink;
+    const uint32 Label=U.bStash?Pearl:Ink;
     Area("hud_stash",557,235,206,69);
-    Btn("bag",0,TEXT(""),558,161,204,72,U.bStash?Steel:Physical()?0x19373B:Mint,Label,18);
+    Btn("bag",0,TEXT(""),558,161,204,72,U.bStash?Steel:Mint,Label,18);
     Text(TEXT("장착 카트리지"),562,162,196,35,21,Label,ETypeFace::Bold);
     Text(FString::Printf(TEXT("%d/%d"),G.ActiveBag.Num(),G.MaxBagSlots),565,195,85,32,18,Label,ETypeFace::Bold);
     Box(654,202,98,17,Ink,4);
@@ -1113,29 +1061,25 @@ void FTable::Tray(bool Service)
             const auto& Item=List[Order];
             if (U.GlideProgress()<1.f && (U.Glide.Card==Item.InstanceUid || U.Glide.Other==Item.InstanceUid))
             {
-                if (!Physical()) Inset(x,159,W-14,145);
+                Inset(x,159,W-14,145);
                 Hit("card",Order,x,161,W-14,143);
             }
             else Card(Item,x,161,W-14,Order);
         }
         else
         {
-            if (!Physical()) Inset(x,159,W-14,145);
+            Inset(x,159,W-14,145);
             // Empty sockets stay quiet until they become valid drop targets.
             const float M=x+(W-14)*.5f;
             const bool Moving=U.Drag.bMoving;
             const uint32 Tint=Source?Gold:Target?Mint:Moving?Muted:0x8397A7;
-            if (!Physical())
-            {
-                Box(M-34,162,68,17,Ink,2);
-                for(int n=0;n<6;n++) Box(M-27+n*10,165,5,9,0x957548,1);
-                Shade(x+9,180,W-32,27,.48f);
-            }
+            for(int n=0;n<6;n++) Box(M-27+n*10,165,5,9,0x786444,1);
+            Box(x+10,190,4,83,0x304150,1); Box(x+W-28,190,4,83,0x304150,1);
             Text(FString::Printf(TEXT("%02d"),I+1),x+7,Moving?182:200,W-28,54,29,Tint,ETypeFace::Bold);
             if (Moving)
                 Text(Source?TEXT("이동 중"):U.bStash?TEXT("보관"):U.Drag.From.Container==ESlatroCardContainer::Equipped?
                     TEXT("이동"):TEXT("장착"),x+7,237,W-28,37,18,Tint,ETypeFace::Bold);
-            if (Moving) Box(M-27,284,54,5,Tint,2);
+            Box(M-27,284,54,5,Moving?Tint:Steel,2);
         }
         if (U.Drag.bMoving)
         {
@@ -1205,41 +1149,124 @@ void FTable::Tray(bool Service)
         }
         else
         {
-            Tile(TicketTile,x+38,178,65,.67f);
+            Box(x+44,200,53,33,0x968569,4);
+            Box(x+39,210,11,12,Well,6); Box(x+91,210,11,12,Well,6);
+            for (int j=0;j<3;j++) Box(x+77,205+j*8,3,5,Well);
             Text(TEXT("티켓"),x+4,244,133,36,16,0xCEB88B);
         }
     }
 }
 
-void FTable::Lever(bool Available)
+void FTable::Grip(float x,float y,float s,bool Lit,bool Gilded)
 {
-    const float X=SlatroCabinet::Hub;
-    const bool Focus=Available && U.LeverFocused();
-    const bool Hot=Available && Hit("lever",0,X-51,358,102,550);
-    if (!Available) return;
-    const uint32 Signal=Focus?Mint:Hot?Pearl:Gold;
-    Text(TEXT("스핀"),X-51,363,102,48,24,Signal,ETypeFace::Bold);
-    Text(Focus?TEXT("SPACE"):TEXT("레버 L"),X-53,852,106,47,19,Signal,ETypeFace::Bold);
-    Chevron(X,Hot?796:788,0,1,Signal,18,7);
-    if (Focus || Hot) Rim(X-48,409,96,139,Signal,3);
+    // Steel ferrules, enamel cap, and recessed grip flutes.
+    auto Part=[&](float dx,float dy,float w,float h,uint32 c,float r)
+    {
+        Box(x+dx*s,y+dy*s,w*s,h*s,c,r*s);
+    };
+    Part(-47,-20,94,46,Ink,10);
+    Part(-43,-16,86,35,Edge,6);
+    Part(-42,-13,84,15,Muted,4);
+    Part(-36,-24,72,50,Ink,10);
+    Part(-32,-20,64,42,Gilded?Brass:0x8F3039,7);
+    Part(-32,-20,64,34,Gilded?Gold:Lit?Red:0xBB514C,7);
+    Part(-28,-17,56,4,Gilded?Pearl:Lit?0xFFD09E:0xE89376,2);
+    for(int j=-1;j<=1;++j)
+    {
+        Part(j*12-2,-8,5,18,Gilded?Brass:0x9E3939,2);
+        Part(j*12-2,10,5,2,Gilded?Pearl:0xFF9577,1);
+    }
 }
 
-void FTable::NudgeKey(int R,bool Up,bool Enabled)
+void FTable::Lever(bool Available)
 {
-    const float X=ReelCenter(R), Y=Up?SlatroCabinet::KeyTop:SlatroCabinet::KeyBottom;
-    const bool Compact=!Up && (G.Gears.Installed() || G.Rule(ESlatroBossGimmick::Clutch));
-    const float W=Compact?90:176;
-    const bool Hot=Hit(Enabled?(Up?FName("up"):FName("down")):NAME_None,R,X-W/2,Y-29,W,58);
-    const bool Selected=Enabled && U.KeyboardReel==R;
-    if(Hot || Selected) Box(X-W*.43f,Y-21,W*.86f,36,Hot?Gold:Mint,5);
-    if(G.LockedForNudge(R)) Text(TEXT("잠금"),X-40,Y-24,80,42,18,Gold,ETypeFace::Bold);
-    else Chevron(X,Y-3,0,Up?-1:1,Enabled?Ink:0x8991A0,16,6);
+    constexpr float X=SlatroCabinet::Hub;
+    const bool Focus=Available && U.LeverFocused();
+    const bool Hot=Available && Hit("lever",0,X-51,358,102,550);
+    if(Focus) Rim(X-59,349,118,570,Mint,5);
+    const float T=U.LeverPhase();
+    const float Contact=FMath::SmoothStep(.8f,1.f,SlatroCabinet::Stroke(T,U.bReducedMotion));
+    const uint32 Accent=Focus?Mint:Hot?0xFFDE87:Gold;
+    Panel(X-54,354,108,560,Available?0x4C3824:Slate,Available?Accent:Edge,15);
+    Inset(X-43,401,86,464,12);
+    if(Available)
+    {
+        Box(X-46,362,92,37,Accent,6);
+        Text(TEXT("스핀"),X-46,361,92,39,21,Ink,ETypeFace::Bold);
+        Box(X-44,869,88,34,Ink,6);
+        Text(Focus?TEXT("SPACE"):TEXT("레버 L"),X-41,868,82,34,17,Accent,ETypeFace::Bold);
+    }
+    else
+    {
+        for (int i : {-1,1})
+        {
+            Bolt(X+i*31,378);
+            Bolt(X+i*31,888);
+        }
+        Box(X-17,373,34,10,Ink,5);
+        Box(X-14,375,28,5,Contact>.5f?Gold:Steel,2);
+        for (int i=-2;i<=2;++i) Box(X+i*8-2,880,4,14,Ink,2);
+    }
+    // Only the moving assembly is rendered in 3D. The bezel, label and
+    // keyboard focus share the same layout and hit region as the other keys.
+    constexpr float W=SlatroCabinet::TrackW, H=SlatroCabinet::TrackH;
+    static_assert(AxisY==SlatroCabinet::CentreV);
+    if (U.Drum && U.Drum->LeverPanel)
+    {
+        Image(U.Drum->LeverPanel,X-W/2,AxisY-H/2,W,H,true);
+        if (!Available && T>=1.f) Box(X-W/2,AxisY-H/2,W,H,Ink,0,.23f);
+    }
+    else Grip(X,AxisY-SlatroCabinet::Travel,1.f,Available);
+    if(Available)
+    {
+        const float Slide=U.bReducedMotion?0.f:3.f*FMath::Sin(U.Clock*3.f);
+        Chevron(X,760+Slide,0,1,Accent,13,6);
+        Chevron(X,791+Slide,0,1,Accent,17,6);
+        Chevron(X,822+Slide,0,1,Accent,20,6);
+    }
+    else Chevron(X,838,0,1,Contact>.5f?Gold:Steel,12,5);
+}
+
+void FTable::NudgeKey(int r,bool Up,bool Enabled)
+{
+    const float x=ReelCenter(r), y=Up?397:871;
+    if (!Up && (G.Gears.Installed() || G.Rule(ESlatroBossGimmick::Clutch)))
+    {
+        const bool Over=Hit(Enabled?FName("down"):NAME_None,r,x-45,y-29,90,58);
+        const uint32 Tint=Over?Gold:Enabled?(U.KeyboardReel==r?Mint:0x356965):Steel;
+        Box(x-44,y-25,88,54,Ink,7);
+        Box(x-40,y-23,80,44,Tint,6);
+        if (G.LockedForNudge(r)) Text(TEXT("잠금"),x-40,y-21,80,40,18,Ink,ETypeFace::Bold);
+        else Chevron(x,y-1,0,1,Enabled?(Over || U.KeyboardReel==r?Ink:Pearl):0x8295A4,16,6);
+        return;
+    }
+    const bool Hot=Hit(Enabled?(Up?FName("up"):FName("down")):NAME_None,r,x-88,y-29,176,58);
+    const bool Chosen=Enabled && U.KeyboardReel==r;
+    const uint32 Face=Hot?Gold:Chosen?Mint:Enabled?0x356965:0x21303D;
+    const uint32 Mark=Hot || Chosen?Ink:Enabled?Pearl:0x708390;
+    const float Top=y-(Enabled?24:19)-(Hot && !U.bReducedMotion?2:0);
+    Box(x-84,y-24,168,51,Ink,9);
+    if(Enabled) Box(x-80,y-12,160,35,Chosen?0x248D83:0x23403F,6);
+    Box(x-80,Top,160,40,Face,6);
+    Box(x-74,Top+1,148,3,Enabled?Pearl:Steel,2,Enabled?.48f:1.f);
+    for(int i : {-1,1})
+    {
+        Box(x+i*52-12,Top+19,24,3,Mark,1,.45f);
+        if(Chosen) Box(x+i*70-2,Top+10,4,21,Ink,2);
+    }
+    if (G.LockedForNudge(r)) Text(TEXT("잠금"),x-40,Top+1,80,38,18,Gold,ETypeFace::Bold);
+    else Chevron(x,Top+20,0,Up?-1:1,Mark,16,6);
 }
 
 void FTable::Machine()
 {
     const bool Ready=G.Phase==Phase::Ready, Nudge=G.Phase==Phase::Nudging, Scoring=G.Phase==Phase::Scoring;
+    Panel(540,354,1208,560,0x30424F,Edge,17);
     constexpr float X=ReelLeft, Y=ReelTop, Width=ReelWidth, Height=ReelHeight;
+    Box(X-15,Y-11,Width+30,Height+22,Ink,11);
+    Box(X-10,Y-8,Width+20,Height+16,Edge,8);
+    Box(X-6,Y-5,Width+12,Height+10,Ink,6);
+    if (U.Drum && U.Drum->Panel) Image(U.Drum->Panel,X,Y,Width,Height,true);
     // Illuminate the row being read. Auxiliary passes can use a different row.
     auto ActiveRow=[&](int R)
     {
@@ -1269,14 +1296,18 @@ void FTable::Machine()
     for (int r=0;r<5;r++)
     {
         const float x=X+r*Pitch;
+        if (r)
+        {
+            Box(x-7,Y,14,Height,Ink);
+            Box(x-2,Y,3,Height,Steel);
+        }
         const bool Scored=Nudge && G.EligibleFace(r);
         if(G.Phase!=Phase::Spinning)
         {
             const auto& S=G.Symbol(G.Cell(r,ActiveRow(r)).SymbolId);
             const float ChipY=ActiveRow(r)<0?LineTop-42:LineBottom-44+ActiveRow(r)*Height/3;
-            Box(x+11,ChipY,64,31,Scored?0x096FAE:0x142C3E,5);
-            Box(x+15,ChipY,56,2,Scored?Mint:Steel,1);
-            Text(TEXT("+")+N(S.BaseChips),x+13,ChipY,60,31,18,Scored?Snow:Muted,ETypeFace::Bold);
+            Box(x+14,ChipY,64,31,Scored?0x096FAE:0x142C3E,5);
+            Text(TEXT("+")+N(S.BaseChips),x+16,ChipY,60,31,18,Scored?Snow:Muted,ETypeFace::Bold);
         }
         const bool Enabled=G.CanNudge(r);
         HasNudge|=Enabled;
@@ -1359,9 +1390,8 @@ void FTable::Machine()
                     Box(x+Pitch-83,RowY+RowH-41,69,34,Ink,6);
                     Text(Picked?TEXT("변경"):TEXT("선택"),x+Pitch-81,RowY+RowH-41,65,34,17,Accent,ETypeFace::Bold);
                 }
-                Box(x+Pitch-132,Y0,118,31,Ink,6);
-                Box(x+Pitch-129,Y0+3,112,25,Accent,4);
-                Tile(WildTile,x+Pitch-127,Y0+2,26);
+                Box(x+Pitch-105,Y0,91,31,Ink,6);
+                Box(x+Pitch-102,Y0+3,85,25,Accent,4);
                 Text(TEXT("WILD"),x+Pitch-101,Y0+1,83,28,17,Ink,ETypeFace::Bold);
             }
         }
@@ -1373,15 +1403,31 @@ void FTable::Machine()
                 const auto F=j==G.ReadRow(r)?G.ReadFace(r):G.Cell(r,j);
                 if (F.EnhancementId.IsNone() && !(j==0 && G.Copies.Contains(r))) continue;
                 const float Top=RowY+6+j*(Height/3);
-                Box(x+12,Top,75,27,Ink,6);
-                UpgradeIcon(F.EnhancementId,x+14,Top+1,25);
-                Text(F.EnhancementId.IsNone()?TEXT("복사"):G.Enhancement(F.EnhancementId).Label,x+(F.EnhancementId.IsNone()?12:38),Top,F.EnhancementId.IsNone()?73:48,27,16,Gold,ETypeFace::Bold);
+                Box(x+12,Top,73,27,Ink,6);
+                Text(F.EnhancementId.IsNone()?TEXT("복사"):G.Enhancement(F.EnhancementId).Label,x+12,Top,73,27,16,Gold,ETypeFace::Bold);
             }
     }
-    for (int D : {-1,1}) Chevron(D>0?X-24:X+Width+24,AxisY,D,0,Gold,12,5);
+    // Flush brass rails terminate in two matching, non-interactive arrow plates.
+    for (float y : {LineTop,LineBottom})
+    {
+        Box(X-6,y-2,Width+12,9,0x6F4724,2);
+        Box(X-6,y,Width+12,5,Gold,1);
+        Box(X-5,y,Width+10,2,0xFFEBAB);
+    }
+    for (int d : {-1,1})
+    {
+        const float a=d>0?X-22:X+Width+22;
+        Bolt(a,397); Bolt(a,871);
+        Box(a-16,AxisY-76,32,152,Ink,9);
+        Box(a-13,AxisY-73,26,145,Steel,7);
+        Box(a-13,AxisY-43,26,86,Well,5);
+        Bolt(a,AxisY-58); Bolt(a,AxisY+58);
+        Chevron(a,AxisY,d,0,Gold,15,6);
+    }
     GearRail();
     const bool Pullable=U.CanPull() && !U.Drag.Active();
     Lever(Pullable);
+    Panel(540,932,1324,84,Slate,Edge,12);
     Inset(552,942,566,61,8);
     Area("hud_luck",556,940,223,51);
     const uint32 LuckColor=G.LuckMeter>=60?Gold:Mint;
@@ -1409,11 +1455,11 @@ void FTable::Machine()
     if (Enabled)
     {
         const float Rise=Hover(1136,941,714,63) && !U.bReducedMotion?2:0;
-        if (Hit("settle",0,1136,941,714,62)) Box(1148,948,690,43,0xFFCD75,6);
+        Btn("settle",0,TEXT(""),1136,941,714,62,Mint,Ink);
         for(int n=0;n<3;++n) Bar(1157+17*n,955-Rise,8,33,11,Ink);
         Text(TEXT("점수 정산"),1220,939-Rise,392,63,31,Ink,ETypeFace::Bold);
         Box(1631,950-Rise,200,42,Ink,7);
-        Text("ENTER",1631,950-Rise,200,42,21,Gold,ETypeFace::Bold);
+        Text("ENTER",1631,950-Rise,200,42,21,Mint,ETypeFace::Bold);
     }
     else if (Pullable)
     {
@@ -1644,7 +1690,6 @@ void FTable::Board()
 {
     const auto& Route=G.Route;
     Panel(540,354,1324,664,0x142E33,Edge);
-    Finish(550,361,1304,647,.32f,true);
     Inset(563,376,1278,88);
     Text(TEXT("경로 선택"),588,380,318,78,29,Mint,ETypeFace::Bold,-1);
     const auto& Preview=G.BossRow(G.UpcomingBoss());
@@ -1731,8 +1776,7 @@ void FTable::Board()
             Box(Port-3,Y+51,6,10,Live?Mint:Past?Gold:Edge,2);
         }
         for(int pin=0;pin<4;pin++) Box(X+54+16*pin,Y+3,10,6,Active?Gold:Brass,1);
-        Tile(NodeFirst+K,X+11,Y+15,43,Active||Past||Hot?1.f:.74f);
-        Text(NodeName[K],X+53,Y+14,102,46,21,Active||Past?Color:Muted,ETypeFace::Bold);
+        Text(NodeName[K],X+7,Y+14,150,46,21,Active||Past?Color:Muted,ETypeFace::Bold);
         const bool Combat=K<2 || K==5;
         const int32 Blind=K==5?2:K;
         const FString Label=Active?(Start?TEXT("> 시작"):TEXT("> 선택")):Past?(i==Route.Current?TEXT("현재 위치"):TEXT("통과")):
@@ -1841,7 +1885,8 @@ void FTable::Hub()
             Box(x,476,617,401,Ink,13);
             Box(x+4,480,609,389,Color,11,.092f);
             for(int j=0;j<4;j++) Box(x+172+j*23,500+j*15,273-j*46,164-j*30,Color,60,.05f);
-            Icon(*Event.TextureName,x+218,489,182);
+            const FName EventIcon=G.Facility(Id)?FName(*Event.TextureName):Altar?FName("T_Ticket_poly_beam"):FName(*G.Joker(Forge?"fusion_reactor":Anvil?"compound_wizard":Market?"curse_eater":Bench?"neon_overdrive":Choice?"piggy_bank":"chain_reactor").TextureName);
+            Icon(EventIcon,x+218,489,182);
             Area(SlatroKeywords::Key(TEXT("event"),Id),x+20,671,577,110);
             Text(Event.DisplayName,x+20,671,577,49,27,Color);
             Paragraph(Event.Description,x+24,719,569,62,19,Pearl,2,0);
@@ -1870,8 +1915,7 @@ void FTable::Hub()
                 const auto* T=i<7?G.Tickets->FindRow<FSlatroTicketRow>(Id,TEXT("Offer")):nullptr;
                 const auto* V=i==7?G.Vouchers->FindRow<FSlatroVoucherRow>(Id,TEXT("Offer")):nullptr;
                 Box(X+8,Y+12,64,63,Pearl,7);
-                if (T) Icon(*T->TextureName,X+10,Y+14,60);
-                else Tile(Id=="extra_nudge"?OilTile:Id=="extra_spin"?EngineTile:PassTile,X+10,Y+14,60);
+                Icon(T?FName(*T->TextureName):FName("T_UI_logo"),X+10,Y+14,60);
                 Text(T?TEXT("티켓"):TEXT("바우처"),X+82,Y+6,133,30,16,T?Blue:Gold,ETypeFace::Body,-1);
                 Text(T?T->DisplayName:V->DisplayName,X+82,Y+33,142,43,19,Pearl,ETypeFace::Bold,-1);
                 Btn("buy",i,Price,X+231,Y+18,111,51,Can?Gold:Steel,Can?Ink:Pearl,17);
@@ -1930,15 +1974,8 @@ void FTable::MainMenu()
     Panel(394,83,1132,904,Slate,Edge,30);
     for(float X:{428.f,1492.f}) for(float Y:{118.f,949.f}) Bolt(X,Y);
     Inset(456,130,1008,199,15);
-    Finish(463,136,994,186,.43f,true);
     Slits(493,214,6); Slits(1340,214,6);
-    for (float X:{478.f,1348.f})
-    {
-        Box(X,161,94,4,Brass,1);
-        Box(X,292,94,4,Brass,1);
-    }
-    Icon("T_UI_logo",608,161,132);
-    Text(TEXT("SLATRO"),754,150,556,163,88,0x276366,ETypeFace::Logo);
+    for(int j=0;j<3;++j) Bar(619+35*j,188,29,80,25,j==0?Red:j==1?Gold:Mint);
     Text(TEXT("SLATRO"),754,144,556,163,88,Pearl,ETypeFace::Logo);
     for(int i=0;i<2;++i)
     {
@@ -2035,13 +2072,8 @@ namespace
     }
 }
 
-void FTable::Cog(float X,float Y,float Size,uint32 Color,ESlatroGear Kind)
+void FTable::Cog(float X,float Y,float Size,uint32 Color)
 {
-    if (Kind!=ESlatroGear::None)
-    {
-        Tile(GearFirst+int32(Kind)-1,X-Size*.5f,Y-Size*.5f,Size);
-        return;
-    }
     const float R=Size*.5f;
     for (int32 I=0;I<8;++I)
     {
@@ -2074,8 +2106,10 @@ void FTable::GearRail()
         else if (Timed) Name=TEXT("연결");
         else if (Clutch) Name=Link.bEngaged?TEXT("연결"):TEXT("해제");
         else if (Link.bHalf) Name=TEXT("1/2");
-        if(Link.Kind==ESlatroGear::None) Cog(X-37,871,36,Color,Link.Kind);
-        Box(X-17,847,78,46,Toggle?Gold:Well,5);
+        Box(X-64,842,128,60,Ink,10);
+        Box(X-61,845,122,52,Color,7);
+        Box(X-58,848,116,46,Toggle?Gold:Well,5);
+        Cog(X-37,871,30,Toggle?Ink:Color);
         Text(Name,X-16,850,70,42,18,Toggle?Ink:Color,ETypeFace::Bold);
         if (G.LinkActive(I)) Box(X-45,892,90,3,Color,1);
         if (Hot && Active && U.Modal.IsNone())
@@ -2346,7 +2380,7 @@ void FTable::GearForge()
         const bool Hot=!Done && Hit("pickgear",I,X,252,471,283);
         const uint32 Color=GearColor(Kind);
         Panel(X,252,471,283,On?0x163836:Deck,On?Mint:Hot?Pearl:Steel,14);
-        Cog(X+62,317,79,Color,Kind);
+        Cog(X+62,317,66,Color);
         Area(SlatroKeywords::Gear(int32(Kind)),X+24,279,76,76);
         Text(Tier[Spec.Tier],X+116,267,330,36,18,Color,ETypeFace::Body,-1);
         Text(Spec.Name,X+116,301,330,54,27,Pearl,ETypeFace::Bold,-1);
@@ -2383,7 +2417,7 @@ void FTable::GearForge()
             Text(TEXT("빈 연결점"),X+22,773,303,46,19,Muted,ETypeFace::Bold);
             continue;
         }
-        Cog(X+60,732,51,Empty?Steel:GearColor(Old),Old);
+        Cog(X+60,732,43,Empty?Steel:GearColor(Old));
         Text(Empty?TEXT("비어 있음"):FSlatroGearTrain::Spec(Old).Name,X+94,705,236,52,21,Muted,ETypeFace::Body,-1);
         if (Ready) Box(X+20,773,307,46,Hot?Pearl:Color,8);
         const TCHAR* Label=Ready?(Empty?TEXT("여기에 장착"):TEXT("교체 · 기존 기어 회수")):
@@ -2420,7 +2454,7 @@ void FTable::GearPanel()
         const uint32 Accent=Pick?Gold:Hot?Pearl:Steel;
         Panel(X,255,347,173,Pick?Deck:Well,Accent,12);
         Text(N(I+1)+TEXT("  –  ")+N(I+2)+TEXT("번 릴"),X+9,265,329,52,22,Accent,ETypeFace::Bold);
-        Cog(X+53,356,65,GearColor(L.Kind),L.Kind);
+        Cog(X+53,356,56,GearColor(L.Kind));
         Text(FSlatroGearTrain::Spec(L.Kind).Name,X+92,317,241,58,22,Pearl,ETypeFace::Bold);
         const TCHAR* Status=L.Kind==ESlatroGear::None?TEXT("비어 있음"):
             !Workshop && G.BlockedLink(I)?TEXT("연동 차단"):
@@ -2441,7 +2475,6 @@ void FTable::GearPanel()
             const float X=234+(I%4)*370, Y=633+90*(I/4);
             const bool Enabled=!Swapping && Left>0 && Kind!=Link.Kind;
             Btn(Enabled?FName("fitgear"):NAME_None,I+1,FString(FSlatroGearTrain::Spec(Kind).Name)+TEXT("   ")+N(Left),X,Y,337,64,GearColor(Kind),Ink,20);
-            Tile(GearFirst+I,X+16,Y+9,46,Enabled?1.f:.67f);
         }
         const bool Mounted=Link.Kind!=ESlatroGear::None;
         Btn(Mounted?FName("swapgear"):NAME_None,0,Swapping?TEXT("이동 취소"):TEXT("이동 · 맞교환"),474,837,465,68,Mint,Ink);
@@ -2697,8 +2730,7 @@ void FTable::Dialog()
                     }
                     else
                     {
-                        UpgradeIcon(Ids[i],X+15,716,43);
-                        Text(G.Enhancement(Ids[i]).Label,X+41,721,W-51,39,19,On?Ink:Pearl);
+                        Text(G.Enhancement(Ids[i]).Label,X,721,W-10,39,19,On?Ink:Pearl);
                         Paragraph(G.Enhancement(Ids[i]).Description,X+6,751,W-22,56,17,On?Ink:Muted,2,0);
                     }
                 }
@@ -2820,9 +2852,9 @@ void FTable::Dialog()
             const auto* Card=G.FindCard(U.Selected);
             Inset(597,553,516,313,12);
             const auto* Pick=Salvage?nullptr:Card;
-            const FName IconId=Pick?Pick->Abilities[0].JokerId:NAME_None;
+            const FName IconId=Pick?Pick->Abilities[0].JokerId:Salvage?"piggy_bank":Market?"curse_eater":"neon_overdrive";
             Box(789,580,132,125,Pearl,9);
-            Icon(Pick?FName(*G.Joker(IconId).TextureName):FName(*Service.TextureName),796,583,117);
+            Icon(*G.Joker(IconId).TextureName,796,583,117);
             Text(Pick?G.Joker(IconId).DisplayName:Salvage?FString(TEXT("인양 성공률 50%")):FString(TEXT("상단 슬롯이나 창고에서 선택")),
                  613,716,484,51,22,Pearl,ETypeFace::Bold);
             FString Note;
@@ -3123,9 +3155,8 @@ int32 USlatroHUDWidget::NativePaint(const FPaintArgs& Args,const FGeometry& Geo,
     auto Child=Geo.MakeChild(Virtual,FSlateLayoutTransform(Scale,(Size-Virtual*Scale)*.5f+Shift));
     Hits.Reset();
     FTable D{*this,*Game,Geo,Out,Base+1};
-    const bool Physical=D.Physical();
-    D.Box(0,0,Size.X,Size.Y,Physical?0x121019:0x0B3833);
-    if (!Physical) D.Image(Game->bAtMenu && TitleFelt?TitleFelt.Get():Felt.Get(),0,0,Size.X,Size.Y);
+    D.Box(0,0,Size.X,Size.Y,0x0B3833);
+    D.Image(Game->bAtMenu && TitleFelt?TitleFelt.Get():Felt.Get(),0,0,Size.X,Size.Y);
     if(Game->bAtMenu) return D.Z;
     // The procedural felt fills the viewport independently of cabinet aspect.
     D.Canvas=Child;

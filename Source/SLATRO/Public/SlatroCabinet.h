@@ -14,6 +14,14 @@ namespace SlatroCabinet
     constexpr float KeyTop=397, KeyBottom=871;
     constexpr float Reel(int32 I) { return Left+Pitch*(I+.5f); }
     inline FVector At(double U,double V,double X=0) { return FVector(X,(U-891)*Unit,(530-V)*Unit+Height*.5); }
+    // Local camera only covers the inset track. Dimensions in HUD units.
+    constexpr float TrackW=82, TrackH=420;
+    inline float Stroke(float T,bool Reduced)
+    {
+        const float Pull=FMath::SmoothStep(0.f,.34f,T)-FMath::SmoothStep(.51f,Reduced?1.f:.85f,T);
+        const float Seat=FMath::SmoothStep(.85f,1.f,T);
+        return Reduced?.11f*Pull:Pull+.11f*Seat*(1.f-Seat);
+    }
     inline FRotator Crank(float Pull)
     {
         return FRotator(90-FMath::RadiansToDegrees(FMath::Asin((1-2*Pull)*Travel*Unit/Arm)),0,0);

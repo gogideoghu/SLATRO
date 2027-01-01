@@ -16,6 +16,7 @@
 #include "Materials/MaterialExpressionVertexColor.h"
 
 void BakeSlatroCabinet(UMaterial* Finish);
+void BakeSlatroLever(UMaterial* Finish);
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
@@ -285,6 +286,13 @@ namespace SlatroBake
 int32 USlatroBakeCommandlet::Main(const FString& Params)
 {
     using namespace SlatroBake;
+    if (FParse::Param(*Params,TEXT("Lever3D")))
+    {
+        auto* Finish=LoadObject<UMaterial>(nullptr,TEXT("/Game/SLATRO/Cabinet/M_Enamel.M_Enamel"));
+        if (!Finish) return 1;
+        BakeSlatroLever(Finish);
+        return 0;
+    }
     if (FParse::Param(*Params,TEXT("Cabinet3D")))
     {
         auto* Cherry=LoadObject<UTexture2D>(nullptr,TEXT("/Game/SLATRO/Textures/T_Sym_cherry.T_Sym_cherry"));

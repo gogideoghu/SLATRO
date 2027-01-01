@@ -1,6 +1,12 @@
 # SLATRO 그림 제작 및 적용 목록
 
-## 원본
+## 1차 수정안의 원본과 재현 방법
+
+- `design/ue-25d-v1`의 수정안은 `29fd7c3`에서 쓰던 심볼, 카드, 공용 그림의 PNG와 스프라이트 시트, 해당 UE 텍스처 및 배경·릴 재질을 사용한다. 같은 CSV에서 생성된 DT_Jokers의 IconBounds도 그 원본에 맞춘다. 이 브랜치에서는 체크인된 PNG가 기준이다. 새로 추가된 그림은 이전 후보와 호환되도록 보관한다. 아래의 전면 재제작 스크립트는 다른 그림을 출력하므로 이 버전의 빌드에는 실행하지 않는다.
+- 드럼은 릴 전용 카메라로 그린다. 오른쪽 레버는 `SlatroCabinet.h`의 치수와 `SlatroCabinetBake.cpp`의 `BakeSlatroLever`가 정의한다. 에디터를 빌드한 뒤 `UnrealEditor-Cmd.exe <프로젝트 절대 경로>/SLATRO.uproject -run=SlatroBake -Lever3D -nullrhi -unattended`로 기존 M_Enamel을 사용해 받침·축·손잡이만 생성할 수 있다. `-Cabinet3D`는 이전 후보의 전체 외피용이다.
+- `SlatroCheck`는 그림과 임포트 픽셀, 카트리지 146종의 알파 경계, 메시와 재질을 확인한다. `ScoreProof`와 `LeverProof`에서 레버 포커스, 동작 중 손잡이와 축의 정렬, 속도별 복귀를 검사한다.
+
+## 이전 후보의 원본
 
 [Emblems.mjs](../Scripts/Emblems.mjs)에 그림별 도형, 픽셀 팔레트, 음영과 출력 절차가 들어 있다. SLATRO용으로 직접 설계한 도안이며 외부 그림, 아이콘 팩, 글꼴 윤곽이나 게임 화면을 입력으로 사용하지 않는다. 추가 라이선스나 설치할 패키지가 없다. 기존 폰트와 효과음의 출처 및 사용 조건은 그대로 유지한다. [레몬 제작 기록](Source/Lemon.md)과 [초기 카트리지 제작 기록](Cartridges60.md)은 이전 버전 자료다.
 
