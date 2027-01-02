@@ -1,0 +1,32 @@
+[
+  {
+    "id": "Classic",
+    "sha": "b6e332b7c39543da56bafe8e5e53623a887a5b8b",
+    "title": "이전 UI + 3D 레버",
+    "caption": "기존 네이비 화면에 입체 레버를 더한 버전"
+  },
+  {
+    "id": "First",
+    "sha": "e9b6446464fdd22731722629670acd26567f72c4",
+    "title": "첫 3D 시안",
+    "caption": "입체 캐비닛과 기계식 드럼을 도입한 버전"
+  },
+  {
+    "id": "Foundry",
+    "sha": "7601cface4269fd434f308dd035a277e15f9fe1a",
+    "title": "전체 3D 수정본",
+    "caption": "경사진 조작판과 매립형 계기, 카트리지 랙"
+  },
+  {
+    "id": "Upright",
+    "sha": "977f442d9ac3cd46e3d2015e1181fe880e1deda9",
+    "title": "정면형 3D",
+    "caption": "입체 외피를 살리고 점수판과 조작면을 정면으로 정렬"
+  },
+  {
+    "id": "Main",
+    "sha": "e0b15d775aa984ea1577c935f1fa4dbd6be5e66b",
+    "title": "기준 2D · main",
+    "caption": "디자인 분기 전의 기본 화면과 조작 비교"
+  }
+]

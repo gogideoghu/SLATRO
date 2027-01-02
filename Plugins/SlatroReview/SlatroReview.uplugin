@@ -1,0 +1,13 @@
+{
+    "FileVersion": 3,
+    "Version": 1,
+    "VersionName": "1.0",
+    "FriendlyName": "SLATRO Design Review",
+    "Description": "Editor-only design archive and isolated Play In Editor launcher.",
+    "Category": "Editor",
+    "EnabledByDefault": true,
+    "CanContainContent": false,
+    "Modules": [
+        { "Name": "SlatroReview", "Type": "Editor", "LoadingPhase": "PostEngineInit", "PlatformAllowList": ["Win64"] }
+    ]
+}
