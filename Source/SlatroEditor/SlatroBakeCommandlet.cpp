@@ -16,6 +16,7 @@
 #include "Materials/MaterialExpressionVertexColor.h"
 
 void BakeSlatroBench(UMaterial* Finish);
+void BakeSlatroFascia(UMaterial* Finish);
 void BakeSlatroCabinet(UMaterial* Finish);
 void BakeSlatroLever(UMaterial* Finish);
 #include "Materials/MaterialExpressionScalarParameter.h"
@@ -295,6 +296,13 @@ int32 USlatroBakeCommandlet::Main(const FString& Params)
         return 0;
     }
     const bool Bench=FParse::Param(*Params,TEXT("Vault3D"));
+    if (Bench && FParse::Param(*Params,TEXT("FasciaOnly")))
+    {
+        auto* Finish=LoadObject<UMaterial>(nullptr,TEXT("/Game/SLATRO/Cabinet/M_Bench.M_Bench"));
+        if (!Finish) return 1;
+        BakeSlatroFascia(Finish);
+        return 0;
+    }
     if (Bench || FParse::Param(*Params,TEXT("Cabinet3D")))
     {
         auto* Cherry=LoadObject<UTexture2D>(nullptr,TEXT("/Game/SLATRO/Textures/T_Sym_cherry.T_Sym_cherry"));

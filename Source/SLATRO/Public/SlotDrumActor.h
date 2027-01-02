@@ -44,6 +44,7 @@ public:
     float PresentedPull=0;
     int32 FixtureCount() const { return Shown.Parts.Num(); }
     float ProjectionError() const;
+    float LegendProjectionError() const;
     UFUNCTION(BlueprintCallable) void SpinReels(const TArray<int32>& Indices, float SpeedMultiplier);
     UFUNCTION(BlueprintCallable) bool NudgeReel(int32 Index, int32 Direction);
     UFUNCTION(BlueprintCallable) void PulseReelCell(int32 Index, FLinearColor PopColor);

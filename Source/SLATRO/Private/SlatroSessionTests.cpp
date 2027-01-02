@@ -642,6 +642,12 @@ void USlatroHUDWidget::TestSession()
     if(Clock>((Campaign || SessionMode=="CircuitExpansion")?100:55)) {Expect(false,TEXT("timeout")); Finish();return;}
     auto Shot=[&](FString Name)
     {
+        if (Drum && bWorkshopView && Drum->FixtureCount())
+        {
+            const float Error=Drum->LegendProjectionError();
+            UE_LOG(LogTemp,Display,TEXT("SLATRO FASCIA %s parts=%d maxError=%.6f"),*Name,Drum->FixtureCount(),Error);
+            Expect(Error<.05f,TEXT("legend corners align to the input drawing"));
+        }
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(Name+TEXT(".png")),true,false);
         UE_LOG(LogTemp,Display,TEXT("SLATRO SNAP %s | phase %d, gold %d, score %.17g, hits %d"),*Name,int(Game->Phase),Game->Gold,Game->RoundScore,Hits.Num());
     };

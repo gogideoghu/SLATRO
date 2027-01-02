@@ -81,7 +81,7 @@ void ASlotDrumActor::BuildBench()
     Mechanics=Joint(WorkOrigin);
     Install(Press,Mechanics);
     Plunger=Install(Rod,Mechanics);
-    Plunger->SetRelativeLocation(SlatroBench::At(Hub,CentreV,-5));
+    Plunger->SetRelativeLocation(Fascia(Hub,CentreV,-5));
     Knob=Install(Ball,Mechanics);
     // The carriers face the inspection lens inside the offset hood. Changing
     // the logical strip length never changes a cell's angular pitch.
@@ -89,7 +89,7 @@ void ASlotDrumActor::BuildBench()
     {
         auto* Axis=Joint(Mechanics);
         Spools.Add(Axis);
-        const auto Pivot=SlatroBench::At(Reel(R),CentreV,DrumX);
+        const auto Pivot=Fascia(Reel(R),CentreV,DrumX);
         Axis->SetRelativeLocation(Pivot);
         Axis->SetRelativeScale3D(FVector(ScaleAt(Pivot)*Distance/(Distance+Apothem)));
         for(int I=0;I<12;++I)
@@ -121,6 +121,37 @@ bool ASlotDrumActor::Assembled() const
 {
     return Worktop && !bClassic && Shown.Station==SlatroBench::EStation::Play &&
         Mechanics->IsVisible() && Tiles.Num()==60 && Plunger && Knob;
+}
+
+// QA only. Project the four nominal corners of each installed face through
+// the live capture transform, independently of the placement helpers.
+float ASlotDrumActor::LegendProjectionError() const
+{
+    using namespace SlatroBench;
+    if (bClassic || Shown.Station==EStation::Idle) return 0.f;
+    if (!LensCamera || !Worktop || Fixtures.Num()<Shown.Parts.Num()) return BIG_NUMBER;
+    const auto Camera=LensCamera->GetComponentTransform();
+    const double Focal=Worktop->SizeX*.5/FMath::Tan(FMath::DegreesToRadians(LensCamera->FOVAngle*.5));
+    double Worst=0.;
+    for (int I=0;I<Shown.Parts.Num();++I)
+    {
+        const auto& P=Shown.Parts[I];
+        if (!Fixtures[I] || !Fixtures[I]->IsVisible()) return BIG_NUMBER;
+        const auto Transform=Fixtures[I]->GetComponentTransform();
+        const bool Cog=P.Type==EPart::Gear;
+        if (!Cog && P.Type!=EPart::Gauge && P.Roll!=0.f) return BIG_NUMBER;
+        for (int Y:{-1,1}) for (int Z:{-1,1})
+        {
+            const FVector Local(LegendX(P.Type),Y*(Cog?2.42:6.),-Z*(Cog?2.42:5.));
+            const auto Q=Camera.InverseTransformPosition(Transform.TransformPosition(Local));
+            if (Q.X<=0. || Q.ContainsNaN()) return BIG_NUMBER;
+            const FVector2D Pixel(960.+Focal*Q.Y/Q.X,540.-Focal*Q.Z/Q.X);
+            const auto Target=FVector2D(P.X+P.W*.5,P.Y+P.H*.5)+
+                FVector2D(Y*P.W*.5,Z*P.H*.5).GetRotated(P.Roll);
+            Worst=FMath::Max(Worst,(Pixel-Target).Size());
+        }
+    }
+    return float(Worst);
 }
 
 // Submit a complete layout at once, after hit testing has used the same
@@ -182,38 +213,25 @@ void ASlotDrumActor::Present(const SlatroBench::FPlan& Plan)
             float((Ink>>8)&255)/255,float(Ink&255)/255,1));
 
         const double U=P.X+P.W*.5, V=P.Y+P.H*.5;
-        const bool Raised=P.Type==EPart::Key || P.Type==EPart::Paddle || P.Type==EPart::Node;
-        const bool Pack=P.Type==EPart::Cartridge;
-        const bool Cog=P.Type==EPart::Gear;
-        const bool Deck=Play && V>830.;
-        // For the cabinet the keys sit on the same inclined deck as the
-        // shell. The service station has a less inclined instrument bed.
-        auto Seat=[&](double X,double Y)
+        // The deck slopes between rows. Each row has a separate, square
+        // mounting pad. Small switches on a meter share the meter's pad.
+        double Seat=P.Setback;
+        if (Play)
         {
-            if (Play)
-            {
-                double Depth=Deck?Ramp(Y)-2.9:V<330.?-5.:-2.5;
-                if (V<120.) Depth=-6.;
-                if (U<512. && !Deck) Depth=-3.7;
-                Depth+=(P.Setback+46.)*.33;
-                return SlatroBench::At(X,Y,Depth);
-            }
-            return Eye+Ray(X,Y)*(Distance+P.Setback);
-        };
-        const auto Pos=Seat(U,V);
-        const FVector Span=Seat(U+P.W*.5,V)-Seat(U-P.W*.5,V);
-        const FVector Rise=Seat(U,V-P.H*.5)-Seat(U,V+P.H*.5);
-        auto Base=FRotationMatrix::MakeFromYZ(Span,Rise).ToQuat();
-        if (Deck)
-        {
-            // The legend strip and meters stand up from the inclined shelf.
-            // Keep the short key slopes, ease the skew across wide readouts.
-            Base=FQuat::Slerp(View.Quaternion(),Base,P.H>100?.79:.96);
+            if (V>830.) Seat=(U<512. || V>930.) ? -17.5 : -9.;
+            else if (V<120.) Seat=-6.;
+            else if (U<512.) Seat=-3.7;
+            else Seat=V<330. ? -5. : -2.5;
+            Seat+=(P.Setback+46.)*.33;
         }
-        if (!Play && (Raised || Pack)) Base=Base*FRotator(Pack?17.:9.,10.,0).Quaternion();
-        const auto Tilt=FRotator(Pack && Play?7.:0.,0.,P.Roll).Quaternion();
-        C->SetRelativeLocationAndRotation(Pos,Base*Tilt);
-        C->SetRelativeScale3D({1.,Span.Size()/(Cog?4.84:12.),(Deck && P.H>100?.95:1.)*Rise.Size()/(Cog?4.84:10.)});
+        const double Front=Seat+LegendX(P.Type);
+        const double Unit=Cm*(Distance+Front)/Distance;
+        const FVector Pivot=Fascia(U,V,Front)-SlatroBench::Forward*LegendX(P.Type);
+        // In-plane rotation is reserved for moving gears, needles and wires.
+        const auto Orientation=View.Quaternion()*FRotator(0.,0.,P.Roll).Quaternion();
+        C->SetRelativeLocationAndRotation(Pivot,Orientation);
+        const bool Cog=P.Type==EPart::Gear;
+        C->SetRelativeScale3D({1.,P.W*Unit/(Cog?4.84:12.),P.H*Unit/(Cog?4.84:10.)});
     }
     for(int I=Plan.Parts.Num();I<Shown.Parts.Num();++I) Fixtures[I]->SetVisibility(false);
     Shown=Plan;

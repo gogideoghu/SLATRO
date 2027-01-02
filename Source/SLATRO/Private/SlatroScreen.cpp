@@ -162,7 +162,8 @@ struct FTable
     }
     void Switch(float X,float Y,float W,float H,uint32 Color,bool Hot)
     {
-        const bool Paddle=Mounts.Station==Station::Toolboard || (Mounts.Station==Station::Play && (Y<120 || Y>=935));
+        const bool Paddle=W>=3.5f*H || Mounts.Station==Station::Toolboard ||
+            (Mounts.Station==Station::Play && (Y<120 || Y>=935));
         Mounts.Add(Paddle?Tool::Paddle:Tool::Key,X,Y,W,H,Hot && !U.bReducedMotion?-66.f:-64.f,Color);
         if (Hot) Rim(X+2,Y+1,W-4,H-2,0xFFDE81,3.f);
     }
@@ -1616,7 +1617,8 @@ void FTable::Machine()
     {
         const float Rise=Hover(1136,941,714,63) && !U.bReducedMotion?2:0;
         Btn("settle",0,TEXT(""),1136,941,714,62,Mint,Ink);
-        for(int n=0;n<3;++n) Bar(1157+17*n,955-Rise,8,33,11,Ink);
+        if (Physical()) Slits(1190,960-Rise,3);
+        else for(int n=0;n<3;++n) Bar(1157+17*n,955-Rise,8,33,11,Ink);
         Text(TEXT("점수 정산"),1220,939-Rise,392,63,31,Ink,ETypeFace::Bold);
         Box(1631,950-Rise,200,42,Ink,7);
         Text("ENTER",1631,950-Rise,200,42,21,Mint,ETypeFace::Bold);

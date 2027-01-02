@@ -321,12 +321,16 @@ void BakeSlatroLever(UMaterial* Finish)
 
 namespace
 {
-// The drawing controls front-face registration only. Each extrusion continues
-// along the real cabinet depth axis, including the partly visible right cheek.
+// Keep the real room axes and the long rear returns. Faceplates are cut on
+// the same optical datum as the moving switches fitted to them at runtime.
 struct FFoundry : FForm
 {
     using FPoint=FVector;
-    static FPoint P(double U,double V,double X) { return SlatroBench::At(U,V,X); }
+    bool bFascia=false;
+    FPoint P(double U,double V,double X) const
+    {
+        return bFascia ? SlatroBench::Fascia(U,V,X) : SlatroBench::At(U,V,X);
+    }
     void Brick(double U,double V,double W,double H,double X,double D,double Bevel,uint32 Paint,double Cut=0.)
     {
         const double Step=SlatroBench::Cm;
@@ -334,7 +338,8 @@ struct FFoundry : FForm
         auto Section=[&](double Z,double Shrink)
         {
             Loop Points=Rect(0,0,0,W*Step-2*Shrink,H*Step-2*Shrink,C-Shrink*.65);
-            for (auto& L:Points) L=P(U+L.Y/Step,V-L.Z/Step,X)+FVector(Z,0,0);
+            const FVector Offset=bFascia ? SlatroBench::Forward*Z : FVector(Z,0,0);
+            for (auto& L:Points) L=P(U+L.Y/Step,V-L.Z/Step,X)+Offset;
             return Points;
         };
         auto Back=Section(D,0),Edge=Section(Bevel,0),Front=Section(0,Bevel);
@@ -453,14 +458,15 @@ struct FFoundry : FForm
     // shoulder, and a tapered return around the recessed five-drum opening.
     void Machine()
     {
+        bFascia=true;
         constexpr uint32 Enamel=0x304849,Shadow=0x10191B,Inlay=0x966636;
-        auto Ring=[](double U,double V,double W,double H,double X,double R)
+        auto Ring=[this](double U,double V,double W,double H,double X,double R)
         {
             Loop A=Rect(0,0,0,W*SlatroBench::Cm,H*SlatroBench::Cm,R);
             for(auto& Q:A) Q=P(U+Q.Y/SlatroBench::Cm,V-Q.Z/SlatroBench::Cm,X);
             return A;
         };
-        auto Shell=[](double X,double In)
+        auto Shell=[this](double X,double In)
         {
             return Loop{
                 P(86+In,4+In,X),P(1690-In,4+In,X),
@@ -518,7 +524,7 @@ struct FFoundry : FForm
 
         // Thick returned work deck with a continuous sloping face across the
         // score and reel modules. The rear edge is tucked below the gate.
-        auto Apron=[](double L,double R,double T,double D,double Rise)
+        auto Apron=[this](double L,double R,double T,double D,double Rise)
         {
             auto Q=[&](double A,double V){return P(A,V,SlatroBench::Ramp(V)+Rise);};
             return Loop{Q(L+20,T),Q(R-20,T),Q(R,T+18),Q(R,D-28),
@@ -530,6 +536,11 @@ struct FFoundry : FForm
         Band(Base,Bevel,0x263331,1,.45);
         Band(Bevel,DeckFace,0x687C74,1,.73);
         Face(DeckFace,0x3B5352,1,.38);
+        // Three instrument plinths bridge the inclined casting. The lower
+        // readouts and the archive meter land on one flush front plane.
+        Brick(274,911,428,189,-16.7,16.8,.52,0x213135);
+        Brick(1144,874,1156,69,-8.2,6.7,.44,0x263A3B);
+        Brick(1190,975,1334,83,-16.7,9.2,.49,0x213135);
         // Front kickstrip and endcaps close the wedge at both sides.
         Brick(956,1056,1826,44,-13,46,.94,0x1E2929);
         Brick(961,1034,1784,8,-14.5,4,.17,Inlay);
@@ -539,7 +550,9 @@ struct FFoundry : FForm
             auto A=P(X,849,-3.),D=P(X,1016,-17.);
             Tube(A,D,1.35,0x536663);
             Tube(A+FVector(.1,0,.9),D+FVector(.1,0,.9),.31,0x85938C);
-            Brick(Side<0?207:1650,1085,206,26,-12,14,.55,Shadow);
+            const auto Toe=P(Side<0?207:1650,1071,-12.);
+            const double Floor=SlatroBench::At(960,1101,-8).Z+.44;
+            Block({Toe.X,Toe.Y,(Toe.Z+Floor)*.5},17,Toe.Z-Floor,14,.55,Shadow);
         }
         for(int J=0;J<5;++J)
         {
@@ -563,14 +576,34 @@ struct FFoundry : FForm
 };
 }
 
+void BakeSlatroFascia(UMaterial* Finish)
+{
+    FFoundry Shell;
+    Shell.Machine();
+    Shell.Bake("Press",Finish);
+
+    // A long payout key needs a narrower end bevel than a square switch.
+    // Give the skirt and face separate sections so the corners do not fan
+    // out across the inscription when the key is stretched to a wide slot.
+    FForm Paddle;
+    Paddle.Block({0,0,0},12,10,1.1,.12,0x1C2726);
+    Paddle.Block({-.23,0,0},11.80,9.34,.39,.09,0x474D46);
+    const auto Skirt=FForm::Rect(-.31,0,-.08,11.62,9.06,.19);
+    const auto Edge=FForm::Rect(-.71,0,.32,11.62,8.53,.18);
+    const auto Face=FForm::Rect(-.94,0,.32,11.43,7.66,.13);
+    Paddle.Band(Skirt,Edge,0x929D99,.77,.32);
+    Paddle.Band(Edge,Face,0xE7EBE6,.98,.53);
+    Paddle.Face(Face,0xFFFFFF,1.,.15);
+    Paddle.Block({-1.02,0,3.63},10.84,.26,.13,.035,0xFFF2DA);
+    Paddle.Bake("Paddle",Finish);
+}
+
 void BakeSlatroBench(UMaterial* Finish)
 {
     FFoundry Shop;
     Shop.Room();
     Shop.Bake("Workshop",Finish);
-    FFoundry Shell;
-    Shell.Machine();
-    Shell.Bake("Press",Finish);
+    BakeSlatroFascia(Finish);
 
     // Packed hardware kit. Every control has a local front-centre pivot.
     FFoundry Terminal;
@@ -614,12 +647,6 @@ void BakeSlatroBench(UMaterial* Finish)
     }
     Dial.Turned({{.77,0},{.63,1.1}},0x9D8254,Out,{0,0,-2.44});
     Dial.Bake("Dial",Finish);
-    FForm Lever;
-    Lever.Block({0,0,0},12,10,1.1,.54,0x1C2726);
-    Lever.Block({-.31,0,0},11.29,8.76,.41,.16,0x474D46);
-    Lever.Block({-.94,0,.45},10.67,7.69,1.31,.47,0xFFFFFF,1.);
-    Lever.Block({-1.06,0,2.99},7.74,.42,.34,.09,0xFFECC4);
-    Lever.Bake("Paddle",Finish);
 
     FForm Relay;
     Relay.Block({.35,0,0},12,10,2.1,.35,0x5F5145);

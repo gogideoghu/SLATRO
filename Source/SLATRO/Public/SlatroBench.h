@@ -24,6 +24,13 @@ namespace SlatroBench
         const FVector Sight=Ray(U,V);
         return Eye+Sight*((X-Eye.X)/Sight.X);
     }
+    // The workshop wall stays on world X. The instrument fascia instead uses
+    // optical depth, in cm from the drawing plane. All points at one depth
+    // project at the same scale, including the corners of a wide key.
+    inline FVector Fascia(double U,double V,double OpticalDepth)
+    {
+        return Eye+Ray(U,V)*(Distance+OpticalDepth);
+    }
     inline double ScaleAt(FVector P) { return ((P-Eye)|Forward)/Distance; }
     inline FVector2D Drawing(FVector P)
     {
@@ -36,6 +43,22 @@ namespace SlatroBench
         return -2.-14.*FMath::Clamp((V-832.)/183.,0.,1.);
     }
     enum class EPart : uint8 { Case, Glass, Key, Dock, Cartridge, Gear, Gauge, Monitor, Console, Dial, Paddle, Socket, Node, Roll, Count };
+    // Local X of the surface carrying the legend (see BakeSlatroBench).
+    // The cap can move towards the lens without pulling the type off centre.
+    inline double LegendX(EPart Type)
+    {
+        switch(Type)
+        {
+        case EPart::Glass: return -.14;
+        case EPart::Paddle: return -.94;
+        case EPart::Cartridge: return -.51;
+        case EPart::Dock: return -.21;
+        case EPart::Dial: return -.37;
+        case EPart::Node: return -.51;
+        case EPart::Roll: return -1.44;
+        default: return 0.;
+        }
+    }
     struct FPart
     {
         EPart Type;
